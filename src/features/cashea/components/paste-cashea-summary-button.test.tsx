@@ -47,6 +47,16 @@ describe("PasteCasheaSummaryButton", () => {
     expect(screen.getByLabelText("Monto financiado")).toHaveValue("92.80");
   });
 
+  it("rellena una Inicial de cero al pegar el resumen «Debe pagar»", async () => {
+    render(<CasheaOrderFieldsHarness saleTotalUsd={100} />);
+
+    await pasteSummary("# Orden 6400685 Total $100 Cobrar hoy $0 Financiado $100 ID 551-000738");
+
+    expect(screen.getByLabelText("Inicial")).toHaveValue("0.00");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("100.00");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("avisa si los montos pegados no cuadran y recalcula el financiado al editar el total", async () => {
     render(<CasheaOrderFieldsHarness saleTotalUsd={120} />);
 

@@ -148,6 +148,11 @@ describe("parseCasheaSummary", () => {
     expect(parseCasheaSummary(text)).toEqual(DETALLE_CON_PLAN_RESULT);
   });
 
+  it("lee una Inicial de cero en el detalle y deriva el Monto financiado", () => {
+    const text = DETALLE_CON_PLAN.replace("$24.60", "$ 0,00");
+    expect(parseCasheaSummary(text)).toEqual({ ...DETALLE_CON_PLAN_RESULT, paidTodayUsd: 0, financedUsd: 41 });
+  });
+
   it("deja vacía la Inicial cuando al primer pago le falta el monto", () => {
     const text = DETALLE_CON_PLAN.replace("$24.60", "");
     expect(parseCasheaSummary(text)).toEqual({ ...DETALLE_CON_PLAN_RESULT, paidTodayUsd: null, financedUsd: null });
