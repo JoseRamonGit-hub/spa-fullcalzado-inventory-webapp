@@ -32,7 +32,10 @@ export function toCasheaOrderDraft(order: CasheaOrderInput): CasheaOrderDraft {
 }
 
 export function isSameCasheaOrder(order: CasheaOrderInput, other: CasheaOrderInput) {
-  return (Object.keys(order) as (keyof CasheaOrderInput)[]).every((key) => order[key] === other[key]);
+  return (
+    (order.coupon_usd ?? 0) === (other.coupon_usd ?? 0) &&
+    (Object.keys(order) as (keyof CasheaOrderInput)[]).every((key) => order[key] === other[key])
+  );
 }
 
 export type CasheaOrderEvaluation = {

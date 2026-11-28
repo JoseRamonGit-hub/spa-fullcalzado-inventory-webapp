@@ -1,10 +1,14 @@
-export type CasheaParseResult = {
+export type CasheaSummaryFields = {
   orderNumber: string | null;
   totalUsd: number | null;
   paidTodayUsd: number | null;
   financedUsd: number | null;
   invoiceNumber: string | null;
 };
+
+export type CasheaCoupon = { amountUsd: number; planUsd: number | null };
+
+export type CasheaParseResult = CasheaSummaryFields & { coupon?: CasheaCoupon };
 
 export function readInvoiceNumber(value: string): string | null {
   return /^[\p{L}\d-]*\d[\p{L}\d-]*$/u.test(value) ? value : null;

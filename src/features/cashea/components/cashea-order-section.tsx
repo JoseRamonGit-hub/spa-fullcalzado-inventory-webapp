@@ -35,15 +35,19 @@ export function CasheaOrderSection({
   }, [showFields, sumError, showDifference]);
 
   return (
-    <section aria-labelledby={titleId} className="bg-card rounded-md border">
-      <div className="relative flex items-center gap-2 px-3 py-2">
+    <section aria-labelledby={titleId} className="bg-card @container rounded-md border">
+      <div className="relative grid grid-cols-[auto_1fr_auto] items-center gap-2 px-3 py-2 @sm:flex">
         <img src={casheaLogo} alt="" className="size-7 shrink-0 rounded-md" />
         <div className="min-w-0 flex-1">
           <h3 id={titleId} className="text-sm leading-none font-semibold">
             {title}
           </h3>
         </div>
-        {showFields && <PasteCasheaSummaryButton orderForm={orderForm} disabled={disabled} />}
+        {showFields && (
+          <div className="col-span-3 row-start-2 @sm:contents">
+            <PasteCasheaSummaryButton orderForm={orderForm} disabled={disabled} />
+          </div>
+        )}
         {action}
       </div>
 

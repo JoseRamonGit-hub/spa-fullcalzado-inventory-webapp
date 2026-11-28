@@ -176,6 +176,7 @@ describe("columnas de Ventas", () => {
 
   it("mantiene la orden abierta desde Ventas como filtro hasta volver a la lista de órdenes", async () => {
     const order: CasheaOrder = {
+  coupon_usd: 0,
       id: activeOrderId,
       order_number: "6400601",
       status: "collected",
@@ -224,7 +225,7 @@ describe("columnas de Ventas", () => {
     expect(casheaService.getOrder).toHaveBeenCalledWith(order.business_id, order.id, expect.any(AbortSignal));
     const backgroundTable = within(screen.getByRole("table", { hidden: true }));
     expect(backgroundTable.getAllByRole("row", { hidden: true })).toHaveLength(2);
-    expect(backgroundTable.getByText("6400601")).toBeInTheDocument();
+    expect(backgroundTable.getByText("#6400601")).toBeInTheDocument();
 
     fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar" }));
     const focusedRow = await screen.findByRole("row", { name: "Ver detalle de la orden Cashea 6400601" });
@@ -257,7 +258,8 @@ describe("columnas de Ventas", () => {
 
     const searchField = screen.getByRole("textbox", { name: "Buscar por número de orden o de factura" });
     fireEvent.change(searchField, { target: { value: order.order_number } });
-    fireEvent.click(screen.getByRole("button", { name: "Restablecer a Pendientes" }));
+    fireEvent.change(searchField, { target: { value: "" } });
+    fireEvent.click(screen.getAllByRole("radio", { name: /^Pendientes/ })[0]);
     await waitFor(() => expect(router.state.location.search).toEqual({}));
     expect(searchField).toHaveValue("");
   });

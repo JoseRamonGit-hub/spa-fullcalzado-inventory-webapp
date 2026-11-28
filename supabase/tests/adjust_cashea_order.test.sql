@@ -93,7 +93,7 @@ GRANT SELECT ON closed_day TO authenticated;
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
 SELECT ok(
-  NOT has_function_privilege('anon', 'public.adjust_cashea_order(uuid,uuid,text,text,numeric,numeric,numeric,text)', 'EXECUTE'),
+  NOT has_function_privilege('anon', 'public.adjust_cashea_order(uuid,uuid,text,text,numeric,numeric,numeric,text,numeric)', 'EXECUTE'),
   'anon no puede ejecutar adjust_cashea_order'
 );
 

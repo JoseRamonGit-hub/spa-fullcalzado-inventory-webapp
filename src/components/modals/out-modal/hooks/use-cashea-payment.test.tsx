@@ -74,6 +74,7 @@ describe("useCasheaPayment", () => {
 
     expect(result.current.isCasheaPayment).toBe(false);
     expect(result.current.orderForm.form.state.values).toEqual({
+      coupon: null,
       orderNumber: "",
       invoiceNumber: "",
       totalUsd: "",

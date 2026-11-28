@@ -241,6 +241,7 @@ export type ProcessReturnPayload = {
 
 /** Los cinco datos de una Orden Cashea, tal como los recibe la RPC. */
 export type CasheaOrderInput = {
+  coupon_usd?: number;
   order_number: string;
   invoice_number: string;
   total_usd: number;

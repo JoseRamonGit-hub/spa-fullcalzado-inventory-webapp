@@ -34,7 +34,7 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
     totalAmountVes,
   } = usePendingSaleLines();
 
-  const casheaPayment = useCasheaPayment(totalAmountUsd);
+  const casheaPayment = useCasheaPayment(pendingSaleLines.length ? totalAmountUsd : null);
   const { casheaOrder, isCasheaIncomplete } = casheaPayment;
   const canOpenConfirmDialog = pendingSaleLines.length > 0 && exchangeRate.isReady && !isCasheaIncomplete;
 

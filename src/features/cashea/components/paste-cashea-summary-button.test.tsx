@@ -77,7 +77,39 @@ describe("PasteCasheaSummaryButton", () => {
     expect(screen.getByLabelText("Monto financiado")).toHaveValue("16.40");
   });
 
-  it("un segundo pegado solo reemplaza los campos que reconoce", async () => {
+  it("incluye el cupón que cubre Cashea en el saldo del comercio", async () => {
+    render(<CasheaOrderFieldsHarness saleTotalUsd={89} />);
+    await pasteSummary(
+      [
+        "Detalle de orden #253411102",
+        "Plan de pago de $79.00",
+        "QR",
+        "Pagada",
+        "Por Otro",
+        "$31.60",
+        "Canal de venta",
+        "QR",
+        "Beneficio aplicado",
+        "-$10.00",
+        "Descuento aplicado",
+        "Factura",
+        "0029",
+      ].join("\n"),
+    );
+
+    expect(screen.getByLabelText("Total de la orden")).toHaveValue("89.00");
+    expect(screen.getByText("$79.00")).toBeVisible();
+    expect(screen.getByLabelText("Inicial")).toHaveValue("31.60");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("57.40");
+    expect(screen.getByRole("status")).toHaveTextContent("Cupón -$10.00 Cashea cubre el descuento del cliente.");
+    expect(screen.queryByText(/confirma la diferencia/i)).not.toBeInTheDocument();
+
+    await pasteSummary(DEBE_PAGAR);
+    expect(screen.queryByText(/cupón/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("$79.00")).not.toBeInTheDocument();
+  });
+
+  it("una orden distinta descarta los campos de la anterior", async () => {
     render(<CasheaOrderFieldsHarness saleTotalUsd={185.6} />);
 
     await pasteSummary("Total $ 185.6 Cobrar hoy $ 92.80 Financiado $ 92.80");
@@ -87,10 +119,10 @@ describe("PasteCasheaSummaryButton", () => {
     await pasteSummary("# Orden 6400700 Total $ 120");
 
     expect(screen.getByLabelText("N° de orden")).toHaveValue("6400700");
-    expect(screen.getByLabelText("N° de factura")).toHaveValue("551-000738");
+    expect(screen.getByLabelText("N° de factura")).toHaveValue("");
     expect(screen.getByLabelText("Total de la orden")).toHaveValue("120.00");
-    expect(screen.getByLabelText("Inicial")).toHaveValue("92.80");
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("92.80");
+    expect(screen.getByLabelText("Inicial")).toHaveValue("");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("");
   });
 
   it("un texto irreconocible no cambia ni marca con error ningún campo", async () => {
@@ -102,6 +134,31 @@ describe("PasteCasheaSummaryButton", () => {
     expect(screen.getByLabelText("N° de orden")).toHaveValue("6400685");
     expect(screen.getByLabelText("Total de la orden")).toHaveValue("");
     expect(screen.queryByText("Campo obligatorio")).not.toBeInTheDocument();
+  });
+
+  it("conserva los datos al reescribir el mismo número y los limpia al sustituirlo", async () => {
+    render(<CasheaOrderFieldsHarness />);
+    await pasteSummary(DEBE_PAGAR);
+    const number = screen.getByLabelText("N° de orden");
+    fireEvent.focus(number);
+    fireEvent.change(number, { target: { value: "6" } });
+    fireEvent.change(number, { target: { value: "6400685" } });
+    fireEvent.blur(number);
+    expect(screen.getByLabelText("N° de factura")).toHaveValue("551-000738");
+    fireEvent.focus(number);
+    fireEvent.change(number, { target: { value: "6400685 " } });
+    fireEvent.change(number, { target: { value: "777777" } });
+    fireEvent.blur(number);
+    expect(screen.getByLabelText("N° de factura")).toHaveValue("");
+    expect(screen.getByLabelText("Total de la orden")).toHaveValue("");
+  });
+
+  it("descarta el número anterior si el fragmento identifica otra factura", async () => {
+    render(<CasheaOrderFieldsHarness />);
+    await pasteSummary(DEBE_PAGAR);
+    await pasteSummary("Factura B-002 Total $89 Cobrar hoy $31.60 Financiado $57.40");
+    expect(screen.getByLabelText("N° de orden")).toHaveValue("");
+    expect(screen.getByLabelText("N° de factura")).toHaveValue("B-002");
   });
 
   it("avisa si no puede leer el portapapeles y deja los campos como estaban", async () => {

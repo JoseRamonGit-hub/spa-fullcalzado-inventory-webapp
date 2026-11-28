@@ -27,11 +27,26 @@ function amountColumn(key: "total_usd" | "paid_today_usd" | "financed_usd" | "ex
     enableSorting: true,
     meta: { align: "right" },
     header: ({ column }) => <DataTableColumnHeader column={column} title={title} />,
-    cell: ({ getValue }) => (
-      <span className={key === "paid_today_usd" ? "data-value font-bold" : "data-value"}>
-        {formatCurrencyUSD(getValue())}
-      </span>
-    ),
+    cell: ({ getValue, row }) =>
+      key === "total_usd" && row.original.coupon_usd > 0 ? (
+        <span className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+          <span
+            title="Total en Cashea con el cupón aplicado"
+            className="border-cashea-badge-border bg-cashea-badge text-cashea-badge-foreground rounded border px-1 text-[0.6875rem] leading-none font-medium tabular-nums"
+          >
+            <span className="sr-only">Total en Cashea con cupón: </span>
+            {formatCurrencyUSD(row.original.total_usd - row.original.coupon_usd)}
+          </span>
+          <strong className="data-value">
+            <span className="sr-only">Total de la orden: </span>
+            {formatCurrencyUSD(getValue())}
+          </strong>
+        </span>
+      ) : (
+        <span className={key === "paid_today_usd" ? "data-value font-bold" : "data-value"}>
+          {formatCurrencyUSD(getValue())}
+        </span>
+      ),
   });
 }
 
