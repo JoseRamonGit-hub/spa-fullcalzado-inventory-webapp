@@ -1,9 +1,10 @@
 import { CasheaCouponBadge } from "./cashea-coupon-badge";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Lock, LockOpen } from "lucide-react";
+import { InputGroupButton } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { CasheaOrderFormApi } from "../hooks/use-cashea-order-form";
-import { CasheaLogoIcon } from "./cashea-logo-icon";
 
 type CasheaOrderFieldsProps = {
   /** Lo que devuelve `useCasheaOrderForm`; su dueño lo limpia con `orderForm.form.reset()`. */
@@ -30,10 +31,6 @@ const AMOUNT_INPUT_PROPS = {
   className: "text-sm tabular-nums",
 } as const;
 
-// Desde 384 px los tres montos comparten fila; antes de eso el Monto financiado baja solo a la suya.
-const TEXT_FIELD_CELL = "min-w-0 @sm:col-span-3 @2xl:col-span-1";
-const AMOUNT_FIELD_CELL = "min-w-0 @sm:col-span-2 @2xl:col-span-1";
-
 /** Los cinco datos de una Orden Cashea con la verificación de la suma contra el total. */
 export function CasheaOrderFields({
   orderForm,
@@ -43,6 +40,13 @@ export function CasheaOrderFields({
 }: CasheaOrderFieldsProps) {
   const { form, fieldOptions } = orderForm;
   const planDescriptionId = useId();
+  const financedInputRef = useRef<HTMLInputElement>(null);
+  const [isFinancedUnlocked, setIsFinancedUnlocked] = useState(false);
+  const isFinancedDisabled = disabled || !isFinancedUnlocked;
+
+  useEffect(() => {
+    if (isFinancedUnlocked) financedInputRef.current?.focus();
+  }, [isFinancedUnlocked]);
 
   return (
     <div className="@container flex flex-col gap-3">
@@ -54,12 +58,9 @@ export function CasheaOrderFields({
       )}
       <fieldset
         disabled={disabled}
-        className={cn(
-          "grid min-w-0 grid-cols-2 items-start gap-3 @sm:grid-cols-6 @2xl:grid-cols-5",
-          orderForm.planUsd != null && "@sm:grid-cols-2 @2xl:grid-cols-[1fr_1fr_minmax(12rem,1.3fr)_1fr_1fr]",
-        )}
+        className="grid min-w-0 grid-cols-2 items-start gap-3 @2xl:grid-cols-[1fr_1fr_minmax(12rem,1.3fr)_1fr_1fr]"
       >
-        <div className={cn(TEXT_FIELD_CELL, orderForm.planUsd != null && "@sm:col-span-1")}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("orderNumber")}>
             {(field) => (
               <field.TextField
@@ -72,26 +73,26 @@ export function CasheaOrderFields({
           </form.AppField>
         </div>
 
-        <div className={cn(TEXT_FIELD_CELL, orderForm.planUsd != null && "@sm:col-span-1")}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("invoiceNumber")}>
             {(field) => <field.TextField label="N° de factura" placeholder="551-000738" {...TEXT_INPUT_PROPS} />}
           </form.AppField>
         </div>
 
-        <div className={cn(AMOUNT_FIELD_CELL, orderForm.planUsd != null && "col-span-2")}>
+        <div className="col-span-2 min-w-0 @2xl:col-span-1">
           <form.AppField {...fieldOptions("totalUsd")}>
             {(field) => (
               <field.TextFieldGroup
                 label="Total de la orden"
                 {...AMOUNT_INPUT_PROPS}
+                className="text-sm font-semibold tabular-nums"
                 aria-describedby={orderForm.planUsd != null ? planDescriptionId : undefined}
                 rightAddon={
                   orderForm.planUsd != null && (
                     <span
                       id={planDescriptionId}
-                      className="border-cashea-badge-border bg-cashea-badge text-cashea-badge-foreground inline-flex items-center gap-1 rounded border px-1 text-xs font-medium whitespace-nowrap tabular-nums"
+                      className="bg-cashea-badge text-cashea-badge-foreground inline-flex items-center gap-1 rounded px-1 text-xs font-medium whitespace-nowrap tabular-nums"
                     >
-                      <CasheaLogoIcon className="size-3 rounded-[3px] ring-1 ring-black/50" />
                       <span className="sr-only">Total con cupón en Cashea: </span>
                       {formatCurrencyUSD(orderForm.planUsd)}
                     </span>
@@ -102,7 +103,7 @@ export function CasheaOrderFields({
           </form.AppField>
         </div>
 
-        <div className={cn(AMOUNT_FIELD_CELL, orderForm.planUsd != null && "@sm:col-span-1")}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("paidTodayUsd")}>
             {(field) => (
               <field.TextFieldGroup
@@ -114,9 +115,39 @@ export function CasheaOrderFields({
           </form.AppField>
         </div>
 
-        <div className={cn(AMOUNT_FIELD_CELL, "col-span-2", orderForm.planUsd != null && "col-span-1 @sm:col-span-1")}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("financedUsd")}>
-            {(field) => <field.TextFieldGroup label="Monto financiado" {...AMOUNT_INPUT_PROPS} />}
+            {(field) => (
+              <field.TextFieldGroup
+                label="Monto financiado"
+                {...AMOUNT_INPUT_PROPS}
+                ref={financedInputRef}
+                disabled={isFinancedDisabled}
+                aria-description={
+                  !isFinancedUnlocked ? "Se calcula a partir del total de la orden y la inicial." : undefined
+                }
+                groupClassName={cn(
+                  AMOUNT_INPUT_PROPS.groupClassName,
+                  isFinancedDisabled && "border-input/50 bg-card/50 dark:bg-input/15 shadow-none",
+                )}
+                className={cn(
+                  AMOUNT_INPUT_PROPS.className,
+                  isFinancedDisabled &&
+                    "placeholder:text-muted-foreground/50 disabled:text-muted-foreground disabled:opacity-100",
+                )}
+                rightAddon={
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={isFinancedUnlocked ? "Bloquear monto financiado" : "Desbloquear monto financiado"}
+                    disabled={disabled}
+                    className={isFinancedUnlocked ? "text-primary" : "text-muted-foreground"}
+                    onClick={() => setIsFinancedUnlocked((unlocked) => !unlocked)}
+                  >
+                    {isFinancedUnlocked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                  </InputGroupButton>
+                }
+              />
+            )}
           </form.AppField>
         </div>
       </fieldset>

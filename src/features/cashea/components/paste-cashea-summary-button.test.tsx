@@ -47,6 +47,23 @@ describe("PasteCasheaSummaryButton", () => {
     expect(screen.getByLabelText("Monto financiado")).toHaveValue("92.80");
   });
 
+  it("avisa si los montos pegados no cuadran y recalcula el financiado al editar el total", async () => {
+    render(<CasheaOrderFieldsHarness saleTotalUsd={120} />);
+
+    await pasteSummary("Total $ 100 Cobrar hoy $ 40 Financiado $ 50");
+
+    const financed = screen.getByLabelText("Monto financiado");
+    expect(financed).toBeDisabled();
+    expect(financed).toHaveValue("50.00");
+    expect(screen.getByRole("alert")).toHaveTextContent("Faltan $10.00");
+    expect(screen.queryByText(/menor que la venta/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "110" } });
+    expect(financed).toHaveValue("70.00");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/menor que la venta/)).toBeInTheDocument();
+  });
+
   it("rellena los cinco campos al pegar el detalle con plan de pago", async () => {
     render(<CasheaOrderFieldsHarness saleTotalUsd={41} />);
 

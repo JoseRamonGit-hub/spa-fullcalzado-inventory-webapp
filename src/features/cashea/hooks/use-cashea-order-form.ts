@@ -77,7 +77,7 @@ export function useCasheaOrderForm(
     };
   };
 
-  // El Monto financiado se calcula como total menos Inicial; el cajero puede corregirlo después.
+  // El Monto financiado se actualiza cuando cambia el Total de la orden o la Inicial.
   function fillFinancedUsd() {
     const { totalUsd, paidTodayUsd } = form.state.values;
     const financedUsd = calculateFinancedUsd(totalUsd, paidTodayUsd);

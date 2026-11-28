@@ -20,6 +20,7 @@ export function CasheaPaymentSection({
 
   return (
     <CasheaOrderSection
+      className="bg-card rounded-md border px-3 py-2"
       title="Pago con Cashea"
       orderForm={orderForm}
       titleId={titleId}

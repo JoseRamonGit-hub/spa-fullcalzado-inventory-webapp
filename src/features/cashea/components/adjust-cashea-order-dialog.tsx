@@ -84,7 +84,7 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
         </div>
       </section>
 
-      <CasheaOrderFormCard orderForm={orderForm} disabled={adjustMutation.isPending} />
+      <CasheaOrderFormCard showLogo={false} orderForm={orderForm} disabled={adjustMutation.isPending} />
 
       {noteField}
     </ModalConfirmDialog>

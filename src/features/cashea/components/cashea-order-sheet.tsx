@@ -1,7 +1,8 @@
+import { CasheaCouponBadge } from "./cashea-coupon-badge";
 import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
 import { getCasheaOrderAmountRows } from "./cashea-order-amount-rows";
 import { useRef } from "react";
-import { Ban, Check, Pencil, TicketPercent, Undo2, X } from "lucide-react";
+import { Ban, Check, Pencil, Undo2, X } from "lucide-react";
 import { ActivityTimeline } from "@/components/ui/activity-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -113,10 +114,7 @@ export function CasheaOrderSheet({ order, isOpen, onOpenChange, actions, unavail
                           {formatCurrencyUSD(order.total_usd - order.coupon_usd)}
                         </span>
                       </span>
-                      <span className="bg-cashea-badge text-cashea-badge-foreground inline-flex items-center gap-1 rounded px-1.5 text-[0.6875rem] leading-4 font-medium whitespace-nowrap">
-                        <TicketPercent className="size-3" aria-hidden="true" />
-                        Cupón {formatCurrencyUSD(-order.coupon_usd)}
-                      </span>
+                      <CasheaCouponBadge amount={order.coupon_usd} />
                     </span>
                   )}
                 </>

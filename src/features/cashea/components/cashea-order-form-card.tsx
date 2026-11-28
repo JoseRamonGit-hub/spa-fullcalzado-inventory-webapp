@@ -2,45 +2,36 @@ import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import type { ConfirmableCasheaOrderFormApi } from "../hooks/use-cashea-order-form";
-import { CasheaOrderFields } from "./cashea-order-fields";
-import { PasteCasheaSummaryButton } from "./paste-cashea-summary-button";
+import { CasheaOrderSection } from "./cashea-order-section";
 
 type CasheaOrderFormCardProps = {
   orderForm: ConfirmableCasheaOrderFormApi;
   disabled: boolean;
+  showLogo?: boolean;
 };
 
-export function CasheaOrderFormCard({ orderForm, disabled }: CasheaOrderFormCardProps) {
-  const titleId = useId();
+export function CasheaOrderFormCard({ orderForm, disabled, showLogo }: CasheaOrderFormCardProps) {
   const confirmationId = useId();
 
   return (
-    <section aria-labelledby={titleId} className="grid gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <h3 id={titleId} className="text-sm font-semibold">
-          Datos de la orden
-        </h3>
-        <PasteCasheaSummaryButton orderForm={orderForm} disabled={disabled} />
-      </div>
-      <div>
-        <CasheaOrderFields
-          orderForm={orderForm}
-          disabled={disabled}
-          saleTotalMismatchNotice={
-            <Field orientation="horizontal" className="bg-warning/10 rounded-md px-3 py-2">
-              <Checkbox
-                id={confirmationId}
-                checked={orderForm.isOrderTotalConfirmed}
-                onCheckedChange={(checked) => orderForm.setIsOrderTotalConfirmed(checked === true)}
-                disabled={disabled}
-              />
-              <FieldLabel htmlFor={confirmationId} className="text-xs font-medium">
-                El total no coincide con la venta. Confirmo que es correcto.
-              </FieldLabel>
-            </Field>
-          }
-        />
-      </div>
-    </section>
+    <CasheaOrderSection
+      title="Datos de la orden"
+      showLogo={showLogo}
+      orderForm={orderForm}
+      disabled={disabled}
+      saleTotalMismatchNotice={
+        <Field orientation="horizontal" className="bg-warning/10 rounded-md px-3 py-2">
+          <Checkbox
+            id={confirmationId}
+            checked={orderForm.isOrderTotalConfirmed}
+            onCheckedChange={(checked) => orderForm.setIsOrderTotalConfirmed(checked === true)}
+            disabled={disabled}
+          />
+          <FieldLabel htmlFor={confirmationId} className="text-xs font-medium">
+            El total no coincide con la venta. Confirmo que es correcto.
+          </FieldLabel>
+        </Field>
+      }
+    />
   );
 }
