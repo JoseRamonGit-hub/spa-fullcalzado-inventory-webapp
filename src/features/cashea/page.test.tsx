@@ -20,6 +20,7 @@ import { CasheaPage } from "./page";
 vi.unmock("@tanstack/react-router");
 
 const order: CasheaOrder = {
+  coupon_usd: 0,
   id: "10000000-0000-4000-8000-000000000001",
   order_number: "6400685",
   status: "pending",

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { formatCurrencyUSD } from "@/utils/formatters";
 import { useCasheaOrderForm } from "../hooks/use-cashea-order-form";
 import { CasheaOrderFields } from "./cashea-order-fields";
 import { CasheaOrderSection } from "./cashea-order-section";
@@ -46,25 +45,18 @@ describe("CasheaOrderFields", () => {
     expect(screen.getByLabelText("Total de la orden")).toHaveValue("");
   });
 
-  it("calcula el Monto financiado al escribir el total y la Inicial", () => {
+  it("calcula el Monto financiado en un campo deshabilitado al editar el total o la Inicial", () => {
     render(<CasheaOrderFieldsHarness saleTotalUsd={185.6} />);
+    const financed = screen.getByLabelText("Monto financiado");
 
+    expect(financed).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "185.60" } });
     fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "92.8" } });
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("92.80");
+    expect(financed).toHaveValue("92.80");
 
     fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "150" } });
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("57.20");
-  });
-
-  it("el Monto financiado calculado se puede corregir a mano", () => {
-    render(<CasheaOrderFieldsHarness />);
-
-    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "100" } });
-    fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "40" } });
-    fireEvent.change(screen.getByLabelText("Monto financiado"), { target: { value: "59.99" } });
-
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("59.99");
+    expect(financed).toHaveValue("57.20");
+    expect(financed).toBeDisabled();
   });
 
   it("no menciona la suma mientras Inicial + Monto financiado cuadra con el total", () => {
@@ -76,18 +68,21 @@ describe("CasheaOrderFields", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("avisa la diferencia cuando Inicial + Monto financiado no cuadra con el total", () => {
-    render(<CasheaOrderFieldsHarness saleTotalUsd={120} />);
+  it("permite corregir el monto financiado y conserva el valor al volver a bloquearlo", () => {
+    render(<CasheaOrderFieldsHarness />);
+    const financed = screen.getByLabelText("Monto financiado");
 
     fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "100" } });
     fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "40" } });
-    fireEvent.change(screen.getByLabelText("Monto financiado"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Desbloquear monto financiado" }));
 
-    expect(screen.getByRole("alert")).toHaveTextContent(`Faltan ${formatCurrencyUSD(10)}`);
-    expect(screen.queryByText(/menor que la venta/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Monto financiado"), { target: { value: "60" } });
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByText(/menor que la venta/)).toBeInTheDocument();
+    expect(financed).toBeEnabled();
+    expect(financed).toHaveFocus();
+    fireEvent.change(financed, { target: { value: "59.99" } });
+    fireEvent.click(screen.getByRole("button", { name: "Bloquear monto financiado" }));
+
+    expect(financed).toBeDisabled();
+    expect(financed).toHaveValue("59.99");
   });
 
   it("muestra el error de un campo después de salir de él", async () => {
@@ -124,10 +119,11 @@ describe("CasheaOrderFields", () => {
     expect(screen.queryByText("Campo obligatorio")).not.toBeInTheDocument();
   });
 
-  it("revalida el Monto financiado ya escrito cuando baja el total de la venta", async () => {
+  it("revalida el Monto financiado calculado cuando baja el total de la venta", async () => {
     const { rerender } = render(<CasheaOrderFieldsHarness saleTotalUsd={120} />);
 
-    fireEvent.change(screen.getByLabelText("Monto financiado"), { target: { value: "60" } });
+    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "120" } });
+    fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "60" } });
     expect(screen.queryByText("No puede superar el total de la venta")).not.toBeInTheDocument();
 
     rerender(<CasheaOrderFieldsHarness saleTotalUsd={50} />);

@@ -14,13 +14,27 @@ export function readOrderDetail(lines: readonly string[]): CasheaParseResult | n
 
   const planHeading = lines[planStart]?.match(PAYMENT_PLAN_HEADING);
   const invoiceStart = saleInfoStart === -1 ? planStart : saleInfoStart;
+  const planUsd = readPanelAmount(planHeading?.[1] ?? "");
+  const buyerStart = lines.findIndex((line, index) => index > invoiceStart && /^datos de comprador$/i.test(line));
+  const saleInfo = lines.slice(invoiceStart + 1, buyerStart === -1 ? undefined : buyerStart);
+  const couponUsd = invoiceStart === -1 ? null : readCoupon(saleInfo);
   return {
+    ...(couponUsd !== null && { coupon: { amountUsd: couponUsd, planUsd } }),
     orderNumber,
-    totalUsd: readPanelAmount(planHeading?.[1] ?? ""),
+    totalUsd: planUsd === null ? null : (Math.round(planUsd * 100) + Math.round((couponUsd ?? 0) * 100)) / 100,
     paidTodayUsd: planHeading ? readInitialPayment(lines.slice(planStart + 1)) : null,
     financedUsd: null,
-    invoiceNumber: invoiceStart === -1 ? null : readSaleInvoice(lines.slice(invoiceStart + 1)),
+    invoiceNumber: invoiceStart === -1 ? null : readSaleInvoice(saleInfo),
   };
+}
+
+function readCoupon(lines: readonly string[]): number | null {
+  for (const [index, line] of lines.entries()) {
+    if (!/^beneficio aplicado$/i.test(line)) continue;
+    const amount = /^[-−]\s*(\$.*)$/.exec(lines[index + 1] ?? "");
+    if (amount && /^descuento aplicado$/i.test(lines[index + 2] ?? "")) return readPanelAmount(amount[1]);
+  }
+  return null;
 }
 
 function readInitialPayment(plan: readonly string[]): number | null {
@@ -35,8 +49,6 @@ function readInitialPayment(plan: readonly string[]): number | null {
 
 function readSaleInvoice(lines: readonly string[]): string | null {
   for (const [index, line] of lines.entries()) {
-    if (/^datos de comprador$/i.test(line)) break;
-
     const label = /^factura(?:\s*:\s*|\s+|$)(.*)$/i.exec(line);
     if (!label) continue;
 

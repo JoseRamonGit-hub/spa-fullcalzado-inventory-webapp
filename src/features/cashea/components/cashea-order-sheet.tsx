@@ -1,3 +1,4 @@
+import { CasheaCouponBadge } from "./cashea-coupon-badge";
 import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
 import { getCasheaOrderAmountRows } from "./cashea-order-amount-rows";
 import { useRef } from "react";
@@ -105,6 +106,17 @@ export function CasheaOrderSheet({ order, isOpen, onOpenChange, actions, unavail
                     </span>
                     {formatCalendarDateString(order.sale_date)}
                   </time>
+                  {order.coupon_usd > 0 && (
+                    <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>
+                        Total en Cashea con descuento:{" "}
+                        <span className="text-foreground font-semibold tabular-nums">
+                          {formatCurrencyUSD(order.total_usd - order.coupon_usd)}
+                        </span>
+                      </span>
+                      <CasheaCouponBadge amount={order.coupon_usd} />
+                    </span>
+                  )}
                 </>
               ) : (
                 <span role="status">{unavailable?.message}</span>

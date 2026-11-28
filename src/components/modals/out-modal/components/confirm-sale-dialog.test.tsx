@@ -162,7 +162,7 @@ describe("ConfirmSaleDialog", () => {
 
       expect(within(cashToday!).getByText(formatCurrencyUSD(25))).toBeInTheDocument();
       expect(within(receivable!).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
-      expect(screen.getByText("6400685")).toBeInTheDocument();
+      expect(screen.getByText("#6400685")).toBeInTheDocument();
       expect(screen.getByText("551-000738")).toBeInTheDocument();
     });
 

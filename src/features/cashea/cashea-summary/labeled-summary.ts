@@ -1,4 +1,4 @@
-import { readInvoiceNumber, readPanelAmount, type CasheaParseResult } from "./values";
+import { readInvoiceNumber, readPanelAmount, type CasheaSummaryFields } from "./values";
 
 // Prueba primero las etiquetas más específicas, aunque aparezcan más abajo en el texto.
 const FIELD_LABELS = {
@@ -7,10 +7,10 @@ const FIELD_LABELS = {
   paidTodayUsd: [/cobrado\s+hoy/gu, /cobrar\s+hoy/gu, /pago\s+inicial/gu, /inicial/gu],
   financedUsd: [/financiado/gu],
   invoiceNumber: [/#\s*de\s+factura/gu, /factura/gu, /id/gu],
-} satisfies Record<keyof CasheaParseResult, RegExp[]>;
+} satisfies Record<keyof CasheaSummaryFields, RegExp[]>;
 
 /** Resumen «Debe pagar» y otros fragmentos que traen etiquetas junto a sus valores. */
-export function readLabeledSummary(lines: readonly string[]): CasheaParseResult {
+export function readLabeledSummary(lines: readonly string[]): CasheaSummaryFields {
   const text = lines.join(" ");
   // Conserva las posiciones del original para leer los identificadores con sus letras y ceros iniciales.
   const folded = text.replace(/\p{L}/gu, (letter) => {
@@ -18,7 +18,7 @@ export function readLabeledSummary(lines: readonly string[]): CasheaParseResult 
     return normalized.length === letter.length ? normalized : letter;
   });
 
-  function readField<T>(field: keyof CasheaParseResult, read: (value: string) => T | null): T | null {
+  function readField<T>(field: keyof CasheaSummaryFields, read: (value: string) => T | null): T | null {
     for (const label of FIELD_LABELS[field]) {
       const wholeLabel = new RegExp(`(?<![\\p{L}\\p{N}])(?:${label.source})(?![\\p{L}\\p{N}])`, label.flags);
       for (const match of folded.matchAll(wholeLabel)) {

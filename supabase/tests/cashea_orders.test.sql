@@ -6,7 +6,7 @@
 
 BEGIN;
 
-SELECT plan(40);
+SELECT plan(41);
 SELECT set_config('app.suppress_log_entry', 'true', true);
 
 INSERT INTO public.products (id, business_id, code, description, stock, price_usd, active)
@@ -95,9 +95,14 @@ SELECT set_config(
     '10000000-0000-0000-0000-000000000001',
     '[{"product_id":"39000000-0000-0000-0000-000000000001","quantity":2,"price_usd":50,"price_ves":4500}]'::jsonb,
     90,
-    '{"order_number":" 7001 ","invoice_number":" 551-0001 ","total_usd":100,"paid_today_usd":40,"financed_usd":60}'::jsonb
+    '{"order_number":" 7001 ","invoice_number":" 551-0001 ","coupon_usd":10,"total_usd":100,"paid_today_usd":40,"financed_usd":60}'::jsonb
   )::text,
   true
+);
+
+SELECT is(
+  (SELECT coupon_usd FROM public.cashea_orders WHERE sale_id = current_setting('test.cashea_sale_id')::uuid),
+  10::numeric, 'La venta conserva el importe del cupón'
 );
 
 SELECT results_eq(

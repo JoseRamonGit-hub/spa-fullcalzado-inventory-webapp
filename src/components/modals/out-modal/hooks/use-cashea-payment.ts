@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useCasheaOrderForm } from "@/features/cashea/hooks/use-cashea-order-form";
 
 /** Estado de «Pago con Cashea» en «Registrar Venta»: el formulario de la Orden Cashea y si permite confirmar. */
-export function useCasheaPayment(saleTotalUsd: number) {
+export function useCasheaPayment(saleTotalUsd: number | null) {
   const [isCasheaPayment, setIsCasheaPayment] = useState(false);
   const orderForm = useCasheaOrderForm(saleTotalUsd);
 

@@ -289,6 +289,8 @@ export type Database = {
       };
       cashea_order_adjustments: {
         Row: {
+          previous_coupon_usd: number | null;
+          new_coupon_usd: number | null;
           business_id: string;
           created_at: string;
           created_by: string;
@@ -307,6 +309,8 @@ export type Database = {
           previous_total_usd: number;
         };
         Insert: {
+          previous_coupon_usd?: number | null;
+          new_coupon_usd?: number | null;
           business_id: string;
           created_at?: string;
           created_by: string;
@@ -325,6 +329,8 @@ export type Database = {
           previous_total_usd: number;
         };
         Update: {
+          previous_coupon_usd?: number | null;
+          new_coupon_usd?: number | null;
           business_id?: string;
           created_at?: string;
           created_by?: string;
@@ -368,6 +374,7 @@ export type Database = {
       };
       cashea_orders: {
         Row: {
+          coupon_usd: number;
           advance_fee_pct: number;
           business_id: string;
           collected_at: string | null;
@@ -392,6 +399,7 @@ export type Database = {
           voided_by: string | null;
         };
         Insert: {
+          coupon_usd?: number;
           advance_fee_pct: number;
           business_id: string;
           collected_at?: string | null;
@@ -416,6 +424,7 @@ export type Database = {
           voided_by?: string | null;
         };
         Update: {
+          coupon_usd?: number;
           advance_fee_pct?: number;
           business_id?: string;
           collected_at?: string | null;
@@ -974,6 +983,7 @@ export type Database = {
     Functions: {
       adjust_cashea_order: {
         Args: {
+          p_coupon_usd?: number;
           p_business_id: string;
           p_financed_usd: number;
           p_invoice_number: string;

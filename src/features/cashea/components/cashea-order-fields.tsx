@@ -1,4 +1,7 @@
-import type { ReactNode } from "react";
+import { CasheaCouponBadge } from "./cashea-coupon-badge";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Lock, LockOpen } from "lucide-react";
+import { InputGroupButton } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { CasheaOrderFormApi } from "../hooks/use-cashea-order-form";
@@ -28,10 +31,6 @@ const AMOUNT_INPUT_PROPS = {
   className: "text-sm tabular-nums",
 } as const;
 
-// Desde 384 px los tres montos comparten fila; antes de eso el Monto financiado baja solo a la suya.
-const TEXT_FIELD_CELL = "min-w-0 @sm:col-span-3 @2xl:col-span-1";
-const AMOUNT_FIELD_CELL = "min-w-0 @sm:col-span-2 @2xl:col-span-1";
-
 /** Los cinco datos de una Orden Cashea con la verificación de la suma contra el total. */
 export function CasheaOrderFields({
   orderForm,
@@ -40,32 +39,71 @@ export function CasheaOrderFields({
   saleTotalMismatchNotice,
 }: CasheaOrderFieldsProps) {
   const { form, fieldOptions } = orderForm;
+  const planDescriptionId = useId();
+  const financedInputRef = useRef<HTMLInputElement>(null);
+  const [isFinancedUnlocked, setIsFinancedUnlocked] = useState(false);
+  const isFinancedDisabled = disabled || !isFinancedUnlocked;
+
+  useEffect(() => {
+    if (isFinancedUnlocked) financedInputRef.current?.focus();
+  }, [isFinancedUnlocked]);
 
   return (
     <div className="@container flex flex-col gap-3">
+      {orderForm.couponUsd != null && (
+        <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <CasheaCouponBadge amount={orderForm.couponUsd} />{" "}
+          <span className="text-muted-foreground hidden text-xs md:inline">Cashea cubre el descuento del cliente.</span>
+        </p>
+      )}
       <fieldset
         disabled={disabled}
-        className="grid min-w-0 grid-cols-2 items-start gap-3 @sm:grid-cols-6 @2xl:grid-cols-5"
+        className="grid min-w-0 grid-cols-2 items-start gap-3 @2xl:grid-cols-[1fr_1fr_minmax(12rem,1.3fr)_1fr_1fr]"
       >
-        <div className={TEXT_FIELD_CELL}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("orderNumber")}>
-            {(field) => <field.TextField label="N° de orden" placeholder="6400685" {...TEXT_INPUT_PROPS} />}
+            {(field) => (
+              <field.TextField
+                label="N° de orden"
+                placeholder="6400685"
+                onFocus={orderForm.beginEditingOrderNumber}
+                {...TEXT_INPUT_PROPS}
+              />
+            )}
           </form.AppField>
         </div>
 
-        <div className={TEXT_FIELD_CELL}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("invoiceNumber")}>
             {(field) => <field.TextField label="N° de factura" placeholder="551-000738" {...TEXT_INPUT_PROPS} />}
           </form.AppField>
         </div>
 
-        <div className={AMOUNT_FIELD_CELL}>
+        <div className="col-span-2 min-w-0 @2xl:col-span-1">
           <form.AppField {...fieldOptions("totalUsd")}>
-            {(field) => <field.TextFieldGroup label="Total de la orden" {...AMOUNT_INPUT_PROPS} />}
+            {(field) => (
+              <field.TextFieldGroup
+                label="Total de la orden"
+                {...AMOUNT_INPUT_PROPS}
+                className="text-sm font-semibold tabular-nums"
+                aria-describedby={orderForm.planUsd != null ? planDescriptionId : undefined}
+                rightAddon={
+                  orderForm.planUsd != null && (
+                    <span
+                      id={planDescriptionId}
+                      className="bg-cashea-badge text-cashea-badge-foreground inline-flex items-center gap-1 rounded px-1 text-xs font-medium whitespace-nowrap tabular-nums"
+                    >
+                      <span className="sr-only">Total con cupón en Cashea: </span>
+                      {formatCurrencyUSD(orderForm.planUsd)}
+                    </span>
+                  )
+                }
+              />
+            )}
           </form.AppField>
         </div>
 
-        <div className={AMOUNT_FIELD_CELL}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("paidTodayUsd")}>
             {(field) => (
               <field.TextFieldGroup
@@ -77,9 +115,39 @@ export function CasheaOrderFields({
           </form.AppField>
         </div>
 
-        <div className={cn(AMOUNT_FIELD_CELL, "col-span-2")}>
+        <div className="min-w-0">
           <form.AppField {...fieldOptions("financedUsd")}>
-            {(field) => <field.TextFieldGroup label="Monto financiado" {...AMOUNT_INPUT_PROPS} />}
+            {(field) => (
+              <field.TextFieldGroup
+                label="Monto financiado"
+                {...AMOUNT_INPUT_PROPS}
+                ref={financedInputRef}
+                disabled={isFinancedDisabled}
+                aria-description={
+                  !isFinancedUnlocked ? "Se calcula a partir del total de la orden y la inicial." : undefined
+                }
+                groupClassName={cn(
+                  AMOUNT_INPUT_PROPS.groupClassName,
+                  isFinancedDisabled && "border-input/50 bg-card/50 dark:bg-input/15 shadow-none",
+                )}
+                className={cn(
+                  AMOUNT_INPUT_PROPS.className,
+                  isFinancedDisabled &&
+                    "placeholder:text-muted-foreground/50 disabled:text-muted-foreground disabled:opacity-100",
+                )}
+                rightAddon={
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={isFinancedUnlocked ? "Bloquear monto financiado" : "Desbloquear monto financiado"}
+                    disabled={disabled}
+                    className={isFinancedUnlocked ? "text-primary" : "text-muted-foreground"}
+                    onClick={() => setIsFinancedUnlocked((unlocked) => !unlocked)}
+                  >
+                    {isFinancedUnlocked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                  </InputGroupButton>
+                }
+              />
+            )}
           </form.AppField>
         </div>
       </fieldset>
@@ -100,7 +168,10 @@ export function CasheaOrderNotices({
   const { sumError, sumDifferenceUsd, saleTotalMismatch } = evaluation;
   if (sumError && sumDifferenceUsd !== null) {
     return (
-      <p role="alert" className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs">
+      <p
+        role="alert"
+        className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
+      >
         <strong className="text-destructive font-semibold">
           {sumDifferenceUsd < 0 ? "Faltan" : "Sobran"} {formatCurrencyUSD(Math.abs(sumDifferenceUsd))}.
         </strong>{" "}
