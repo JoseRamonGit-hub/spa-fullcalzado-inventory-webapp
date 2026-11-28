@@ -44,7 +44,7 @@ function readInitialPayment(plan: readonly string[]): number | null {
   // Si el primer pago está incompleto, su fecha o la siguiente cuota ocupan el lugar del importe.
   const nextLine = plan[paymentIndex + 1] ?? "";
   const amount = /^por /i.test(nextLine) ? (plan[paymentIndex + 2] ?? "") : nextLine;
-  return amount.startsWith("$") ? readPanelAmount(amount) : null;
+  return amount.startsWith("$") ? readPanelAmount(amount, { allowZero: true }) : null;
 }
 
 function readSaleInvoice(lines: readonly string[]): string | null {

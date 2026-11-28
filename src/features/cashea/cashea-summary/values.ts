@@ -15,7 +15,7 @@ export function readInvoiceNumber(value: string): string | null {
 }
 
 /** Lee montos del panel con punto o coma decimal y separadores de miles. */
-export function readPanelAmount(value: string): number | null {
+export function readPanelAmount(value: string, { allowZero = false } = {}): number | null {
   const match = /^(?:\$\s*)?(\d+(?:[.,]\d+)*)$/.exec(value);
   if (!match) return null;
 
@@ -37,5 +37,6 @@ export function readPanelAmount(value: string): number | null {
   }
 
   const cents = Math.round(Number(`${integer.replace(/[.,]/g, "")}.${fraction}`) * 100);
-  return Number.isSafeInteger(cents) && cents > 0 ? cents / 100 : null;
+  const minimumCents = allowZero ? 0 : 1;
+  return Number.isSafeInteger(cents) && cents >= minimumCents ? cents / 100 : null;
 }

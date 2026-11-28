@@ -34,7 +34,7 @@ export function readLabeledSummary(lines: readonly string[]): CasheaSummaryField
   return {
     orderNumber: readField("orderNumber", (value) => (/^\d+$/.test(value) ? value : null)),
     totalUsd: readField("totalUsd", readPanelAmount),
-    paidTodayUsd: readField("paidTodayUsd", readPanelAmount),
+    paidTodayUsd: readField("paidTodayUsd", (value) => readPanelAmount(value, { allowZero: true })),
     financedUsd: readField("financedUsd", readPanelAmount),
     invoiceNumber: readField("invoiceNumber", readInvoiceNumber),
   };
