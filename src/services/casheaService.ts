@@ -9,6 +9,7 @@ import type {
   CasheaDepositWithOrders,
   CasheaOrder,
   CasheaOrderAdjustment,
+  CasheaOrderDetail,
   CasheaOrderInput,
   CasheaOrderVoid,
   CasheaOrdersFilter,
@@ -39,17 +40,25 @@ function filterOrders<TQuery extends FilterableOrdersQuery<TQuery>>(
 }
 
 export const casheaService = {
-  getOrder: async (businessId: string, orderId: string, signal: AbortSignal): Promise<CasheaOrder | null> => {
+  getOrder: async (businessId: string, orderId: string, signal: AbortSignal): Promise<CasheaOrderDetail | null> => {
     const { data, error } = await supabase
       .from("cashea_orders")
-      .select("*")
+      .select(
+        `*,
+        adjustments:cashea_order_adjustments(id, created_at, note),
+        depositReversals:cashea_order_deposit_reversals(
+          deposit_id, collected_at, deposit:cashea_deposits(reverted_at, revert_note)
+        )`,
+      )
       .eq("business_id", businessId)
       .eq("id", orderId)
       .abortSignal(signal)
       .maybeSingle();
 
     if (error) throw toServiceError(error);
-    return data;
+    if (!data) return null;
+    const { adjustments, depositReversals, ...order } = data;
+    return { ...order, activity: { adjustments, depositReversals } };
   },
 
   getOrders: async (businessId: string, filter: CasheaOrdersFilter): Promise<CasheaOrder[]> => {

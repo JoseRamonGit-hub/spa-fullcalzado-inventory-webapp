@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(27);
+SELECT plan(28);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -413,6 +413,22 @@ SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002
 SELECT ok(
   (SELECT count(*) FROM public.cashea_deposits WHERE business_id = '3d000000-0000-0000-0000-000000000001') > 0,
   'El empleado ve los Depósitos Cashea de su negocio'
+);
+
+SELECT results_eq(
+  $$
+    SELECT d.reference, r.collected_at, d.reverted_at, d.revert_note
+    FROM public.cashea_order_deposit_reversals r
+    JOIN public.cashea_deposits d ON (d.business_id, d.id) = (r.business_id, r.deposit_id)
+    WHERE r.order_id = '3d000000-0000-0000-0000-000000000301'
+    ORDER BY d.reference
+  $$,
+  $$
+    VALUES
+      ('REF-0001'::text, now(), now(), 'Monto equivocado'::text),
+      ('REF-0002'::text, now(), now(), 'Se registró dos veces'::text)
+  $$,
+  'Al volver a cobrar y revertir, el empleado conserva el historial de ambos depósitos por orden'
 );
 
 SELECT is(

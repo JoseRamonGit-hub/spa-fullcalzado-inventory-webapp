@@ -21,10 +21,10 @@ export const casheaOrderStatusLabels: Record<CasheaOrderStatus, string> = {
   voided: "Anulada",
 };
 
-export const casheaOrderStatusBadgeVariants: Record<CasheaOrderStatus, "warning" | "success" | "secondary"> = {
+export const casheaOrderStatusBadgeVariants: Record<CasheaOrderStatus, "warning" | "success" | "destructive"> = {
   pending: "warning",
   collected: "success",
-  voided: "secondary",
+  voided: "destructive",
 };
 
 export const casheaVoidReasonLabels: Record<CasheaVoidReason, string> = {
