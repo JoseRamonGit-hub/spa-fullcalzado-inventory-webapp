@@ -16,7 +16,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import type { CasheaOrder } from "@/types";
+import type { CasheaOrder, CasheaOrderDetail } from "@/types";
 import { CasheaOrderProducts } from "./cashea-order-products";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import {
@@ -36,7 +36,7 @@ export type CasheaOrderActions = {
 };
 
 type CasheaOrderSheetProps = {
-  order: CasheaOrder | null;
+  order: CasheaOrderDetail | null;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void | Promise<void>;
   /** Sin acciones, el detalle es solo de consulta. */
@@ -134,7 +134,7 @@ export function CasheaOrderSheet({ order, isOpen, onOpenChange, actions, unavail
             </Button>
           </SheetClose>
         </SheetHeader>
-        {order && <CasheaOrderDetail order={order} isOpen={isOpen} actions={sheetActions} />}
+        {order && <CasheaOrderSheetBody order={order} isOpen={isOpen} actions={sheetActions} />}
         {!order && unavailable?.onRetry && (
           <Button
             variant="outline"
@@ -150,12 +150,12 @@ export function CasheaOrderSheet({ order, isOpen, onOpenChange, actions, unavail
   );
 }
 
-function CasheaOrderDetail({
+function CasheaOrderSheetBody({
   order,
   isOpen,
   actions,
 }: {
-  order: CasheaOrder;
+  order: CasheaOrderDetail;
   isOpen: boolean;
   actions?: CasheaOrderActions;
 }) {
@@ -204,58 +204,78 @@ function CasheaOrderAmounts({ order }: { order: CasheaOrder }) {
 }
 
 type HistoryEvent = {
+  id: string;
   label: string;
-  date?: string;
+  date: string;
   note?: string | null;
-  age?: string;
-  isLate?: boolean;
 };
 
-function getHistoryEvents(order: CasheaOrder): HistoryEvent[] {
-  const events: HistoryEvent[] = [{ label: "Orden registrada", date: order.created_at }];
+function collectionEvent(depositId: string, collectedAt: string): HistoryEvent {
+  return { id: `collection-${depositId}`, label: "Cobrada en un Depósito Cashea", date: collectedAt };
+}
 
-  if (order.status === "collected" && order.collected_at) {
-    events.push({ label: "Cobrada en un Depósito Cashea", date: order.collected_at });
-  }
+function getHistoryEvents(order: CasheaOrderDetail): HistoryEvent[] {
+  const events: HistoryEvent[] = [];
 
-  if (order.status === "voided" && order.voided_at) {
+  if (order.voided_at) {
     const reason = order.void_reason && casheaVoidReasonLabels[order.void_reason];
     events.push({
+      id: "voided",
       label: reason ? `Anulada · ${reason}` : "Anulada",
       date: order.voided_at,
       note: order.void_note,
     });
   }
 
+  if (order.deposit_id && order.collected_at) {
+    events.push(collectionEvent(order.deposit_id, order.collected_at));
+  }
+
+  for (const { deposit_id, collected_at, deposit } of order.activity?.depositReversals ?? []) {
+    if (deposit?.reverted_at) {
+      events.push({
+        id: `reversal-${deposit_id}`,
+        label: "Depósito Cashea revertido",
+        date: deposit.reverted_at,
+        note: deposit.revert_note,
+      });
+    }
+    events.push(collectionEvent(deposit_id, collected_at));
+  }
+
+  for (const { id, created_at, note } of order.activity?.adjustments ?? []) {
+    events.push({ id: `adjustment-${id}`, label: "Orden ajustada", date: created_at, note });
+  }
+
+  events.push({ id: "registered", label: "Orden registrada", date: order.created_at });
+  return events.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+}
+
+function CasheaOrderHistory({ order }: { order: CasheaOrderDetail }) {
+  const events = getHistoryEvents(order).map(({ date, ...event }) => ({
+    ...event,
+    metadata: <time dateTime={date}>{formatDateTime(date)}</time>,
+  }));
+
   if (order.status === "pending") {
     const ageDays = getCasheaOrderAgeDays(order.sale_date);
-    events.push({
+    const age = formatCasheaAgeDays(ageDays);
+    events.unshift({
+      id: "pending",
       label: "Esperando Depósito Cashea",
-      age: formatCasheaAgeDays(ageDays),
-      isLate: isCasheaOrderLate(order, ageDays),
+      metadata: isCasheaOrderLate(order, ageDays) ? <Badge variant="warning">{age}</Badge> : <span>{age}</span>,
     });
   }
 
-  return events.reverse();
-}
-
-function CasheaOrderHistory({ order }: { order: CasheaOrder }) {
   return (
-    <ActivityTimeline
-      title="Actividad de la orden"
-      events={getHistoryEvents(order).map((event) => ({
-        id: event.label,
-        label: event.label,
-        metadata: event.date ? (
-          <time dateTime={event.date}>{formatDateTime(event.date)}</time>
-        ) : event.isLate ? (
-          <Badge variant="warning">{event.age}</Badge>
-        ) : (
-          event.age
-        ),
-        note: event.note,
-      }))}
-    />
+    <>
+      <ActivityTimeline title="Actividad de la orden" events={events} />
+      {!order.activity && (
+        <p role="status" className="text-muted-foreground mt-3 text-xs">
+          Cargando actividad…
+        </p>
+      )}
+    </>
   );
 }
 

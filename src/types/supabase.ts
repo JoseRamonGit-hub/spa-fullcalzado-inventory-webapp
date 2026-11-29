@@ -372,6 +372,42 @@ export type Database = {
           },
         ];
       };
+      cashea_order_deposit_reversals: {
+        Row: {
+          business_id: string;
+          collected_at: string;
+          deposit_id: string;
+          order_id: string;
+        };
+        Insert: {
+          business_id: string;
+          collected_at: string;
+          deposit_id: string;
+          order_id: string;
+        };
+        Update: {
+          business_id?: string;
+          collected_at?: string;
+          deposit_id?: string;
+          order_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cashea_order_deposit_reversals_deposit_fkey";
+            columns: ["business_id", "deposit_id"];
+            isOneToOne: false;
+            referencedRelation: "cashea_deposits";
+            referencedColumns: ["business_id", "id"];
+          },
+          {
+            foreignKeyName: "cashea_order_deposit_reversals_order_fkey";
+            columns: ["business_id", "order_id"];
+            isOneToOne: false;
+            referencedRelation: "cashea_orders";
+            referencedColumns: ["business_id", "id"];
+          },
+        ];
+      };
       cashea_orders: {
         Row: {
           coupon_usd: number;

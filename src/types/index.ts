@@ -19,6 +19,14 @@ export type ReturnItem = Tables<"return_items">;
 export type Sale = Tables<"sales">;
 export type CasheaOrder = Tables<"cashea_orders">;
 export type CasheaDeposit = Tables<"cashea_deposits">;
+export type CasheaOrderDetail = CasheaOrder & {
+  activity?: {
+    adjustments: Pick<Tables<"cashea_order_adjustments">, "id" | "created_at" | "note">[];
+    depositReversals: (Pick<Tables<"cashea_order_deposit_reversals">, "deposit_id" | "collected_at"> & {
+      deposit: Pick<CasheaDeposit, "reverted_at" | "revert_note"> | null;
+    })[];
+  };
+};
 export type CasheaOrderStatus = Database["public"]["Enums"]["cashea_order_status"];
 export type CasheaVoidReason = Database["public"]["Enums"]["cashea_void_reason"];
 export type CasheaCollectionStatus = Database["public"]["Functions"]["get_cashea_collection_status"]["Returns"][number];

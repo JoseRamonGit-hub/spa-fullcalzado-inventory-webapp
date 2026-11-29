@@ -12,7 +12,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
+import { casheaService } from "@/services/casheaService";
 import type { CasheaOrder } from "@/types";
+import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { resolveCasheaOrdersFilter } from "./cashea-receivables";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
@@ -52,11 +54,20 @@ const collectedOrder: CasheaOrder = {
   deposit_id: "deposit-1",
 };
 
+const voidedOrder: CasheaOrder = {
+  ...order,
+  status: "voided",
+  voided_at: "2026-11-24T14:00:00Z",
+  voided_by: "user-1",
+  void_reason: "registration_error",
+  void_note: "Registro duplicado",
+};
+
 let isMobile = false;
 
 vi.mock("@/services/casheaService", () => ({
   casheaService: {
-    getOrder: vi.fn(async () => order),
+    getOrder: vi.fn(async () => ({ ...order, activity: { adjustments: [], depositReversals: [] } })),
     getOrderCounts: vi.fn().mockResolvedValue({ pending: 1, collected: 1, voided: 0, all: 2 }),
     getReceivableSummary: vi.fn().mockResolvedValue({ orders_count: 1, financed_usd: 30, expected_net_usd: 25 }),
     getSaleTotalUsd: vi.fn().mockResolvedValue(50),
@@ -98,7 +109,7 @@ afterEach(() => {
   });
 });
 
-async function renderCashea(status: "pending" | "collected" = "pending") {
+async function renderCashea(status: CasheaOrder["status"] = "pending") {
   useAuthStore.getState().setAuth({
     id: order.created_by,
     default_business_id: order.business_id,
@@ -125,7 +136,7 @@ async function renderCashea(status: "pending" | "collected" = "pending") {
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   queryClient.setQueryData(casheaKeys.orderList(order.business_id, resolveCasheaOrdersFilter({ status })), [
-    status === "collected" ? collectedOrder : order,
+    { pending: order, collected: collectedOrder, voided: voidedOrder }[status],
   ]);
   await router.load();
 
@@ -177,5 +188,66 @@ describe("acciones de las órdenes Cashea", () => {
 
     expect(await screen.findByRole("alertdialog", { name: /Cobrar orden Cashea/ })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument();
+  });
+});
+
+describe("actividad de la orden Cashea", () => {
+  it("muestra cada ajuste con su fecha y nota", async () => {
+    const adjustments = [
+      { id: "adjustment-1", created_at: "2026-11-13T14:00:00Z", note: "Corrección de factura" },
+      { id: "adjustment-2", created_at: "2026-11-14T15:00:00Z", note: "Corrección de la inicial" },
+    ];
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...order,
+      activity: { adjustments, depositReversals: [] },
+    });
+
+    const { row } = await renderCashea();
+    expect(within(row).getByText(formatCurrencyUSD(order.total_usd))).toHaveClass("font-bold");
+    fireEvent.click(within(row).getByText(order.invoice_number));
+
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    await within(detail).findByText("Corrección de la inicial");
+    const entries = within(detail).getAllByRole("listitem");
+    expect(entries).toHaveLength(4);
+    expect(entries[0]).toHaveTextContent("Esperando Depósito Cashea");
+    expect(entries[1]).toHaveTextContent(formatDateTime(adjustments[1].created_at));
+    expect(entries[1]).toHaveTextContent("Corrección de la inicial");
+    expect(entries[2]).toHaveTextContent("Corrección de factura");
+    expect(entries[3]).toHaveTextContent(formatDateTime(order.created_at));
+  });
+
+  it.each([
+    { record: collectedOrder, latest: "Cobrada en un Depósito Cashea" },
+    { record: voidedOrder, latest: "Anulada · Error de registro" },
+  ])("conserva el cobro revertido cuando la orden pasa a $record.status", async ({ record, latest }) => {
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...record,
+      activity: {
+        adjustments: [],
+        depositReversals: [
+          {
+            deposit_id: "old-deposit",
+            collected_at: "2026-11-15T14:00:00Z",
+            deposit: { reverted_at: "2026-11-16T15:00:00Z", revert_note: "Monto equivocado" },
+          },
+        ],
+      },
+    });
+    const { row } = await renderCashea(record.status);
+    if (record.status === "voided") {
+      expect(within(row).getByText("Anulada")).toHaveAttribute("data-variant", "destructive");
+    }
+    fireEvent.click(within(row).getByText(record.invoice_number));
+
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    await within(detail).findByText("Monto equivocado");
+    const entries = within(detail).getAllByRole("listitem");
+    expect(entries).toHaveLength(4);
+    expect(entries[0]).toHaveTextContent(latest);
+    expect(entries[1]).toHaveTextContent("Depósito Cashea revertido");
+    expect(entries[2]).toHaveTextContent("Cobrada en un Depósito Cashea");
+    expect(entries[3]).toHaveTextContent("Orden registrada");
+    if (record.void_note) expect(entries[0]).toHaveTextContent(record.void_note);
   });
 });
