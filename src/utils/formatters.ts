@@ -152,3 +152,11 @@ export function formatCalendarDateString(dateString?: string): string {
   const date = new Date(`${dateString}T00:00:00Z`);
   return isNaN(date.getTime()) ? "" : calendarDateDisplayFormatter.format(date);
 }
+
+export function formatCalendarRangeLabel(from?: string, to?: string, placeholder = "Seleccionar fechas") {
+  if (from && to && from !== to) return `${formatCalendarDateString(from)} – ${formatCalendarDateString(to)}`;
+  if (from && to) return formatCalendarDateString(from);
+  if (from) return `Desde ${formatCalendarDateString(from)}`;
+  if (!to) return placeholder;
+  return `Hasta ${formatCalendarDateString(to)}`;
+}
