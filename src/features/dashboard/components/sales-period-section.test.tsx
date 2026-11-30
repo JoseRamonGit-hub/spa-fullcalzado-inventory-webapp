@@ -289,7 +289,7 @@ describe("Ventas por período", () => {
     });
   });
 
-  it("muestra un solo mes en el selector de fechas móvil", () => {
+  it("usa fechas nativas en el selector móvil", () => {
     viewport.isMobile = true;
     vi.mocked(useDashboardSalesPeriod).mockReturnValue({ isPending: true, isFetching: true } as never);
 
@@ -299,7 +299,8 @@ describe("Ventas por período", () => {
     fireEvent.click(screen.getByRole("button", { name: "Seleccionar fechas" }));
 
     expect(screen.getByTestId("selector-movil")).toBeInTheDocument();
-    expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-number-of-months", "1");
+    expect(screen.getByLabelText("Inicio")).toHaveAttribute("type", "date");
+    expect(screen.getByLabelText("Fin")).toHaveAttribute("type", "date");
   });
 
   it("muestra el rango vacío sin repetir intervalos que no aportan información", () => {

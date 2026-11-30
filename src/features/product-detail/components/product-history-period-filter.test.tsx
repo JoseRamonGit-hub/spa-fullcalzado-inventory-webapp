@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ProductHistoryPeriodFilter } from "./product-history-period-filter";
 
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+
 vi.mock("@/components/ui/calendar", () => ({
   Calendar: ({ numberOfMonths, captionLayout }: { numberOfMonths?: number; captionLayout?: string }) => (
     <div
