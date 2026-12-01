@@ -1,18 +1,28 @@
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Outlet } from "@tanstack/react-router";
 import { Store } from "lucide-react";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import { BottomBar } from "@/components/layout/bottom-bar";
 import { OfflineBanner } from "@/components/layout/offline-banner";
-import { InModal } from "@/components/modals/in-modal";
-import { OutModal } from "@/components/modals/out-modal";
-import { ReturnModal } from "@/components/modals/return-modal";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { BusinessTransitionOverlay } from "@/features/business/components/business-transition-overlay";
 import { useBusinessDocumentTitle } from "@/features/business/hooks/useBusinessDocumentTitle";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useModalStore } from "@/components/modals/store/useModalStore";
 import { useSidebarStore } from "@/components/layout/store/useSidebarStore";
+
+const InModal = lazy(() => import("@/components/modals/in-modal").then((module) => ({ default: module.InModal })));
+const OutModal = lazy(() => import("@/components/modals/out-modal").then((module) => ({ default: module.OutModal })));
+const ReturnModal = lazy(() =>
+  import("@/components/modals/return-modal").then((module) => ({ default: module.ReturnModal })),
+);
+
+function MountOnFirstOpen({ open, children }: { open: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  if (open && !opened) setOpened(true);
+  return open || opened ? <Suspense fallback={null}>{children}</Suspense> : null;
+}
 
 export function AppLayout() {
   const isInModalOpen = useModalStore((state) => state.isInModalOpen);
@@ -61,9 +71,15 @@ export function AppLayout() {
 
       {hasActiveBusiness ? (
         <>
-          <InModal isOpen={isInModalOpen} onOpenChange={setInModalOpen} />
-          <OutModal isOpen={isOutModalOpen} onOpenChange={setOutModalOpen} />
-          <ReturnModal isOpen={isReturnModalOpen} onOpenChange={setReturnModalOpen} />
+          <MountOnFirstOpen open={isInModalOpen}>
+            <InModal isOpen={isInModalOpen} onOpenChange={setInModalOpen} />
+          </MountOnFirstOpen>
+          <MountOnFirstOpen open={isOutModalOpen}>
+            <OutModal isOpen={isOutModalOpen} onOpenChange={setOutModalOpen} />
+          </MountOnFirstOpen>
+          <MountOnFirstOpen open={isReturnModalOpen}>
+            <ReturnModal isOpen={isReturnModalOpen} onOpenChange={setReturnModalOpen} />
+          </MountOnFirstOpen>
         </>
       ) : null}
     </SidebarProvider>

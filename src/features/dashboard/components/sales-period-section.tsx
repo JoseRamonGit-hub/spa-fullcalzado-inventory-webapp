@@ -1,22 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { es } from "date-fns/locale";
+import { parseISO } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { CalendarDays, Info, RefreshCw, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@/components/ui/drawer";
+import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
   filterIconClassName,
@@ -24,18 +14,17 @@ import {
   filterToggleItemClassName,
   filterTriggerClassName,
 } from "@/components/ui/filter-control";
-import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { DashboardServiceError } from "@/services/dashboardService";
 import type { DashboardSalesPeriodPreset, DashboardSalesPeriodRequest, DashboardTopProductsRankMode } from "@/types";
 import {
   formatCalendarDateForBackend,
   formatCalendarDateString,
+  formatCalendarRangeLabel,
   formatCurrencyUSD,
   formatDateForBackend,
   formatInteger,
@@ -344,44 +333,12 @@ function DashboardQueryError({ error, subject, mode = "load", isRetrying, onRetr
 }
 
 function CustomRangePicker({ selection, today, onSelectionChange }: SalesPeriodSectionProps & { today: string }) {
-  const isMobile = useIsMobile();
-  const selectedRange = toCalendarRange(selection.customStartDate, selection.customEndDate);
-  const [open, setOpen] = useState(false);
-  const [draftRange, setDraftRange] = useState<DateRange | undefined>(selectedRange);
-  const draftStartDate = formatCalendarDateForBackend(draftRange?.from);
-  const draftEndDate = formatCalendarDateForBackend(draftRange?.to);
-  const draftAnalysis = analyzeCustomSalesRange(draftStartDate || undefined, draftEndDate || undefined, today);
-  const todayDate = toCalendarDate(today);
-
-  const applyRange = () => {
-    if (!draftAnalysis.isValid || !draftStartDate || !draftEndDate) return;
-
-    onSelectionChange({ preset: "custom", customStartDate: draftStartDate, customEndDate: draftEndDate });
-    setOpen(false);
-  };
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (nextOpen) setDraftRange(selectedRange);
-  };
-
-  const cancelRange = () => setOpen(false);
-
-  const clearRange = () => setDraftRange(undefined);
-
-  const editRangeStart = () => setDraftRange(undefined);
-
-  const editRangeEnd = () => {
-    if (!draftRange?.from) return;
-    setDraftRange({ from: draftRange.from, to: undefined });
-  };
-
   const trigger = (
     <Button
       variant="outline"
       size="sm"
       className={cn(
-        "h-11 w-full justify-start md:h-8 md:w-auto",
+        "w-full justify-start md:w-auto",
         filterTriggerClassName,
         filterStateClassName(Boolean(selection.customStartDate && selection.customEndDate)),
       )}
@@ -391,134 +348,35 @@ function CustomRangePicker({ selection, today, onSelectionChange }: SalesPeriodS
         aria-hidden="true"
         className={filterIconClassName(Boolean(selection.customStartDate && selection.customEndDate))}
       />
-      {formatCustomRangeLabel(selection.customStartDate, selection.customEndDate)}
+      {formatCalendarRangeLabel(selection.customStartDate, selection.customEndDate)}
     </Button>
   );
 
-  const calendar = (
-    <Calendar
-      mode="range"
-      selected={draftRange}
-      onSelect={setDraftRange}
-      defaultMonth={draftRange?.from ?? todayDate}
-      numberOfMonths={isMobile ? 1 : 2}
-      captionLayout="dropdown"
-      startMonth={new Date(1900, 0, 1)}
-      endMonth={todayDate}
-      disabled={{ after: todayDate }}
-      locale={es}
-      showOutsideDays={false}
-      className={cn(
-        "[@media(pointer:coarse)]:[--cell-size:2.75rem]",
-        isMobile
-          ? "w-full px-1 py-3 [--cell-size:2.75rem]"
-          : "py-2 [&_.rdp-month]:gap-2 [&_.rdp-months]:gap-3 [&_.rdp-week]:mt-1",
-      )}
-      classNames={isMobile ? { root: "w-full", month: "w-full", month_grid: "w-full" } : undefined}
+  return (
+    <DateRangePicker
+      title="Período personalizado"
+      trigger={trigger}
+      today={today}
+      selected={{
+        from: selection.customStartDate ? parseISO(selection.customStartDate) : undefined,
+        to: selection.customEndDate ? parseISO(selection.customEndDate) : undefined,
+      }}
+      review={(range) => {
+        const analysis = analyzeCustomSalesRange(
+          formatCalendarDateForBackend(range?.from) || undefined,
+          formatCalendarDateForBackend(range?.to) || undefined,
+          today,
+        );
+        return { valid: analysis.isValid, summary: <DraftRangeSummary range={range} analysis={analysis} /> };
+      }}
+      onApply={({ from, to }) =>
+        onSelectionChange({
+          preset: "custom",
+          customStartDate: formatCalendarDateForBackend(from),
+          customEndDate: formatCalendarDateForBackend(to),
+        })
+      }
     />
-  );
-
-  if (isMobile) {
-    return (
-      <Drawer open={open} onOpenChange={handleOpenChange} repositionInputs={false}>
-        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-        <DrawerContent className="max-h-[calc(100dvh-0.5rem)]">
-          <DrawerHeader className="shrink-0 gap-3 border-b pb-3 text-left">
-            <DrawerTitle>Período personalizado</DrawerTitle>
-            <DrawerDescription className="sr-only">Selecciona las fechas del período de ventas.</DrawerDescription>
-            <DraftRangeValues range={draftRange} onEditStart={editRangeStart} onEditEnd={editRangeEnd} />
-          </DrawerHeader>
-          <div className="min-h-0 overflow-y-auto overscroll-contain">
-            <div className="mx-auto w-fit max-w-full">{calendar}</div>
-          </div>
-          <DrawerFooter className="bg-background shrink-0 gap-3 border-t pb-[max(1rem,env(safe-area-inset-bottom))]">
-            <DraftRangeSummary range={draftRange} analysis={draftAnalysis} />
-            {draftRange?.from ? (
-              <Button variant="ghost" className="h-11 self-start px-3" onClick={clearRange} aria-label="Limpiar fechas">
-                Limpiar
-              </Button>
-            ) : null}
-            <div className="grid grid-cols-2 gap-2">
-              <DrawerClose asChild>
-                <Button variant="outline" className="h-11">
-                  Cancelar
-                </Button>
-              </DrawerClose>
-              <Button className="h-11" disabled={!draftAnalysis.isValid} onClick={applyRange}>
-                Aplicar rango
-              </Button>
-            </div>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
-    );
-  }
-
-  return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className="w-auto p-0" align="end">
-        <PopoverHeader className="gap-2 border-b px-3 py-2 text-left">
-          <PopoverTitle>Período personalizado</PopoverTitle>
-          <DraftRangeValues range={draftRange} compact onEditStart={editRangeStart} onEditEnd={editRangeEnd} />
-        </PopoverHeader>
-        {calendar}
-        <div className="flex flex-col gap-2 border-t px-3 py-2">
-          <DraftRangeSummary range={draftRange} analysis={draftAnalysis} />
-          <div className="flex items-center justify-end gap-2">
-            {draftRange?.from ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mr-auto h-8"
-                onClick={clearRange}
-                aria-label="Limpiar fechas"
-              >
-                Limpiar
-              </Button>
-            ) : null}
-            <Button variant="ghost" size="sm" className="h-8" onClick={cancelRange}>
-              Cancelar
-            </Button>
-            <Button size="sm" className="h-8" disabled={!draftAnalysis.isValid} onClick={applyRange}>
-              Aplicar rango
-            </Button>
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function DraftRangeValues({
-  range,
-  compact = false,
-  onEditStart,
-  onEditEnd,
-}: {
-  range: DateRange | undefined;
-  compact?: boolean;
-  onEditStart: () => void;
-  onEditEnd: () => void;
-}) {
-  return (
-    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Fechas del rango personalizado">
-      <DraftDateValue
-        label="Inicio"
-        value={range?.from}
-        isActive={!range?.from}
-        compact={compact}
-        onEdit={onEditStart}
-      />
-      <DraftDateValue
-        label="Fin"
-        value={range?.to}
-        isActive={Boolean(range?.from && !range?.to)}
-        compact={compact}
-        disabled={!range?.from}
-        onEdit={onEditEnd}
-      />
-    </div>
   );
 }
 
@@ -547,50 +405,6 @@ function DraftRangeSummary({
         <p className="text-destructive">{analysis.error}</p>
       ) : null}
     </div>
-  );
-}
-
-function DraftDateValue({
-  label,
-  value,
-  isActive,
-  compact = false,
-  disabled = false,
-  onEdit,
-}: {
-  label: string;
-  value: Date | undefined;
-  isActive: boolean;
-  compact?: boolean;
-  disabled?: boolean;
-  onEdit: () => void;
-}) {
-  const formattedValue = value ? formatCalendarDateString(formatCalendarDateForBackend(value)) : "Por elegir";
-
-  return (
-    <button
-      type="button"
-      aria-label={
-        value
-          ? `Editar fecha de ${label.toLocaleLowerCase("es-VE")}: ${formattedValue}`
-          : `Elegir fecha de ${label.toLocaleLowerCase("es-VE")}`
-      }
-      aria-pressed={isActive}
-      disabled={disabled}
-      onClick={onEdit}
-      className={cn(
-        "bg-muted/45 flex min-w-0 flex-col gap-1 rounded-md border px-3 py-2 text-left transition-colors outline-none",
-        "hover:bg-muted focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]",
-        "disabled:pointer-events-none disabled:opacity-55",
-        compact && "py-1 [@media(pointer:coarse)]:py-2",
-        isActive && "border-primary ring-primary/15 ring-2",
-      )}
-    >
-      <span className="text-muted-foreground text-[11px] leading-none font-medium">{label}</span>
-      <span className={cn("w-full truncate text-sm font-medium tabular-nums", !value && "text-muted-foreground")}>
-        {formattedValue}
-      </span>
-    </button>
   );
 }
 
@@ -901,24 +715,6 @@ function SalesIntervalChart({ data, showBucketComparison }: SalesPeriodContentPr
       </div>
     </div>
   );
-}
-
-function toCalendarDate(value: string) {
-  const [year, month, day] = value.split("-").map(Number);
-
-  return new Date(year, month - 1, day);
-}
-
-function toCalendarRange(startDate: string | undefined, endDate: string | undefined): DateRange | undefined {
-  if (!startDate) return undefined;
-
-  return { from: toCalendarDate(startDate), to: endDate ? toCalendarDate(endDate) : undefined };
-}
-
-function formatCustomRangeLabel(startDate: string | undefined, endDate: string | undefined) {
-  if (!startDate || !endDate) return "Seleccionar fechas";
-
-  return `${formatCalendarDateString(startDate)} – ${formatCalendarDateString(endDate)}`;
 }
 
 function formatSignedCurrency(value: number) {
