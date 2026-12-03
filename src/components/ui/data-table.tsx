@@ -143,6 +143,7 @@ export function DataTable<TData extends RowData>({
     },
     initialState: { pagination: { pageIndex: 0, pageSize } },
     autoResetPageIndex: true,
+    autoResetExpanded: false,
     onSortingChange: (updater) => {
       handleSortingChange(updater);
       table.firstPage();

@@ -62,7 +62,6 @@ export const columns = columnHelper.columns([
         />
       </span>
     ),
-    size: 32,
   }),
   columnHelper.accessor("created_at", {
     enableSorting: true,
