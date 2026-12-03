@@ -1,4 +1,5 @@
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
+import { createColumnHelper } from "@tanstack/react-table";
 import { IterationCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
@@ -9,7 +10,7 @@ import { cn } from "@/lib/utils";
 import type { ProductHistoryEvent } from "@/types";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 
-const columnHelper = createColumnHelper<ProductHistoryEvent>();
+const columnHelper = createColumnHelper<DataTableFeatures, ProductHistoryEvent>();
 
 function MovementContext({ event }: { event: ProductHistoryEvent }) {
   if (event.type === "entry") return <span className="text-muted-foreground">Inventario</span>;
@@ -54,7 +55,7 @@ function MovementContext({ event }: { event: ProductHistoryEvent }) {
   );
 }
 
-export const productHistoryColumns = [
+export const productHistoryColumns = columnHelper.columns([
   columnHelper.display({
     id: "movement",
     header: "Movimiento",
@@ -118,4 +119,4 @@ export const productHistoryColumns = [
       </OverflowTooltip>
     ),
   }),
-] as ColumnDef<ProductHistoryEvent>[];
+]);

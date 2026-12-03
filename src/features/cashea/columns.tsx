@@ -1,5 +1,6 @@
+import type { DataTableFeatures } from "@/types/table";
 import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import { createColumnHelper } from "@tanstack/react-table";
 import { Ban, Check, Pencil, Undo2 } from "lucide-react";
 import type { CasheaOrder } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +13,7 @@ import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "./cashea-receivables";
 import { CasheaOrderStatusBadge } from "./components/cashea-order-status-badge";
 
-const columnHelper = createColumnHelper<CasheaOrder>();
+const columnHelper = createColumnHelper<DataTableFeatures, CasheaOrder>();
 
 export type CasheaTableMeta = {
   selectedOrderIds: ReadonlySet<string>;
@@ -160,13 +161,13 @@ type CasheaColumnsOptions = {
 };
 
 export function getCasheaColumns({ isAdmin }: CasheaColumnsOptions) {
-  return [
+  return columnHelper.columns([
     ...(isAdmin ? [selectColumn] : []),
     ...dataColumns,
     statusColumn,
     ageColumn,
     ...(isAdmin ? [actionsColumn] : []),
-  ] as ColumnDef<CasheaOrder>[];
+  ]);
 }
 
 function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMeta }) {

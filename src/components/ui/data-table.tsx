@@ -1,17 +1,13 @@
+import type { RowData } from "@tanstack/react-table";
+import { dataTableFeatures, type DataTableFeatures } from "@/types/table";
 import {
   type ColumnDef,
   type ExpandedState,
   type OnChangeFn,
-  type PaginationState,
   type Row,
   type SortingState,
-  type VisibilityState,
-  flexRender,
-  getCoreRowModel,
-  getExpandedRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  type ColumnVisibilityState,
+  useTable,
 } from "@tanstack/react-table";
 import {
   Table,
@@ -46,8 +42,8 @@ function isNestedInteractiveTarget(target: EventTarget | null, row: HTMLTableRow
   return interactiveTarget !== null && interactiveTarget !== row && row.contains(interactiveTarget);
 }
 
-type DataTableProps<TData, TValue> = {
-  columns: ColumnDef<TData, TValue>[];
+type DataTableProps<TData extends RowData> = {
+  columns: ColumnDef<DataTableFeatures, TData>[];
   data: TData[];
   emptyMessage?: string;
   onRowClick?: (row: TData) => void;
@@ -56,7 +52,7 @@ type DataTableProps<TData, TValue> = {
   isLoading?: boolean;
   getRowId?: (originalRow: TData, index: number) => string;
   getSubRows?: (row: TData) => TData[] | undefined;
-  renderSubRow?: (row: Row<TData>) => React.ReactNode;
+  renderSubRow?: (row: Row<DataTableFeatures, TData>) => React.ReactNode;
   pageSize?: number;
   paginationNoun?: string;
   initialSorting?: SortingState;
@@ -66,7 +62,7 @@ type DataTableProps<TData, TValue> = {
   onExpandedChange?: OnChangeFn<ExpandedState>;
   sorting?: SortingState;
   onSortingChange?: OnChangeFn<SortingState>;
-  getRowClassName?: (row: Row<TData>, index: number) => string | undefined;
+  getRowClassName?: (row: Row<DataTableFeatures, TData>, index: number) => string | undefined;
   tableClassName?: string;
   scrollAreaLabel?: string;
   emptyStateClassName?: string;
@@ -80,7 +76,7 @@ type DataTableProps<TData, TValue> = {
   };
 };
 
-export function DataTable<TData, TValue>({
+export function DataTable<TData extends RowData>({
   columns,
   data,
   emptyMessage = "No hay resultados.",
@@ -108,13 +104,13 @@ export function DataTable<TData, TValue>({
   density = "operational",
   skeletonRowCount = 8,
   errorState,
-}: DataTableProps<TData, TValue>) {
+}: DataTableProps<TData>) {
   const isMobile = useIsMobile();
   const tableId = useId();
 
-  const columnVisibility: VisibilityState = useMemo(() => {
+  const columnVisibility: ColumnVisibilityState = useMemo(() => {
     if (!isMobile) return {};
-    const hidden: VisibilityState = {};
+    const hidden: ColumnVisibilityState = {};
     for (const col of columns) {
       if (col.meta?.hideOnMobile) {
         const colId = "id" in col ? (col.id as string) : "accessorKey" in col ? (col.accessorKey as string) : "";
@@ -124,7 +120,6 @@ export function DataTable<TData, TValue>({
     return hidden;
   }, [isMobile, columns]);
 
-  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize });
   const [internalSorting, setInternalSorting] = useState<SortingState>(initialSorting);
   const [internalExpanded, setInternalExpanded] = useState<ExpandedState>({});
   const lastAutoExpandedRowIdRef = useRef<string | undefined>(undefined);
@@ -133,6 +128,31 @@ export function DataTable<TData, TValue>({
   const handleExpandedChange = onExpandedChange ?? setInternalExpanded;
   const sortingState = sorting ?? internalSorting;
   const handleSortingChange = onSortingChange ?? setInternalSorting;
+
+  const table = useTable({
+    features: dataTableFeatures,
+    data,
+    columns,
+    ...(renderSubRow ? { getRowCanExpand: () => true } : {}),
+    ...(getSubRows ? { getSubRows, paginateExpandedRows: false } : {}),
+    enableMultiSort: false,
+    state: {
+      columnVisibility,
+      sorting: sortingState,
+      ...(renderSubRow || getSubRows ? { expanded: expandedState } : {}),
+    },
+    initialState: { pagination: { pageIndex: 0, pageSize } },
+    autoResetPageIndex: true,
+    onSortingChange: (updater) => {
+      handleSortingChange(updater);
+      table.firstPage();
+    },
+    ...(renderSubRow || getSubRows ? { onExpandedChange: handleExpandedChange } : {}),
+    meta,
+    getRowId,
+  });
+
+  const pagination = table.state.pagination;
 
   useEffect(() => {
     if (!autoExpandRowId) {
@@ -156,36 +176,9 @@ export function DataTable<TData, TValue>({
     handleExpandedChange((prev) =>
       prev === true ? { [autoExpandRowId]: true } : { ...prev, [autoExpandRowId]: true },
     );
-    setPagination((prev) => ({ ...prev, pageIndex: Math.floor(targetIndex / prev.pageSize) }));
+    table.setPageIndex(Math.floor(targetIndex / pagination.pageSize));
     lastAutoExpandedRowIdRef.current = autoExpandRowId;
-  }, [autoExpandRowId, data, getRowId, handleExpandedChange]);
-
-  const table = useReactTable({
-    data,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    ...(renderSubRow || getSubRows ? { getExpandedRowModel: getExpandedRowModel() } : {}),
-    ...(renderSubRow ? { getRowCanExpand: () => true } : {}),
-    ...(getSubRows ? { getSubRows, paginateExpandedRows: false } : {}),
-    enableMultiSort: false,
-    state: {
-      columnVisibility,
-      pagination,
-      sorting: sortingState,
-      ...(renderSubRow || getSubRows ? { expanded: expandedState } : {}),
-    },
-    onPaginationChange: setPagination,
-    autoResetPageIndex: true,
-    onSortingChange: (updater) => {
-      handleSortingChange(updater);
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-    },
-    ...(renderSubRow || getSubRows ? { onExpandedChange: handleExpandedChange } : {}),
-    meta,
-    getRowId,
-  });
+  }, [autoExpandRowId, data, getRowId, handleExpandedChange, pagination.pageSize, table]);
 
   const rows = table.getRowModel().rows;
   let parentIndex = -1;
@@ -233,7 +226,7 @@ export function DataTable<TData, TValue>({
                           : undefined
                       }
                     >
-                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                      {header.isPlaceholder ? null : <table.FlexRender header={header} />}
                     </TableHead>
                   );
                 })}
@@ -256,7 +249,6 @@ export function DataTable<TData, TValue>({
                 return (
                   <Fragment key={row.id}>
                     <TableRow
-                      data-state={row.getIsSelected() && "selected"}
                       tabIndex={onRowClick || renderSubRow ? 0 : undefined}
                       aria-label={onRowClick || renderSubRow ? rowActionLabel : undefined}
                       aria-expanded={renderSubRow ? row.getIsExpanded() : undefined}
@@ -292,7 +284,7 @@ export function DataTable<TData, TValue>({
                             key={cell.id}
                             className={cn("overflow-hidden", className, align && columnAlignmentClasses[align])}
                           >
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                            {<table.FlexRender cell={cell} />}
                           </TableCell>
                         );
                       })}
@@ -329,7 +321,7 @@ export function DataTable<TData, TValue>({
           table={table}
           pageIndex={pagination.pageIndex}
           pageSize={pagination.pageSize}
-          totalRows={table.getFilteredRowModel().rows.length}
+          totalRows={data.length}
           pageCount={table.getPageCount()}
           canPreviousPage={table.getCanPreviousPage()}
           canNextPage={table.getCanNextPage()}
