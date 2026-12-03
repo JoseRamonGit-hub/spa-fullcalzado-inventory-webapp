@@ -127,6 +127,16 @@
       "sourceType": "github",
       "computedHash": ""
     },
+    "tanstack-router": {
+      "source": "tanstack-skills/tanstack-skills",
+      "sourceType": "github",
+      "computedHash": ""
+    },
+    "tanstack-router-best-practices": {
+      "source": "deckardger/tanstack-agent-skills",
+      "sourceType": "github",
+      "computedHash": ""
+    },
     "tdd": {
       "source": "mattpocock/skills",
       "sourceType": "github",

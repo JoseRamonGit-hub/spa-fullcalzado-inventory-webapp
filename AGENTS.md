@@ -77,10 +77,6 @@ Supabase PostgreSQL. Migrations in `supabase/migrations/`. SQL tests in `supabas
 
 ## Agent skills
 
-### TanStack Router
-
-For route, navigation, or router configuration changes, run `npm exec --no -- intent list` and load the relevant skill with the command it lists.
-
 ### TanStack Table
 
 For table changes, run `npm exec --no -- intent list` and load the relevant skills from the installed `@tanstack/react-table` and `@tanstack/table-core` packages.
