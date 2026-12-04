@@ -1,10 +1,12 @@
+import type { RowData } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
 import type { Table } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 
-type DataTablePaginationProps<TData> = {
-  table: Table<TData>;
+type DataTablePaginationProps<TData extends RowData> = {
+  table: Table<DataTableFeatures, TData>;
   pageIndex: number;
   pageSize: number;
   totalRows: number;
@@ -15,7 +17,7 @@ type DataTablePaginationProps<TData> = {
   pageSizeOptions?: number[];
 };
 
-export function DataTablePagination<TData>({
+export function DataTablePagination<TData extends RowData>({
   table,
   pageIndex,
   pageSize,

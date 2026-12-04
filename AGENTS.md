@@ -77,6 +77,10 @@ Supabase PostgreSQL. Migrations in `supabase/migrations/`. SQL tests in `supabas
 
 ## Agent skills
 
+### TanStack Table
+
+For table changes, run `npm exec --no -- intent list` and load the relevant skills from the installed `@tanstack/react-table` and `@tanstack/table-core` packages.
+
 ### Issue tracker
 
 Issues and specs are tracked in this repository’s GitHub Issues. See `docs/agents/issue-tracker.md`.

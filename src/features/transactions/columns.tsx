@@ -1,4 +1,5 @@
-import { createColumnHelper, type ColumnDef, type Row } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
+import { createColumnHelper, type Row } from "@tanstack/react-table";
 import type { TransactionWithRelations } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
@@ -11,9 +12,9 @@ import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
 import { Button } from "@/components/ui/button";
 import { getActiveCasheaOrder, type SaleTableRow } from "./sales-display";
 
-const columnHelper = createColumnHelper<SaleTableRow>();
+const columnHelper = createColumnHelper<DataTableFeatures, SaleTableRow>();
 
-export function saleRowClassName(row: Row<SaleTableRow>) {
+export function saleRowClassName(row: Row<DataTableFeatures, SaleTableRow>) {
   if (row.depth) {
     return "sale-line bg-card hover:bg-table-hover border-transparent [&>td]:h-7 [&>td]:text-xs";
   }
@@ -27,7 +28,7 @@ export type TransactionsTableMeta = {
   onAttachCasheaOrder: (saleId: string) => void;
 };
 
-export const columns = [
+export const columns = columnHelper.columns([
   columnHelper.display({
     id: "expand",
     meta: { className: "w-8 px-0" },
@@ -145,7 +146,7 @@ export const columns = [
 
     return <AttachCasheaOrderButton onClick={() => meta.onAttachCasheaOrder(saleId)} />;
   }),
-] as ColumnDef<SaleTableRow>[];
+]);
 
 // ── Internal component: navigable exchange badge ────────────
 function ExchangeBadge({ date, returnId }: { date: string; returnId: string }) {

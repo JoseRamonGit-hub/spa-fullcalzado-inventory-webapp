@@ -1,4 +1,5 @@
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
+import { createColumnHelper } from "@tanstack/react-table";
 import { ChevronRight } from "lucide-react";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
@@ -6,11 +7,11 @@ import { formatCurrencyUSD, formatCurrencyVES, formatDate, formatInteger } from 
 import type { CashCloseHistoryRow } from "./cash-close-ledger";
 import { CasheaStatusIndicator } from "./components/cashea-status-indicator";
 
-const columnHelper = createColumnHelper<CashCloseHistoryRow>();
+const columnHelper = createColumnHelper<DataTableFeatures, CashCloseHistoryRow>();
 
 const MISSING_VALUE = "—";
 
-export const columns = [
+export const columns = columnHelper.columns([
   columnHelper.accessor("date", {
     enableSorting: true,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Fecha" />,
@@ -77,4 +78,4 @@ export const columns = [
         </OverflowTooltip>
       ),
   }),
-] as ColumnDef<CashCloseHistoryRow>[];
+]);

@@ -1,3 +1,4 @@
+import type { DataTableFeatures } from "@/types/table";
 import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
 import { ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +8,7 @@ import type { DashboardProductStockAlert, ProductStockAlertType } from "@/types"
 import { formatProductStagnantDays } from "@/features/inventory/product-stagnation";
 import { cn } from "@/lib/utils";
 
-const columnHelper = createColumnHelper<DashboardProductStockAlert>();
+const columnHelper = createColumnHelper<DataTableFeatures, DashboardProductStockAlert>();
 
 const codeColumn = columnHelper.accessor("code", {
   header: "Código",
@@ -45,9 +46,9 @@ const stockColumn = columnHelper.accessor("stock", {
   enableSorting: false,
 });
 
-const baseColumns = [codeColumn, descriptionColumn, stockColumn] as ColumnDef<DashboardProductStockAlert>[];
+const baseColumns = columnHelper.columns([codeColumn, descriptionColumn, stockColumn]);
 
-const stagnantColumns = [
+const stagnantColumns = columnHelper.columns([
   codeColumn,
   descriptionColumn,
   columnHelper.accessor("stagnantDays", {
@@ -71,7 +72,7 @@ const stagnantColumns = [
     ),
     enableSorting: false,
   }),
-] as ColumnDef<DashboardProductStockAlert>[];
+]);
 
 const tableConfig = {
   low_stock: {
@@ -89,7 +90,7 @@ const tableConfig = {
 } satisfies Record<
   ProductStockAlertType,
   {
-    columns: ColumnDef<DashboardProductStockAlert>[];
+    columns: ColumnDef<DataTableFeatures, DashboardProductStockAlert>[];
     emptyMessage: string;
     scrollAreaLabel: string;
     tableClassName: string;

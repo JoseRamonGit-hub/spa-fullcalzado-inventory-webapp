@@ -1,4 +1,5 @@
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
+import { createColumnHelper } from "@tanstack/react-table";
 import type { InventoryProduct, Product } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
@@ -8,7 +9,7 @@ import { ProductMaintenanceActions } from "@/features/inventory/components/produ
 import { cn } from "@/lib/utils";
 import { formatProductStagnantDays } from "@/features/inventory/product-stagnation";
 
-const columnHelper = createColumnHelper<InventoryProduct>();
+const columnHelper = createColumnHelper<DataTableFeatures, InventoryProduct>();
 
 export type InventoryTableMeta = {
   onEdit: (product: Product) => void;
@@ -64,7 +65,7 @@ export function getColumns({
   isAdmin,
   showStagnantDays,
 }: InventoryColumnsOptions) {
-  const columns = [
+  const columns = columnHelper.columns([
     columnHelper.accessor("code", {
       enableSorting: true,
       header: ({ column }) => <DataTableColumnHeader column={column} title="Código" />,
@@ -117,7 +118,7 @@ export function getColumns({
         <Badge variant={getValue() ? "success" : "destructive"}>{getValue() ? "Activo" : "Inactivo"}</Badge>
       ),
     }),
-  ] as ColumnDef<InventoryProduct>[];
+  ]);
 
   if (showStagnantDays) {
     columns.splice(

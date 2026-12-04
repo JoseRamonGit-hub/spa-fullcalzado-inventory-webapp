@@ -1,16 +1,18 @@
+import type { RowData } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
 import type { ReactNode } from "react";
 import type { Column } from "@tanstack/react-table";
 import { ChevronDown, ChevronUp, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type DataTableColumnHeaderProps<TData, TValue> = {
-  column: Column<TData, TValue>;
+type DataTableColumnHeaderProps<TData extends RowData, TValue> = {
+  column: Column<DataTableFeatures, TData, TValue>;
   title: string;
   /** Icono decorativo antes del título (p. ej. el logo de una integración). */
   icon?: ReactNode;
 };
 
-export function DataTableColumnHeader<TData, TValue>({
+export function DataTableColumnHeader<TData extends RowData, TValue>({
   column,
   title,
   icon,
