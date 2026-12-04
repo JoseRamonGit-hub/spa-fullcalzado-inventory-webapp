@@ -1,4 +1,5 @@
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
+import { createColumnHelper } from "@tanstack/react-table";
 import { ChevronRight, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
@@ -8,14 +9,14 @@ import { cn } from "@/lib/utils";
 import type { DashboardTopProduct, DashboardTopProductsRankMode } from "@/types";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 
-const columnHelper = createColumnHelper<DashboardTopProduct>();
+const columnHelper = createColumnHelper<DataTableFeatures, DashboardTopProduct>();
 
 function participationLabel(rankBy: DashboardTopProductsRankMode) {
   return rankBy === "units" ? "del total de unidades" : "del total de ventas brutas";
 }
 
 function createColumns(rankBy: DashboardTopProductsRankMode) {
-  return [
+  return columnHelper.columns([
     columnHelper.accessor("rank", {
       header: () => <span className="sr-only">Posición</span>,
       cell: ({ getValue }) => <span className="tabular-value text-muted-foreground">#{getValue()}</span>,
@@ -126,7 +127,7 @@ function createColumns(rankBy: DashboardTopProductsRankMode) {
       },
       enableSorting: false,
     }),
-  ] as ColumnDef<DashboardTopProduct>[];
+  ]);
 }
 
 type TopProductsTableProps = {

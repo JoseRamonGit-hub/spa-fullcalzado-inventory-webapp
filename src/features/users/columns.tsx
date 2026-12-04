@@ -1,4 +1,5 @@
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
+import { createColumnHelper } from "@tanstack/react-table";
 import { Pencil, Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import type { Business, ManagedUser } from "@/types";
 import { getUserRoleLabel } from "./utils/user-labels";
 import { cn } from "@/lib/utils";
 
-const columnHelper = createColumnHelper<ManagedUser>();
+const columnHelper = createColumnHelper<DataTableFeatures, ManagedUser>();
 
 export type UsersTableMeta = {
   businesses: Business[];
@@ -53,7 +54,7 @@ function BusinessSummaryCell({ user, businesses }: { user: ManagedUser; business
   );
 }
 
-export const columns = [
+export const columns = columnHelper.columns([
   columnHelper.accessor("fullname", {
     enableSorting: true,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Usuario" />,
@@ -139,4 +140,4 @@ export const columns = [
       );
     },
   }),
-] as ColumnDef<ManagedUser>[];
+]);

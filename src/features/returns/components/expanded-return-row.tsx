@@ -1,3 +1,4 @@
+import type { DataTableFeatures } from "@/types/table";
 import type { Row } from "@tanstack/react-table";
 import type { ReturnWithRelations } from "@/types";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
@@ -8,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
 import { getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
 
-export function ExpandedReturnRow({ row }: { row: Row<ReturnWithRelations> }) {
+export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnWithRelations> }) {
   const data = row.original;
   const outcome = getReturnOutcome(data);
   const purchase = getReturnPurchaseTotals(data);

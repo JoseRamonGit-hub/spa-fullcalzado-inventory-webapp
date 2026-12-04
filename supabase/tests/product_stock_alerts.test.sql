@@ -2,7 +2,7 @@
 
 begin;
 
-select plan(8);
+select plan(9);
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 select set_config('app.suppress_log_entry', 'true', true);
 
@@ -63,6 +63,21 @@ insert into public.inventory_movements (
 values
   ('40000000-0000-0000-0000-000000000109', '10000000-0000-0000-0000-000000000001', 'entry', '40000000-0000-0000-0000-000000000014', 1, 'a0000000-0000-0000-0000-000000000001', '2024-02-25', '10:00', 5, 10),
   ('40000000-0000-0000-0000-000000000110', '10000000-0000-0000-0000-000000000001', 'entry', '40000000-0000-0000-0000-000000000017', 1, 'a0000000-0000-0000-0000-000000000001', '2024-01-31', '10:00', 0, 10);
+
+select results_eq(
+  $$
+    select anchor.day, stagnation.stagnant_days
+    from (values (date '2024-03-01'), (date '2024-03-02')) as anchor(day)
+    cross join lateral private.get_product_stagnation(
+      '10000000-0000-0000-0000-000000000001',
+      '40000000-0000-0000-0000-000000000014',
+      anchor.day
+    ) as stagnation
+    order by anchor.day
+  $$,
+  $$ values (date '2024-03-01', 29), (date '2024-03-02', 30) $$,
+  'Una salida el 31 de enero cumple treinta días completos al comenzar el 2 de marzo de 2024'
+);
 
 select results_eq(
   $$

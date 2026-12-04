@@ -1,17 +1,18 @@
+import type { DataTableFeatures } from "@/types/table";
 import type { InventoryMovementWithRelations } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import { createColumnHelper } from "@tanstack/react-table";
 import { IterationCcw, Pencil } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { getMovementTypeInfo } from "./movement-presentation";
 import { MovementStockChange } from "./components/movement-stock-change";
 
-const columnHelper = createColumnHelper<InventoryMovementWithRelations>();
+const columnHelper = createColumnHelper<DataTableFeatures, InventoryMovementWithRelations>();
 
-export const columns = [
+export const columns = columnHelper.columns([
   columnHelper.accessor("type", {
     header: () => <div className="text-center">Tipo</div>,
     cell: ({ row }) => {
@@ -108,4 +109,4 @@ export const columns = [
       </OverflowTooltip>
     ),
   }),
-] as ColumnDef<InventoryMovementWithRelations>[];
+]);

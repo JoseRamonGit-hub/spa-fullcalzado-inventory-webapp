@@ -1,4 +1,5 @@
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import type { DataTableFeatures } from "@/types/table";
+import { createColumnHelper } from "@tanstack/react-table";
 import { ChevronRight, IterationCcw } from "lucide-react";
 import type { ReturnWithRelations } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateTime } from "@/utils/formatters";
 import { getReturnMovementTotals, getReturnOutcome } from "./return-display";
 
-const columnHelper = createColumnHelper<ReturnWithRelations>();
+const columnHelper = createColumnHelper<DataTableFeatures, ReturnWithRelations>();
 
 function ReturnTypeBadge({ type }: Pick<ReturnWithRelations, "type">) {
   const isExchange = type === "exchange";
@@ -49,7 +50,7 @@ function Outcome({ record }: { record: ReturnWithRelations }) {
   );
 }
 
-export const columns = [
+export const columns = columnHelper.columns([
   columnHelper.display({
     id: "expand",
     header: () => <span className="sr-only">Detalles</span>,
@@ -61,7 +62,6 @@ export const columns = [
         />
       </span>
     ),
-    size: 32,
   }),
   columnHelper.accessor("created_at", {
     enableSorting: true,
@@ -106,4 +106,4 @@ export const columns = [
       </OverflowTooltip>
     ),
   }),
-] as ColumnDef<ReturnWithRelations>[];
+]);
