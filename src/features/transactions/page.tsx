@@ -1,7 +1,7 @@
 import { useTransactions, useTodayTransactions } from "./hooks/useTransactionQueries";
 import { useTodayReturns } from "@/features/returns/hooks/useReturnQueries";
 import { useCashCloseSummary } from "@/features/cash-closes/hooks/useCashCloseQueries";
-import { DatePickerFilter } from "@/components/ui/date-picker-filter";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import { Topbar } from "./components/topbar";
 import { DataTable } from "@/components/ui/data-table";
 import { columns, saleRowClassName } from "./columns";
@@ -12,20 +12,24 @@ import { useNavigate } from "@tanstack/react-router";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { AttachCasheaOrderDialog } from "@/features/cashea/components/attach-cashea-order-dialog";
+import type { CalendarDateRange } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 import type { TransactionsTableMeta } from "./columns";
 import { canAttachCasheaOrder, groupSaleRows } from "./sales-display";
 
 export function TransactionsPage() {
-  // Date filter lives in the URL search params (enables deep-linking from cash-closes)
-  const { date } = Route.useSearch();
+  // Date range filter lives in the URL search params (enables deep-linking from cash-closes)
+  const { from, to } = Route.useSearch();
   const navigate = useNavigate({ from: "/transactions" });
+  const range: CalendarDateRange = { from, to };
+  const hasRange = Boolean(from || to);
+  const isSingleDay = Boolean(from && to && from === to);
 
-  const setDate = (value: string | undefined) => {
-    navigate({ search: (prev) => ({ ...prev, date: value }) });
+  const setRange = (nextRange: CalendarDateRange) => {
+    navigate({ search: (prev) => ({ ...prev, from: nextRange.from, to: nextRange.to }) });
   };
 
-  const { data: transactions, isLoading, isError, isFetching, refetch } = useTransactions(date);
+  const { data: transactions, isLoading, isError, isFetching, refetch } = useTransactions(range);
   const saleRows = groupSaleRows(transactions ?? []);
   const {
     data: todayTransactions,
@@ -100,7 +104,13 @@ export function TransactionsPage() {
           }
           getRowId={(row) => row.id}
           meta={tableMeta}
-          emptyMessage={date ? "No hay ventas registradas para esta fecha." : "No hay ventas en los últimos 30 días."}
+          emptyMessage={
+            isSingleDay
+              ? "No hay ventas registradas para esta fecha."
+              : hasRange
+                ? "No hay ventas registradas en el rango seleccionado."
+                : "No hay ventas en los últimos 30 días."
+          }
           scrollAreaLabel="Ventas"
         />
       </div>
@@ -113,7 +123,13 @@ export function TransactionsPage() {
       {renderMetrics()}
       <div className="bg-background flex items-center justify-between gap-2 border-b px-3 py-1 md:px-4">
         <h2 className="text-sm font-medium">Historial de ventas</h2>
-        <DatePickerFilter value={date} onChange={setDate} placeholder="Últimos 30 días" />
+        <DateRangeFilter
+          title="Rango de fechas de ventas"
+          from={from}
+          to={to}
+          onChange={setRange}
+          placeholder="Últimos 30 días"
+        />
       </div>
       {renderContent()}
       {attachDialog.target && (

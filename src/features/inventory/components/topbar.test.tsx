@@ -2,6 +2,10 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Topbar } from "./topbar";
 
+vi.mock("@/hooks/use-mobile", () => ({
+  useIsMobile: () => false,
+}));
+
 vi.mock("@/features/business/components/business-module-title", () => ({
   BusinessModuleTitle: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
@@ -12,8 +16,9 @@ describe("Topbar de Inventario", () => {
       <Topbar
         search=""
         onSearchChange={vi.fn()}
-        date={undefined}
-        onDateChange={vi.fn()}
+        from={undefined}
+        to={undefined}
+        onRangeChange={vi.fn()}
         stockStatus={undefined}
         onStockStatusChange={vi.fn()}
       />,
@@ -36,8 +41,9 @@ describe("Topbar de Inventario", () => {
       <Topbar
         search=""
         onSearchChange={vi.fn()}
-        date={undefined}
-        onDateChange={vi.fn()}
+        from={undefined}
+        to={undefined}
+        onRangeChange={vi.fn()}
         stockStatus="low_stock"
         onStockStatusChange={vi.fn()}
       />,
@@ -54,8 +60,9 @@ describe("Topbar de Inventario", () => {
       <Topbar
         search=""
         onSearchChange={vi.fn()}
-        date="2026-08-01"
-        onDateChange={vi.fn()}
+        from="2026-08-01"
+        to="2026-08-01"
+        onRangeChange={vi.fn()}
         stockStatus="stagnant"
         onStockStatusChange={vi.fn()}
       />,
@@ -74,8 +81,9 @@ describe("Topbar de Inventario", () => {
       <Topbar
         search=""
         onSearchChange={vi.fn()}
-        date={undefined}
-        onDateChange={vi.fn()}
+        from={undefined}
+        to={undefined}
+        onRangeChange={vi.fn()}
         stockStatus={undefined}
         onStockStatusChange={vi.fn()}
       />,

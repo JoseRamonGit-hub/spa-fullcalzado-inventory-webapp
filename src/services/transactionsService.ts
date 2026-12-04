@@ -1,9 +1,9 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./readAllPages";
-import type { ProcessSalePayload, TransactionWithRelations } from "@/types/index";
+import type { CalendarDateRange, ProcessSalePayload, TransactionWithRelations } from "@/types/index";
 import type { Json } from "@/types/supabase";
-import { formatDateForBackend } from "@/utils/formatters";
+import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 
 const TRANSACTION_SELECT =
   "*, products(code, description), users(fullname), sales(cashea_orders(id, order_number, status))" as const;
@@ -23,15 +23,17 @@ export const transactionsService = {
     return data;
   },
 
-  getAll: async (businessId: string, date?: string): Promise<TransactionWithRelations[]> => {
+  getAll: async (businessId: string, range?: CalendarDateRange): Promise<TransactionWithRelations[]> => {
     let query = supabase
       .from("transactions")
       .select(TRANSACTION_SELECT)
       .eq("business_id", businessId)
       .order("created_at", { ascending: false });
 
-    if (date) {
-      query = query.eq("date", date);
+    const { from, to } = normalizeCalendarDateRange(range);
+    if (from || to) {
+      if (from) query = query.gte("date", from);
+      if (to) query = query.lte("date", to);
     } else {
       // Default: last 30 days
       const cutoff = new Date();

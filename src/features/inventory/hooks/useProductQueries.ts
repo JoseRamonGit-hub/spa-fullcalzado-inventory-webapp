@@ -1,14 +1,14 @@
 import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { productsService } from "@/services/productsService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import type { ProductHistoryRange, ProductStockAlertType } from "@/types";
+import type { CalendarDateRange, ProductHistoryRange, ProductStockAlertType } from "@/types";
 
 export const productKeys = {
   all: ["products"] as const,
   business: (businessId: string | null) => [...productKeys.all, businessId] as const,
   lists: (businessId: string | null) => [...productKeys.business(businessId), "list"] as const,
-  list: (businessId: string | null, date?: string, stockStatus?: ProductStockAlertType) =>
-    [...productKeys.lists(businessId), { date, stockStatus }] as const,
+  list: (businessId: string | null, range?: CalendarDateRange, stockStatus?: ProductStockAlertType) =>
+    [...productKeys.lists(businessId), { from: range?.from, to: range?.to, stockStatus }] as const,
   details: (businessId: string | null) => [...productKeys.business(businessId), "detail"] as const,
   detail: (businessId: string | null, productId: string) => [...productKeys.details(businessId), productId] as const,
   history: (businessId: string | null, productId: string, range: ProductHistoryRange | null) =>
@@ -21,12 +21,12 @@ const productDetailQueryOptions = (businessId: string | null, productId: string)
     queryFn: businessId ? () => productsService.getDetail(businessId, productId) : skipToken,
   });
 
-export function useProducts(date?: string, stockStatus?: ProductStockAlertType) {
+export function useProducts(range?: CalendarDateRange, stockStatus?: ProductStockAlertType) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: productKeys.list(businessId, date, stockStatus),
-    queryFn: businessId ? () => productsService.getAll(businessId, date, stockStatus) : skipToken,
+    queryKey: productKeys.list(businessId, range, stockStatus),
+    queryFn: businessId ? () => productsService.getAll(businessId, range, stockStatus) : skipToken,
   });
 }
 

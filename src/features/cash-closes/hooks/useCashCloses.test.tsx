@@ -67,15 +67,15 @@ describe("useCashCloses Hook", () => {
     expect(result.current.data).toEqual([fakeCashClose]);
   });
 
-  it("debe obtener los cierres filtrados al recibir parametro de fecha", async () => {
+  it("debe obtener los cierres filtrados al recibir parametro de rango de fechas", async () => {
     vi.mocked(cashClosesService.getAll).mockResolvedValueOnce([]);
 
-    const testDate = "2026-03-16";
-    const { result } = renderHook(() => useCashCloses(testDate), { wrapper });
+    const testRange = { from: "2026-03-10", to: "2026-03-16" };
+    const { result } = renderHook(() => useCashCloses(testRange), { wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(cashClosesService.getAll).toHaveBeenCalledWith(BUSINESS_ID, testDate);
+    expect(cashClosesService.getAll).toHaveBeenCalledWith(BUSINESS_ID, testRange);
     expect(result.current.data).toEqual([]);
   });
 

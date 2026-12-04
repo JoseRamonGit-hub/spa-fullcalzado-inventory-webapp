@@ -7,6 +7,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useCasheaCollectionStatus } from "@/features/cashea/hooks/useCasheaQueries";
 import { Route } from "@/routes/_app/cash-closes";
+import type { CalendarDateRange } from "@/types";
 import { formatDate, formatDateForBackend } from "@/utils/formatters";
 import {
   buildCashCloseHistory,
@@ -27,10 +28,15 @@ const OPEN_ROW_CLASS_NAME = "bg-primary/8 hover:bg-primary/10 shadow-[inset_2px_
 const UNCLOSED_ROW_CLASS_NAME = "bg-warning/10 hover:bg-warning/15 shadow-[inset_2px_0_0_var(--color-warning)]";
 
 export function CashClosesPage() {
-  const { date, cashCloseId } = Route.useSearch();
+  const { from, to, cashCloseId } = Route.useSearch();
   const navigate = useNavigate({ from: "/cash-closes" });
   const user = useAuthStore((s) => s.user);
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const range: CalendarDateRange = { from, to };
+  const hasRange = Boolean(from || to);
+  const singleDate = from && to && from === to ? from : undefined;
+  const hasMultiDayRange = hasRange && !singleDate;
 
   const setDetailSheetOpen = (isOpen: boolean) => {
     if (!isOpen && cashCloseId) {
@@ -49,51 +55,61 @@ export function CashClosesPage() {
     });
   };
 
-  const { data: cashCloses, isLoading, isError, isFetching, refetch } = useCashCloses(date);
-  const summaryQuery = useCashCloseSummary(date);
+  const todayKey = formatDateForBackend(new Date());
+  const { data: cashCloses, isLoading, isError, isFetching, refetch } = useCashCloses(range);
+  const todayCashClosesQuery = useCashCloses({ from: todayKey, to: todayKey }, { enabled: hasMultiDayRange });
+  const summaryQuery = useCashCloseSummary(singleDate);
   const unclosedQuery = useUnclosedCashCloseDays();
-  const { data: casheaStatuses } = useCasheaCollectionStatus(date);
+  const { data: casheaStatuses } = useCasheaCollectionStatus(range);
   const closeMutation = useGenerateCashClose();
 
-  const setDate = (value: string | undefined) => {
-    navigate({ search: (prev) => ({ ...prev, date: value }) });
+  const setRange = (nextRange: CalendarDateRange) => {
+    navigate({ search: (prev) => ({ ...prev, from: nextRange.from, to: nextRange.to }) });
   };
 
-  const todayKey = formatDateForBackend(new Date());
-  const viewedDate = date ?? todayKey;
+  const viewedDate = singleDate ?? todayKey;
   const isToday = viewedDate === todayKey;
   const viewedDateLabel = formatDate(`${viewedDate}T12:00:00`);
   const panelTitle = isToday ? `Hoy · ${viewedDateLabel}` : viewedDateLabel;
 
   const unclosedDays = unclosedQuery.data ?? [];
+  const filteredUnclosedDays = hasRange
+    ? unclosedDays.filter((day) => (!from || day.date >= from) && (!to || day.date <= to))
+    : unclosedDays;
   const rows = buildCashCloseHistory({
     cashCloses: cashCloses ?? [],
-    unclosedDays: date ? unclosedDays.filter((day) => day.date === date) : unclosedDays,
+    unclosedDays: filteredUnclosedDays,
     casheaStatuses: casheaStatuses ?? [],
   });
   const detailRow = rows.find((row) => row.id === cashCloseId) ?? null;
 
+  const panelCashCloses = hasMultiDayRange ? todayCashClosesQuery.data : cashCloses;
+  const isPanelCloseLoading = hasMultiDayRange ? todayCashClosesQuery.isLoading : isLoading;
+  const isPanelCloseError = hasMultiDayRange ? todayCashClosesQuery.isError : isError;
+  const isPanelCloseFetching = hasMultiDayRange ? todayCashClosesQuery.isFetching : isFetching;
+  const refetchPanelClose = hasMultiDayRange ? todayCashClosesQuery.refetch : refetch;
+
   const figures = summaryQuery.data ? getSummaryFigures(summaryQuery.data) : null;
   const dayState: DayCloseState | null =
-    isError || summaryQuery.isError
+    isPanelCloseError || summaryQuery.isError
       ? {
           kind: "unverified",
-          reason: isError ? "close" : "summary",
-          isRetrying: (isError && isFetching) || (summaryQuery.isError && summaryQuery.isFetching),
+          reason: isPanelCloseError ? "close" : "summary",
+          isRetrying: (isPanelCloseError && isPanelCloseFetching) || (summaryQuery.isError && summaryQuery.isFetching),
           retry: () => {
-            if (isError) refetch();
+            if (isPanelCloseError) refetchPanelClose();
             if (summaryQuery.isError) summaryQuery.refetch();
           },
         }
-      : figures && cashCloses
+      : figures && panelCashCloses
         ? getCashCloseDayState({
             viewedDate,
             todayKey,
             figures,
-            cashClose: cashCloses.find((cashClose) => cashClose.date === viewedDate),
-            // Con un día filtrado la lista solo trae ese cierre: no hay último cierre que comparar.
-            lastClose: date ? undefined : cashCloses.find((cashClose) => cashClose.date < todayKey),
-            unclosedDates: date ? [] : unclosedDays.map((day) => day.date),
+            cashClose: panelCashCloses.find((cashClose) => cashClose.date === viewedDate),
+            // Con un rango filtrado la lista solo trae ese período: no hay último cierre completo que comparar.
+            lastClose: hasRange ? undefined : cashCloses?.find((cashClose) => cashClose.date < todayKey),
+            unclosedDates: singleDate ? [] : unclosedDays.map((day) => day.date),
           })
         : null;
   const update = dayState?.kind === "outdated" ? dayState : undefined;
@@ -130,7 +146,9 @@ export function CashClosesPage() {
   };
 
   function renderDayPanel() {
-    if (summaryQuery.isLoading || isLoading || (!cashCloses && !isError)) return <DayClosePanelSkeleton />;
+    if (summaryQuery.isLoading || isPanelCloseLoading || (!panelCashCloses && !isPanelCloseError)) {
+      return <DayClosePanelSkeleton />;
+    }
 
     if (!figures || !dayState) {
       if (!summaryQuery.isError) return null;
@@ -172,7 +190,7 @@ export function CashClosesPage() {
 
   return (
     <main className="custom-scrollbar @container/cash-close flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-      <Topbar date={date} onDateChange={setDate} />
+      <Topbar from={from} to={to} onRangeChange={setRange} />
       {renderDayPanel()}
 
       <div className="flex min-w-0 shrink-0 flex-col md:min-h-64 md:flex-1">
@@ -192,7 +210,13 @@ export function CashClosesPage() {
               : undefined
           }
           getRowId={(row) => row.id}
-          emptyMessage={date ? "Este día no tiene cierre de caja." : "Todavía no hay cierres de caja."}
+          emptyMessage={
+            singleDate
+              ? "Este día no tiene cierre de caja."
+              : hasRange
+                ? "No hay cierres de caja en el rango seleccionado."
+                : "Todavía no hay cierres de caja."
+          }
           onRowClick={openDetailSheet}
           getRowClassName={(row) => {
             if (cashCloseId === row.id) return OPEN_ROW_CLASS_NAME;

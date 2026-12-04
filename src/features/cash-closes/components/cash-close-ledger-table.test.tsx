@@ -117,7 +117,7 @@ it("enlaza el conteo a Ventas del día y mantiene el desglose independiente de C
   expect(salesLink.className).toBe(within(count).getByRole("link", { name: "1 orden" }).className);
   fireEvent.click(salesLink);
   expect(await screen.findByRole("heading", { name: "Ventas del día" })).toBeInTheDocument();
-  expect(router.state.location.searchStr).toBe("?date=2026-11-19");
+  expect(router.state.location.searchStr).toBe("?from=2026-11-19&to=2026-11-19");
 });
 
 const date = "2026-11-19";
@@ -129,11 +129,11 @@ const destinations = {
 };
 
 it.each([
-  ["Ventas · 2 ventas", "/transactions", { date }, date, figures],
-  ["Ventas", "/transactions", { date }, date, figures, false],
-  ["Ventas", "/transactions", { date }, date, { ...figures, billedOperations: 2, units: 2 }],
-  ["1 cambio", "/returns", { date, type: "exchange", closedAt }, date, figures],
-  ["1 devolución", "/returns", { date, type: "refund", closedAt }, date, figures],
+  ["Ventas · 2 ventas", "/transactions", { from: date, to: date }, date, figures],
+  ["Ventas", "/transactions", { from: date, to: date }, date, figures, false],
+  ["Ventas", "/transactions", { from: date, to: date }, date, { ...figures, billedOperations: 2, units: 2 }],
+  ["1 cambio", "/returns", { from: date, to: date, type: "exchange", closedAt }, date, figures],
+  ["1 devolución", "/returns", { from: date, to: date, type: "refund", closedAt }, date, figures],
   [
     "1 orden",
     "/receivables/cashea",

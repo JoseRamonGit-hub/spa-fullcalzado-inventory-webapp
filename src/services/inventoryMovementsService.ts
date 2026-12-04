@@ -1,12 +1,13 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import type {
+  CalendarDateRange,
   InventoryMovementWithRelations,
   InventoryMovementCreateInput,
   ProductHistoryEvent,
   ProductHistoryRange,
 } from "@/types/index";
-import { formatDateForBackend } from "@/utils/formatters";
+import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 
 const MOVEMENT_SELECT = "*, products(code, description), users(fullname)" as const;
 
@@ -28,20 +29,22 @@ export const inventoryMovementsService = {
     return data;
   },
 
-  getAll: async (businessId: string, date?: string): Promise<InventoryMovementWithRelations[]> => {
+  getAll: async (businessId: string, range?: CalendarDateRange): Promise<InventoryMovementWithRelations[]> => {
     let query = supabase
       .from("inventory_movements")
       .select(MOVEMENT_SELECT)
       .eq("business_id", businessId)
       .order("created_at", { ascending: false });
 
-    if (date) {
-      query = query.gte("created_at", `${date}T00:00:00`).lte("created_at", `${date}T23:59:59`);
+    const { from, to } = normalizeCalendarDateRange(range);
+    if (from || to) {
+      if (from) query = query.gte("date", from);
+      if (to) query = query.lte("date", to);
     } else {
       // Default: last 30 days
       const cutoff = new Date();
       cutoff.setDate(cutoff.getDate() - 30);
-      query = query.gte("created_at", `${formatDateForBackend(cutoff)}T00:00:00`);
+      query = query.gte("date", formatDateForBackend(cutoff));
     }
 
     const { data, error } = await query;

@@ -10,21 +10,31 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ExpandedState, OnChangeFn } from "@tanstack/react-table";
 import { useState } from "react";
 import { formatDateTime } from "@/utils/formatters";
-import type { Return } from "@/types";
+import type { CalendarDateRange, Return } from "@/types";
 import { returnTypeLabels } from "./return-display";
 
 export function ReturnsPage() {
-  const { date, returnId, type, closedAt } = Route.useSearch();
+  const { from, to, returnId, type, closedAt } = Route.useSearch();
   const navigate = useNavigate({ from: "/returns" });
   const [expanded, setExpanded] = useState<ExpandedState>({});
+  const hasRange = Boolean(from || to);
+  const isSingleDay = Boolean(from && to && from === to);
 
   const handleExpandedChange: OnChangeFn<ExpandedState> = (updater) => {
     setExpanded((prev) => (typeof updater === "function" ? updater(prev) : updater));
   };
 
-  const setDate = (value: string | undefined) => {
+  const setRange = (nextRange: CalendarDateRange) => {
     setExpanded({});
-    navigate({ search: (prev) => ({ ...prev, date: value, returnId: undefined, closedAt: undefined }) });
+    navigate({
+      search: (prev) => ({
+        ...prev,
+        from: nextRange.from,
+        to: nextRange.to,
+        returnId: undefined,
+        closedAt: undefined,
+      }),
+    });
   };
 
   const setType = (value: Return["type"] | undefined) => {
@@ -32,10 +42,18 @@ export function ReturnsPage() {
     navigate({ search: (prev) => ({ ...prev, type: value, returnId: undefined }) });
   };
 
-  const { data: returns, isLoading, isError, isFetching, refetch } = useReturns({ date, type, closedAt });
+  const { data: returns, isLoading, isError, isFetching, refetch } = useReturns({ from, to, type, closedAt });
   const subject = type ? returnTypeLabels[type].plural.toLowerCase() : "cambios ni devoluciones";
 
   function renderContent() {
+    const periodContext = closedAt
+      ? "en este cierre"
+      : isSingleDay
+        ? "para esta fecha"
+        : hasRange
+          ? "en el rango seleccionado"
+          : "en los últimos 30 días";
+
     return (
       <DataTable
         columns={columns}
@@ -47,7 +65,7 @@ export function ReturnsPage() {
             : undefined
         }
         getRowId={(row) => row.id}
-        emptyMessage={`No hay ${subject} ${date ? (closedAt ? "en este cierre" : "para esta fecha") : "en los últimos 30 días"}.`}
+        emptyMessage={`No hay ${subject} ${periodContext}.`}
         autoExpandRowId={returnId}
         expanded={expanded}
         onExpandedChange={handleExpandedChange}
@@ -60,11 +78,18 @@ export function ReturnsPage() {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <Topbar date={date} type={type} hasDirectedView={!!returnId} onDateChange={setDate} onTypeChange={setType} />
+      <Topbar
+        from={from}
+        to={to}
+        type={type}
+        hasDirectedView={!!returnId}
+        onRangeChange={setRange}
+        onTypeChange={setType}
+      />
       {isLoading ? (
         <MetricsSkeleton count={4} />
       ) : !isError || returns ? (
-        <ReturnsSummary date={date} returns={returns || []} />
+        <ReturnsSummary from={from} to={to} returns={returns || []} />
       ) : null}
       {renderContent()}
     </section>

@@ -17,8 +17,8 @@ export const casheaKeys = {
     [...casheaKeys.orders(businessId), "cash-close", { date, closedAt }] as const,
   orderCounts: (businessId: string | null, filters: Record<CasheaStatusFilter, CasheaOrdersFilter>) =>
     [...casheaKeys.orders(businessId), "counts", filters] as const,
-  collectionStatus: (businessId: string | null, date?: string) =>
-    [...casheaKeys.business(businessId), "collection-status", { date }] as const,
+  collectionStatus: (businessId: string | null, range?: CalendarDateRange) =>
+    [...casheaKeys.business(businessId), "collection-status", { from: range?.from, to: range?.to }] as const,
   saleTotal: (businessId: string | null, saleId: string) =>
     [...casheaKeys.business(businessId), "sale-total", saleId] as const,
   deposit: (businessId: string | null, depositId: string) =>
@@ -70,12 +70,12 @@ export function useCasheaOrderCounts(range: CalendarDateRange, enabled = true) {
   });
 }
 
-export function useCasheaCollectionStatus(date?: string) {
+export function useCasheaCollectionStatus(range?: CalendarDateRange) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: casheaKeys.collectionStatus(businessId, date),
-    queryFn: businessId ? () => casheaService.getCollectionStatus(businessId, date) : skipToken,
+    queryKey: casheaKeys.collectionStatus(businessId, range),
+    queryFn: businessId ? () => casheaService.getCollectionStatus(businessId, range) : skipToken,
   });
 }
 

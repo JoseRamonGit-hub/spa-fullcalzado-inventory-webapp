@@ -1,18 +1,17 @@
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Search } from "lucide-react";
-import { DatePickerFilter } from "@/components/ui/date-picker-filter";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import { filterControlTextClassName, filterStateClassName } from "@/components/ui/filter-control";
 import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import type { ProductStockAlertType } from "@/types";
+import type { CalendarDateRange, ProductStockAlertType } from "@/types";
 import { cn } from "@/lib/utils";
 import type { Ref } from "react";
 
-type TopbarProps = {
+type TopbarProps = CalendarDateRange & {
   search: string;
   onSearchChange: (value: string) => void;
-  date: string | undefined;
-  onDateChange: (value: string | undefined) => void;
+  onRangeChange: (value: CalendarDateRange) => void;
   stockStatus: ProductStockAlertType | undefined;
   onStockStatusChange: (value: ProductStockAlertType | undefined) => void;
   stockStatusRef?: Ref<HTMLSelectElement>;
@@ -21,8 +20,9 @@ type TopbarProps = {
 export function Topbar({
   search,
   onSearchChange,
-  date,
-  onDateChange,
+  from,
+  to,
+  onRangeChange,
   stockStatus,
   onStockStatusChange,
   stockStatusRef,
@@ -67,9 +67,11 @@ export function Topbar({
           <NativeSelectOption value="low_stock">Stock bajo</NativeSelectOption>
           <NativeSelectOption value="stagnant">Estancado</NativeSelectOption>
         </NativeSelect>
-        <DatePickerFilter
-          value={date}
-          onChange={onDateChange}
+        <DateRangeFilter
+          title="Rango de fecha de creación"
+          from={from}
+          to={to}
+          onChange={onRangeChange}
           placeholder="Fecha de creación"
           wrapperClassName="w-full md:w-auto"
           className="w-full md:w-auto"
