@@ -1,17 +1,21 @@
-import type { ReturnWithRelations } from "@/types";
+import type { CalendarDateRange, ReturnWithRelations } from "@/types";
 import { CurrencyStack } from "@/components/ui/currency-stack";
 import { cn } from "@/lib/utils";
-import { formatDate } from "@/utils/formatters";
+import { formatCalendarDateString } from "@/utils/formatters";
 import { getReturnsSummary } from "../return-display";
 
-type ReturnsSummaryProps = {
-  date?: string;
+type ReturnsSummaryProps = CalendarDateRange & {
   returns: readonly ReturnWithRelations[];
 };
 
-export function ReturnsSummary({ date, returns }: ReturnsSummaryProps) {
+export function ReturnsSummary({ from, to, returns }: ReturnsSummaryProps) {
   const summary = getReturnsSummary(returns);
-  const label = date ? `Resumen del ${formatDate(`${date}T12:00:00`)}` : "Resumen de los últimos 30 días";
+  const label =
+    from && to && from !== to
+      ? `Resumen del ${formatCalendarDateString(from)} al ${formatCalendarDateString(to)}`
+      : from || to
+        ? `Resumen del ${formatCalendarDateString(from ?? to)}`
+        : "Resumen de los últimos 30 días";
   const metrics: ReadonlyArray<{ label: string; value: string; tone?: "refund" | "exchange" }> = [
     { label: "Operaciones", value: String(summary.operations) },
     { label: "Entradas", value: `${summary.entries} ${summary.entries === 1 ? "unidad" : "unidades"}`, tone: "refund" },

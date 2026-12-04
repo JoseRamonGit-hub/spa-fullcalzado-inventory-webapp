@@ -105,7 +105,12 @@ function LedgerCountLink({
   const { type } = movement;
   const label = type ? returnTypeLabels[type] : { singular: "Operación", plural: "Operaciones" };
   return (
-    <Link to="/returns" search={{ date, type, closedAt }} className={COUNT_LINK_CLASS_NAME} onClick={preventRowToggle}>
+    <Link
+      to="/returns"
+      search={{ from: date, to: date, type, closedAt }}
+      className={COUNT_LINK_CLASS_NAME}
+      onClick={preventRowToggle}
+    >
       {children ?? countLabel(count, label.singular.toLowerCase(), label.plural.toLowerCase())}
     </Link>
   );
@@ -160,7 +165,7 @@ export function CashCloseLedgerTable({
   const lines = getLedgerLines(figures, exchanges, cashea);
   const [expandedLines, setExpandedLines] = useState<Partial<Record<LedgerLineId, boolean>>>({});
   const isOperational = density === "operational";
-  const salesDestination = { to: "/transactions", search: { date } } as const;
+  const salesDestination = { to: "/transactions", search: { from: date, to: date } } as const;
   const totalCellClassName = cn("font-bold", isOperational && "h-10");
   const totalAmountClassName = cn(
     "data-value text-right",

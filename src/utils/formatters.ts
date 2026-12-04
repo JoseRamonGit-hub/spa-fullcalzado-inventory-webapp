@@ -145,9 +145,50 @@ export function formatCalendarDate(date?: Date): string {
   return calendarDateDisplayFormatter.format(new Date(`${dateString}T00:00:00Z`));
 }
 
+const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_IN_MS = 86_400_000;
+
+/** Validates a strict YYYY-MM-DD calendar date (rejecting rollovers like 2026-02-31). */
+export function isCalendarDate(value: string | undefined): value is string {
+  if (!value || !CALENDAR_DATE_PATTERN.test(value)) return false;
+
+  const [year, month, day] = value.split("-").map(Number);
+  if (year < 1900) return false;
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** Parses a validated YYYY-MM-DD string into a local Date without UTC off-by-one shifts. */
+export function parseCalendarDate(value: string | undefined): Date | undefined {
+  if (!isCalendarDate(value)) return undefined;
+
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** Normalizes a calendar date range, discarding invalid values and ordering from <= to. */
+export function normalizeCalendarDateRange(range?: { from?: string; to?: string }): { from?: string; to?: string } {
+  let from = isCalendarDate(range?.from) ? range.from : undefined;
+  let to = isCalendarDate(range?.to) ? range.to : undefined;
+
+  if (from && to && from > to) [from, to] = [to, from];
+
+  return { from, to };
+}
+
+/** Counts inclusive calendar days between two YYYY-MM-DD dates. */
+export function getCalendarRangeDays(from: string, to: string): number {
+  if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) return 0;
+
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / DAY_IN_MS) + 1;
+}
+
 /** Formats a backend YYYY-MM-DD value without applying the browser timezone. */
 export function formatCalendarDateString(dateString?: string): string {
-  if (!dateString || !/^\d{4}-\d{2}-\d{2}$/.test(dateString)) return "";
+  if (!dateString || !CALENDAR_DATE_PATTERN.test(dateString)) return "";
 
   const date = new Date(`${dateString}T00:00:00Z`);
   return isNaN(date.getTime()) ? "" : calendarDateDisplayFormatter.format(date);

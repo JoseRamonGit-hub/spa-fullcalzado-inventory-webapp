@@ -61,15 +61,15 @@ describe("useTransactions Hook", () => {
       expect(result.current.data).toEqual([fakeTransaction]);
     });
 
-    it("debe obtener transacciones filtradas por default parameter", async () => {
+    it("debe obtener transacciones filtradas por rango de fechas", async () => {
       vi.mocked(transactionsService.getAll).mockResolvedValueOnce([]);
 
-      const testDate = "2026-03-16";
-      const { result } = renderHook(() => useTransactions(testDate), { wrapper });
+      const testRange = { from: "2026-03-10", to: "2026-03-16" };
+      const { result } = renderHook(() => useTransactions(testRange), { wrapper });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(transactionsService.getAll).toHaveBeenCalledWith(BUSINESS_ID, testDate);
+      expect(transactionsService.getAll).toHaveBeenCalledWith(BUSINESS_ID, testRange);
     });
 
     it("debe obtener solo las transacciones del día actual", async () => {

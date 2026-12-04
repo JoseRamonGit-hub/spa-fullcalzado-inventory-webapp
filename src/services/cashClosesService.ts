@@ -1,7 +1,14 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
-import type { CashClose, CashCloseSummary, CashCloseWithRelations, UnclosedCashCloseDay } from "@/types/index";
+import type {
+  CalendarDateRange,
+  CashClose,
+  CashCloseSummary,
+  CashCloseWithRelations,
+  UnclosedCashCloseDay,
+} from "@/types/index";
 import type { Database } from "@/types/supabase";
+import { normalizeCalendarDateRange } from "@/utils/formatters";
 import { readAllPages } from "./readAllPages";
 
 const CASH_CLOSE_SELECT = "*, users(fullname), cash_close_previous_versions(id, closed_at, users(fullname))" as const;
@@ -40,7 +47,7 @@ export const cashClosesService = {
     return readAllPages(query);
   },
 
-  getAll: async (businessId: string, date?: string): Promise<CashCloseWithRelations[]> => {
+  getAll: async (businessId: string, range?: CalendarDateRange): Promise<CashCloseWithRelations[]> => {
     let query = supabase
       .from("cash_closes")
       .select(CASH_CLOSE_SELECT)
@@ -48,7 +55,9 @@ export const cashClosesService = {
       .order("date", { ascending: false })
       .order("id", { referencedTable: "cash_close_previous_versions" });
 
-    if (date) query = query.eq("date", date);
+    const { from, to } = normalizeCalendarDateRange(range);
+    if (from) query = query.gte("date", from);
+    if (to) query = query.lte("date", to);
 
     const { data, error } = await query;
 

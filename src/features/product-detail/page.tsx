@@ -164,7 +164,7 @@ export function ProductDetailPage() {
               {productSummary}
               {historyToolbar}
               <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center p-6 text-center text-sm">
-                Selecciona una fecha inicial y una fecha final. Ninguna puede ser futura.
+                Elige un día o un rango en el calendario para consultar el historial.
               </div>
             </>
           ) : historyQuery.isError && !historyQuery.data ? (

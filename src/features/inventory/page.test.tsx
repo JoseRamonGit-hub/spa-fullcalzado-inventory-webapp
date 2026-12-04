@@ -8,7 +8,8 @@ import type { InventoryProduct, User } from "@/types";
 const navigate = vi.fn();
 let isMobile = false;
 let inventoryStatus: "low_stock" | "stagnant" | undefined;
-let inventoryDate: string | undefined;
+let inventoryFrom: string | undefined;
+let inventoryTo: string | undefined;
 let productsQueryError = false;
 let productsQueryHasStaleData = false;
 let productsQueryLoading = false;
@@ -27,7 +28,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 vi.mock("@/routes/_app/inventory", () => ({
-  Route: { useSearch: () => ({ date: inventoryDate, status: inventoryStatus }) },
+  Route: { useSearch: () => ({ from: inventoryFrom, to: inventoryTo, status: inventoryStatus }) },
 }));
 
 vi.mock("@/hooks/use-mobile", () => ({
@@ -111,7 +112,8 @@ describe("InventoryPage product navigation", () => {
     navigate.mockClear();
     isMobile = false;
     inventoryStatus = undefined;
-    inventoryDate = undefined;
+    inventoryFrom = undefined;
+    inventoryTo = undefined;
     productsQueryError = false;
     productsQueryHasStaleData = false;
     productsQueryLoading = false;
@@ -275,7 +277,8 @@ describe("InventoryPage product navigation", () => {
   });
 
   it("elimina una fecha previa al activar una alerta", () => {
-    inventoryDate = "2026-08-01";
+    inventoryFrom = "2026-08-01";
+    inventoryTo = "2026-08-05";
     render(<InventoryPage />);
 
     fireEvent.change(screen.getByRole("combobox", { name: "Estado de inventario" }), {
@@ -283,13 +286,18 @@ describe("InventoryPage product navigation", () => {
     });
 
     const navigation = navigate.mock.calls.at(-1)?.[0] as {
-      search: (previous: { date?: string; status?: "low_stock" | "stagnant" }) => {
-        date?: string;
+      search: (previous: { from?: string; to?: string; status?: "low_stock" | "stagnant" }) => {
+        from?: string;
+        to?: string;
         status?: "low_stock" | "stagnant";
       };
     };
 
-    expect(navigation.search({ date: inventoryDate })).toEqual({ date: undefined, status: "low_stock" });
+    expect(navigation.search({ from: inventoryFrom, to: inventoryTo })).toEqual({
+      from: undefined,
+      to: undefined,
+      status: "low_stock",
+    });
   });
 
   it("opens product detail from a desktop row and supports the keyboard", () => {

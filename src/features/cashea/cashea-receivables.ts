@@ -1,5 +1,5 @@
 import type { CalendarDateRange, CasheaOrder, CasheaOrderStatus, CasheaOrdersFilter, CasheaVoidReason } from "@/types";
-import { formatDateForBackend, formatInteger } from "@/utils/formatters";
+import { formatDateForBackend, formatInteger, isCalendarDate } from "@/utils/formatters";
 import { normalizeSearchValue } from "@/utils/search";
 
 export const casheaStatusFilters = ["pending", "collected", "voided", "all"] as const;
@@ -34,15 +34,7 @@ export const casheaVoidReasonLabels: Record<CasheaVoidReason, string> = {
 
 const DEFAULT_PERIOD_DAYS = 30;
 
-const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-
-export function isCalendarDate(value: string | undefined): value is string {
-  if (!value || !datePattern.test(value)) return false;
-
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
+export { isCalendarDate };
 
 function calendarDateToUtcTime(dateString: string) {
   const [year, month, day] = dateString.split("-").map(Number);

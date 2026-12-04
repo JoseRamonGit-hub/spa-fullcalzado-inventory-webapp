@@ -236,17 +236,13 @@ describe("Ventas por período", () => {
     fireEvent.click(screen.getByRole("button", { name: /20 mar\. 2024.*27 mar\. 2024/i }));
 
     expect(screen.queryByText("Revisa el período antes de aplicarlo.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Editar fecha de inicio: 20 mar. 2024" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Editar fecha de fin: 27 mar. 2024" }));
-
-    expect(screen.queryByText("Ahora elige la fecha de fin.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Aplicar rango" })).toBeDisabled();
-    expect(screen.getAllByText("Por elegir")).toHaveLength(1);
+    expect(screen.getByText("8 días seleccionados")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Aplicar rango" })).toBeEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Limpiar fechas" }));
 
     expect(screen.queryByText("Elige la fecha de inicio.")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Por elegir")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Aplicar rango" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Limpiar fechas" })).not.toBeInTheDocument();
   });
 
@@ -260,7 +256,6 @@ describe("Ventas por período", () => {
     const applyButton = screen.getByRole("button", { name: "Aplicar rango" });
     expect(applyButton).toBeDisabled();
     expect(screen.queryByText("Elige la fecha de inicio.")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Por elegir")).toHaveLength(2);
     expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-future-disabled", "true");
     expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-number-of-months", "2");
     expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-caption-layout", "dropdown");
@@ -271,7 +266,8 @@ describe("Ventas por período", () => {
       within(screen.getByTestId("calendario-personalizado")).getByRole("button", { name: "Elegir fecha de inicio" }),
     );
     expect(screen.queryByText("Ahora elige la fecha de fin.")).not.toBeInTheDocument();
-    expect(screen.getByText("20 mar. 2024")).toBeInTheDocument();
+    expect(applyButton).toBeEnabled();
+    expect(screen.getByText("1 día seleccionado")).toBeInTheDocument();
     expect(screen.queryByText("Falta la fecha de fin.")).not.toBeInTheDocument();
     expect(screen.queryByText("Selecciona una fecha de inicio y una fecha de fin.")).not.toBeInTheDocument();
 

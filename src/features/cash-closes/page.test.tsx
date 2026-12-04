@@ -117,7 +117,7 @@ function renderCashCloses(url: string) {
 }
 
 it("sincroniza el detalle con el historial de navegación y conserva la fecha al cerrarlo", async () => {
-  const listUrl = `/cash-closes?date=${date}`;
+  const listUrl = `/cash-closes?from=${date}&to=${date}`;
   const history = renderCashCloses(listUrl);
   const row = await screen.findByRole("row", { name: /^Ver el cierre del/ });
   fireEvent.click(within(row).getByRole("cell", { name: "Admin" }));

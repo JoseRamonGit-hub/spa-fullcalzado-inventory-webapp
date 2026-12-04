@@ -1,8 +1,9 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./readAllPages";
-import { formatDateForBackend, TIMEZONE_CCS } from "@/utils/formatters";
+import { formatDateForBackend, normalizeCalendarDateRange, TIMEZONE_CCS } from "@/utils/formatters";
 import type {
+  CalendarDateRange,
   CasheaCollectionStatus,
   CasheaDepositInput,
   CasheaDepositReversal,
@@ -125,11 +126,12 @@ export const casheaService = {
     return Object.fromEntries(entries) as Record<TKey, number>;
   },
 
-  getCollectionStatus: async (businessId: string, date?: string): Promise<CasheaCollectionStatus[]> => {
+  getCollectionStatus: async (businessId: string, range?: CalendarDateRange): Promise<CasheaCollectionStatus[]> => {
+    const { from, to } = normalizeCalendarDateRange(range);
     const { data, error } = await supabase.rpc("get_cashea_collection_status", {
       p_business_id: businessId,
-      p_from: date,
-      p_to: date,
+      p_from: from,
+      p_to: to,
     });
 
     if (error) throw toServiceError(error);

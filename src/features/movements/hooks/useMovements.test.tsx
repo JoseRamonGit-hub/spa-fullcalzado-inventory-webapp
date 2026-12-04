@@ -67,15 +67,15 @@ describe("useMovements Hook", () => {
       expect(result.current.data).toEqual([fakeMovement]);
     });
 
-    it("debe obtener los movimientos filtrados por fecha si se pasa como argumento", async () => {
+    it("debe obtener los movimientos filtrados por rango de fechas si se pasa como argumento", async () => {
       vi.mocked(inventoryMovementsService.getAll).mockResolvedValueOnce([]);
 
-      const testDate = "2026-03-10";
-      const { result } = renderHook(() => useMovements(testDate), { wrapper });
+      const testRange = { from: "2026-03-01", to: "2026-03-10" };
+      const { result } = renderHook(() => useMovements(testRange), { wrapper });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(inventoryMovementsService.getAll).toHaveBeenCalledWith(BUSINESS_ID, testDate);
+      expect(inventoryMovementsService.getAll).toHaveBeenCalledWith(BUSINESS_ID, testRange);
     });
   });
 

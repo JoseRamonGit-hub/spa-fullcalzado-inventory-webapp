@@ -158,7 +158,7 @@ function ExchangeBadge({ date, returnId }: { date: string; returnId: string }) {
         type="button"
         onClick={(event) => {
           event.stopPropagation();
-          navigate({ to: "/returns", search: { date, returnId } });
+          navigate({ to: "/returns", search: { from: date, to: date, returnId } });
         }}
         aria-label="Ver devolución vinculada"
         title={`Ver devolución vinculada del ${date}`}

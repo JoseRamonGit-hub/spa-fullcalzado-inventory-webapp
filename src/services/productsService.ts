@@ -4,26 +4,31 @@ import type {
   Product,
   ProductCreateInput,
   AdjustProductStockPayload,
+  CalendarDateRange,
   InventoryProduct,
   ProductDetail,
   ProductStockAlertType,
   UpdateProductCatalogPayload,
 } from "@/types/index";
+import { normalizeCalendarDateRange } from "@/utils/formatters";
 
 const ALL_MATCHING_PRODUCTS_LIMIT = 2_147_483_647;
 
 export const productsService = {
   getAll: async (
     businessId: string,
-    date?: string,
+    range?: CalendarDateRange,
     stockStatus?: ProductStockAlertType,
   ): Promise<InventoryProduct[]> => {
+    const { from, to } = normalizeCalendarDateRange(range);
+    const singleDate = from && to && from === to ? from : undefined;
+
     if (stockStatus) {
       const { data, error } = await supabase.rpc("get_product_stock_alerts", {
         p_business_id: businessId,
         p_alert_type: stockStatus,
         p_limit: ALL_MATCHING_PRODUCTS_LIMIT,
-        p_created_date: date,
+        p_created_date: singleDate,
       });
 
       if (error) throw toServiceError(error);
@@ -48,8 +53,11 @@ export const productsService = {
       .eq("business_id", businessId)
       .order("created_at", { ascending: false });
 
-    if (date) {
-      query = query.gte("created_at", `${date}T00:00:00`).lte("created_at", `${date}T23:59:59`);
+    if (from) {
+      query = query.gte("created_at", `${from}T00:00:00-04:00`);
+    }
+    if (to) {
+      query = query.lte("created_at", `${to}T23:59:59.999-04:00`);
     }
 
     const { data, error } = await query;

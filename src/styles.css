@@ -313,6 +313,35 @@
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     background: oklch(0.5 0.01 55 / 35%);
   }
+  /* Pure compositor-thread popover motion (avoids tw-animate-css filter:blur main-thread repaints). */
+  .popover-motion[data-state="open"] {
+    animation: popover-enter 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .popover-motion[data-state="closed"] {
+    animation: popover-exit 90ms ease-out forwards;
+  }
+}
+
+@keyframes popover-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes popover-exit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -3px, 0);
+  }
 }
 
 @keyframes dashboard-chart-bar-enter {
@@ -327,7 +356,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dashboard-chart-bar {
+  .dashboard-chart-bar,
+  .popover-motion[data-state="open"],
+  .popover-motion[data-state="closed"] {
     animation: none;
   }
 }

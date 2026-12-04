@@ -1,25 +1,32 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { cashClosesService } from "@/services/cashClosesService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import type { CalendarDateRange } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 import type { CashCloseFigures } from "../cash-close-ledger";
+
+type CashCloseQueryOptions = {
+  enabled?: boolean;
+};
 
 export const cashCloseKeys = {
   all: ["cash-closes"] as const,
   business: (businessId: string | null) => [...cashCloseKeys.all, businessId] as const,
   lists: (businessId: string | null) => [...cashCloseKeys.business(businessId), "list"] as const,
-  list: (businessId: string | null, date?: string) => [...cashCloseKeys.lists(businessId), { date }] as const,
+  list: (businessId: string | null, range?: CalendarDateRange) =>
+    [...cashCloseKeys.lists(businessId), { from: range?.from, to: range?.to }] as const,
   summaries: (businessId: string | null) => [...cashCloseKeys.business(businessId), "summary"] as const,
   summary: (businessId: string | null, date?: string) => [...cashCloseKeys.summaries(businessId), { date }] as const,
   unclosed: (businessId: string | null) => [...cashCloseKeys.business(businessId), "unclosed"] as const,
 };
 
-export function useCashCloses(date?: string) {
+export function useCashCloses(range?: CalendarDateRange, options?: CashCloseQueryOptions) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: cashCloseKeys.list(businessId, date),
-    queryFn: businessId ? () => cashClosesService.getAll(businessId, date) : skipToken,
+    queryKey: cashCloseKeys.list(businessId, range),
+    queryFn: businessId ? () => cashClosesService.getAll(businessId, range) : skipToken,
+    enabled: options?.enabled,
   });
 }
 

@@ -1,5 +1,6 @@
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import {
   filterStateClassName,
   filterToggleItemClassName,
@@ -17,7 +18,6 @@ import {
   getCasheaDefaultPeriodLabel,
   type CasheaStatusFilter,
 } from "../cashea-receivables";
-import { CasheaDateRangeFilter } from "./cashea-date-range-filter";
 
 type TopbarProps = {
   onlyOrder: boolean;
@@ -108,11 +108,13 @@ export function Topbar({
           <div className="flex min-w-0 items-center gap-2 md:gap-1.5">
             {renderStatusGroup(casheaStatusFilters.slice(2), "flex-1 md:hidden")}
             {renderStatusGroup(casheaStatusFilters, "hidden md:flex")}
-            <CasheaDateRangeFilter
+            <DateRangeFilter
+              title="Rango de fechas de venta"
               from={from}
               to={to}
               placeholder={getCasheaDefaultPeriodLabel(status)}
               onChange={onRangeChange}
+              compactEmptyOnMobile
             />
           </div>
         </div>
