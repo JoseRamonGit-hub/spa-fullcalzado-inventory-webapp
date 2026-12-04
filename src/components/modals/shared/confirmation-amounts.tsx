@@ -19,13 +19,22 @@ export function ConfirmationAmounts({
       <table className="w-full text-xs">
         <thead className="bg-muted/60 text-muted-foreground">
           <tr className="border-b">
-            <th scope="col" className="operational-label px-3 pt-[calc(var(--spacing)*1+1px)] pb-[calc(var(--spacing)*1-1px)] text-left">
+            <th
+              scope="col"
+              className="operational-label px-3 pt-[calc(var(--spacing)*1+1px)] pb-[calc(var(--spacing)*1-1px)] text-left"
+            >
               Importes
             </th>
-            <th scope="col" className="operational-label px-2 pt-[calc(var(--spacing)*1+1px)] pb-[calc(var(--spacing)*1-1px)] text-right">
+            <th
+              scope="col"
+              className="operational-label px-2 pt-[calc(var(--spacing)*1+1px)] pb-[calc(var(--spacing)*1-1px)] text-right"
+            >
               USD
             </th>
-            <th scope="col" className="operational-label border-l px-3 pt-[calc(var(--spacing)*1+1px)] pb-[calc(var(--spacing)*1-1px)] text-right">
+            <th
+              scope="col"
+              className="operational-label border-l px-3 pt-[calc(var(--spacing)*1+1px)] pb-[calc(var(--spacing)*1-1px)] text-right"
+            >
               Bs.
             </th>
           </tr>

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bash scripts/setup-env.sh && vite --host",
     "build": "npm run generate-routes && tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-architecture.mjs",
     "format": "prettier --write ./src",
     "preview": "vite preview",
     "test": "vitest",
