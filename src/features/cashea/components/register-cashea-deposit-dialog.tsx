@@ -131,7 +131,7 @@ export function RegisterCasheaDepositDialog({
                   </span>
                   <span className="data-value">{formatCurrencyUSD(order.expected_net_usd)}</span>
                 </summary>
-                <div className="pb-2 pr-3 pl-9 text-xs">
+                <div className="pr-3 pb-2 pl-9 text-xs">
                   <p className="text-muted-foreground mb-1 break-words">
                     Factura <CasheaOrderInvoice order={order} />
                   </p>

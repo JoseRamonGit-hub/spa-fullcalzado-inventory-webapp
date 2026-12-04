@@ -29,6 +29,47 @@ export default defineConfig([
     },
   },
   {
+    files: ["src/features/**/*.{ts,tsx}", "src/components/modals/**/*.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@tanstack/react-form",
+              importNames: ["useForm"],
+              message: "Use the typed useAppForm hook from @/hooks/form.",
+            },
+          ],
+          patterns: [
+            {
+              regex: "(?:^|/)lib/supabase(?:\\.[jt]s)?$|^@supabase/supabase-js(?:/|$)",
+              allowTypeImports: true,
+              message: "Access the database through src/services.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/utils/formatters.ts", "src/components/ui/calendar.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[object.name='Intl'][property.name=/^(NumberFormat|DateTimeFormat)$/]",
+          message: "Use src/utils/formatters for monetary amounts and business dates.",
+        },
+        {
+          selector: "CallExpression[callee.property.name=/^toLocale(String|DateString|TimeString)$/]",
+          message: "Use the shared display formatters.",
+        },
+      ],
+    },
+  },
+  {
     files: ["src/components/ui/**/*.{ts,tsx}", "src/features/**/columns.tsx"],
     rules: {
       "react-refresh/only-export-components": "off",
