@@ -1,5 +1,6 @@
+import { CasheaCouponBadge } from "@/features/cashea/components/cashea-coupon-badge";
 import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import casheaLogo from "@/assets/cashea_logos/cashea_logo_512x512.webp";
 import { formatCurrencyUSD } from "@/utils/formatters";
@@ -48,6 +49,9 @@ export function ConfirmSaleDialog({
   const hasOrderTotalMismatch = casheaOrder !== null && casheaSaleTotalMismatch;
   const isOrderTotalPending = hasOrderTotalMismatch && !isOrderTotalConfirmed;
   const orderTotalDifferenceUsd = casheaOrder ? Math.abs(casheaOrder.total_usd - totalAmountUsd) : 0;
+  const casheaReceivableUsd = casheaOrder
+    ? (Math.round(casheaOrder.financed_usd * 100) + Math.round((casheaOrder.initial_coupon_usd ?? 0) * 100)) / 100
+    : 0;
 
   return (
     <ModalConfirmDialog
@@ -101,12 +105,14 @@ export function ConfirmSaleDialog({
 
           <dl>
             <CasheaAmountRow emphasized label="Inicial" value={formatCurrencyUSD(casheaOrder.paid_today_usd)} />
-            {casheaOrder.initial_coupon_usd != null && casheaOrder.initial_coupon_usd > 0 && (
-              <CasheaAmountRow label="Cupón en inicial" value={formatCurrencyUSD(casheaOrder.initial_coupon_usd)} />
-            )}
-            <CasheaAmountRow label="Monto financiado" value={formatCurrencyUSD(casheaOrder.financed_usd)} />
+            <CasheaAmountRow label="Por cobrar a Cashea" value={formatCurrencyUSD(casheaReceivableUsd)} />
             <CasheaAmountRow
               label="Total de la orden"
+              badge={
+                casheaOrder.coupon_usd != null && casheaOrder.coupon_usd > 0 ? (
+                  <CasheaCouponBadge amount={casheaOrder.coupon_usd} />
+                ) : null
+              }
               value={formatCurrencyUSD(casheaOrder.total_usd)}
               className={cn(hasOrderTotalMismatch && "[&_dd]:text-warning-foreground dark:[&_dd]:text-warning")}
             />
@@ -143,22 +149,29 @@ export function ConfirmSaleDialog({
 
 type CasheaAmountRowProps = {
   label: string;
+  badge?: ReactNode;
   value: string;
   emphasized?: boolean;
   className?: string;
 };
 
-function CasheaAmountRow({ label, value, emphasized = false, className }: CasheaAmountRowProps) {
+function CasheaAmountRow({ label, badge, value, emphasized = false, className }: CasheaAmountRowProps) {
   return (
     <div
       className={cn(
-        "flex items-baseline justify-between gap-3 border-t px-3 py-1.5 text-xs leading-5 first:border-t-0",
+        "flex items-center justify-between gap-3 border-t px-3 py-1.5 text-xs leading-5 first:border-t-0",
         emphasized ? "border-border" : "border-border/60",
         className,
       )}
     >
-      <dt className={cn("min-w-0", emphasized ? "text-foreground font-semibold" : "text-muted-foreground font-normal")}>
-        {label}
+      <dt
+        className={cn(
+          "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5",
+          emphasized ? "text-foreground font-semibold" : "text-muted-foreground font-normal",
+        )}
+      >
+        <span>{label}</span>
+        {badge}
       </dt>
       <dd
         className={cn(
