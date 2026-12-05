@@ -1,6 +1,3 @@
--- Permite filtrar get_cashea_receivable_summary por rango de fecha de venta (p_from, p_to).
--- Sin fechas (valores por defecto null), mantiene el comportamiento global para el dashboard.
-
 drop function public.get_cashea_receivable_summary(uuid);
 drop function private.get_cashea_receivable_summary(uuid);
 

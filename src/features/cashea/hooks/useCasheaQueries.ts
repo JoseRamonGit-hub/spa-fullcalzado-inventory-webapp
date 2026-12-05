@@ -60,7 +60,6 @@ export function useCasheaOrdersForCashClose(date?: string, closedAt?: string) {
   });
 }
 
-/** Órdenes de cada pestaña de estado, cada una con el periodo que aplicaría al elegirla. */
 export function useCasheaOrderCounts(range: CalendarDateRange, enabled = true) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
   const filters = Object.fromEntries(

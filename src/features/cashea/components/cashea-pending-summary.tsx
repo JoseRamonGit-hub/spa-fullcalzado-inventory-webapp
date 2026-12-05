@@ -12,7 +12,6 @@ type CasheaPendingSummaryProps = {
   isError?: boolean;
 };
 
-/** Saldo pendiente de Cashea para la fecha o el rango de fechas mostrado/elegido. */
 export function CasheaPendingSummary({ summary, isPending, isError }: CasheaPendingSummaryProps) {
   if (isPending) return <MetricsSkeleton count={4} />;
 
