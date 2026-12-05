@@ -93,7 +93,7 @@ export function isCasheaOrderLate(order: Pick<CasheaOrder, "status">, ageDays: n
   return order.status === "pending" && ageDays != null && ageDays >= CASHEA_LATE_ORDER_DAYS;
 }
 
-export function getCasheaCommissionUsd(order: Pick<CasheaOrder, "financed_usd" | "expected_net_usd">) {
+export function getCasheaDeductionsUsd(order: Pick<CasheaOrder, "financed_usd" | "expected_net_usd">) {
   return (Math.round(order.financed_usd * 100) - Math.round(order.expected_net_usd * 100)) / 100;
 }
 

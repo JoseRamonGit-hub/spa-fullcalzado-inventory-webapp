@@ -39,7 +39,7 @@ describe("renglones del cuadre", () => {
       ["cashea", 43.01],
     ]);
     expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
-      { label: "Iniciales cobradas", amount: { usd: 40, ves: 3500 } },
+      { label: "Iniciales cobradas en caja", amount: { usd: 40, ves: 3500 } },
       { label: "Monto financiado · fuera del total", amount: { usd: 40, ves: 3500 }, reference: true },
       { label: "Redondeo Cashea", amount: { usd: 0.01, ves: 0 } },
       { label: "Cashea anulado por devolución", amount: money(3) },
@@ -73,7 +73,7 @@ describe("renglones del cuadre", () => {
     const lines = getLedgerLines(figures, exchanges);
     expect(lines.map((line) => line.amount)).toEqual([100, replacement - 20, -5, -9].map(money));
     expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
-      { label: "Por cobrar a Cashea", amount: money(-12) },
+      { label: "Monto financiado", amount: money(-12) },
       { label: "Cashea anulado por devolución", amount: money(3) },
     ]);
     expect(lines.reduce((sum, line) => sum + line.amount.usd, 0)).toBe(figures.produced.usd);

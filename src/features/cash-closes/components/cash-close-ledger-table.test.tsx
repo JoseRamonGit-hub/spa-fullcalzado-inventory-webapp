@@ -102,7 +102,9 @@ it("enlaza el conteo a Ventas del día y mantiene el desglose independiente de C
 
   fireEvent.click(usd);
   expect(cashea).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByRole("row", { name: /^Iniciales cobradas/ })).toHaveTextContent(`+${formatCurrencyUSD(21)}`);
+  expect(screen.getByRole("row", { name: /^Iniciales cobradas en caja/ })).toHaveTextContent(
+    `+${formatCurrencyUSD(21)}`,
+  );
   const [, , receivable] = within(
     screen.getByRole("row", { name: /^Monto financiado · fuera del total/ }),
   ).getAllByRole("cell");
@@ -111,7 +113,7 @@ it("enlaza el conteo a Ventas del día y mantiene el desglose independiente de C
 
   fireEvent.click(cambios);
   fireEvent.click(cashea);
-  expect(screen.queryByText("Iniciales cobradas")).not.toBeInTheDocument();
+  expect(screen.queryByText("Iniciales cobradas en caja")).not.toBeInTheDocument();
   expect(screen.getByText("Entregado al cliente")).toBeInTheDocument();
   expect(row).toHaveTextContent(`+${formatCurrencyUSD(21)}`);
 

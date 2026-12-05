@@ -39,7 +39,10 @@ const order: CasheaOrder = {
   financed_usd: 30,
   expected_net_usd: 25,
   advance_fee_pct: 4,
+  advance_discount_usd: 1.2,
   service_fee_pct: 4,
+  iva_pct: 16,
+  islr_pct: 2,
   exchange_rate: 90,
   collected_at: null,
   deposit_id: null,
@@ -450,14 +453,14 @@ describe("barra superior de saldo pendiente Cashea", () => {
 
     await renderCasheaEntry("/receivables/cashea?status=collected&from=2026-11-10&to=2026-11-15");
 
-    const summary = await screen.findByRole("region", { name: "Saldo pendiente Cashea" });
+    const summary = await screen.findByRole("region", { name: "Resumen de órdenes pendientes Cashea" });
     expect(casheaService.getReceivableSummary).toHaveBeenCalledWith(
       order.business_id,
       { from: "2026-11-10", to: "2026-11-15" },
       expect.any(AbortSignal),
     );
     const labels = Array.from(summary.querySelectorAll("div > p:first-child")).map((el) => el.textContent);
-    expect(labels).toEqual(["Ventas totales", "Saldo pendiente", "Neto esperado", "Órdenes pendientes"]);
+    expect(labels).toEqual(["Ventas totales", "Monto financiado pendiente", "Neto esperado", "Órdenes pendientes"]);
     expect(within(summary).queryByText("La más antigua")).not.toBeInTheDocument();
     expect(within(summary).getByText("$126.00")).toBeInTheDocument();
     expect(within(summary).getByText("$120.50")).toBeInTheDocument();
@@ -476,7 +479,7 @@ describe("barra superior de saldo pendiente Cashea", () => {
 
     await renderCasheaEntry("/receivables/cashea?status=collected");
 
-    const summary = await screen.findByRole("region", { name: "Saldo pendiente Cashea" });
+    const summary = await screen.findByRole("region", { name: "Resumen de órdenes pendientes Cashea" });
     expect(casheaService.getReceivableSummary).toHaveBeenCalledWith(
       order.business_id,
       { from: defaultCollectedFilter.from, to: undefined },
@@ -504,7 +507,7 @@ describe("barra superior de saldo pendiente Cashea", () => {
 
     await renderCasheaEntry("/receivables/cashea");
 
-    const summary = await screen.findByRole("region", { name: "Saldo pendiente Cashea" });
+    const summary = await screen.findByRole("region", { name: "Resumen de órdenes pendientes Cashea" });
     expect(casheaService.getReceivableSummary).toHaveBeenCalledWith(
       order.business_id,
       { from: undefined, to: undefined },
@@ -547,7 +550,7 @@ describe("barra superior de saldo pendiente Cashea", () => {
 
     await renderCasheaEntry("/receivables/cashea?status=all&from=2026-11-12&to=2026-11-12&cashClose=day");
 
-    const summary = await screen.findByRole("region", { name: "Saldo pendiente Cashea" });
+    const summary = await screen.findByRole("region", { name: "Resumen de órdenes pendientes Cashea" });
     expect(casheaService.getReceivableSummary).not.toHaveBeenCalled();
     expect(within(summary).getByText("$180.00")).toBeInTheDocument();
     expect(within(summary).getByText("$75.00")).toBeInTheDocument();

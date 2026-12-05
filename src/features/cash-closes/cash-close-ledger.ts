@@ -214,11 +214,11 @@ function getCasheaLine(figures: CashCloseFigures, cashea?: CasheaBreakdown): Led
   const { casheaReceivable, casheaVoidedReturn } = figures;
   const details: LedgerDetail[] = [];
   if (cashea?.count) {
-    details.push({ label: "Iniciales cobradas", amount: cashea.initial });
+    details.push({ label: "Iniciales cobradas en caja", amount: cashea.initial });
   }
   if (!isZero(casheaReceivable)) {
     details.push({
-      label: cashea ? "Monto financiado · fuera del total" : "Por cobrar a Cashea",
+      label: cashea ? "Monto financiado · fuera del total" : "Monto financiado",
       amount: cashea ? casheaReceivable : subtract(zero, casheaReceivable),
       reference: Boolean(cashea),
     });

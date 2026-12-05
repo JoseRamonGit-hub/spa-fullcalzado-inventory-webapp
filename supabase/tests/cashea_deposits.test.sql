@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(28);
+SELECT plan(29);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -73,21 +73,21 @@ VALUES
 INSERT INTO public.cashea_orders (
   id, business_id, sale_id, sale_date, exchange_rate, order_number, invoice_number,
   total_usd, paid_today_usd, financed_usd, service_fee_pct, advance_fee_pct, expected_net_usd,
-  status, deposit_id, collected_at, voided_at, voided_by, void_reason, void_note, created_by
+  iva_pct, islr_pct, status, deposit_id, collected_at, voided_at, voided_by, void_reason, void_note, created_by
 )
 VALUES
   (
     '3d000000-0000-0000-0000-000000000303', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000103',
     current_setting('test.today')::date, 40, 'DEP-VOIDED', 'F-403',
     50, 20, 30, 4, 4, 26.80,
-    'voided', null, null, now(), 'a0000000-0000-0000-0000-000000000001', 'registration_error', 'No era Cashea',
+    null, null, 'voided', null, null, now(), 'a0000000-0000-0000-0000-000000000001', 'registration_error', 'No era Cashea',
     'a0000000-0000-0000-0000-000000000002'
   ),
   (
     '3d000000-0000-0000-0000-000000000304', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000104',
     current_setting('test.today')::date, 40, 'DEP-COLLECTED', 'F-404',
     80, 40, 40, 4, 4, 35.20,
-    'collected', '3d000000-0000-0000-0000-000000000401', now(), null, null, null, null,
+    null, null, 'collected', '3d000000-0000-0000-0000-000000000401', now(), null, null, null, null,
     'a0000000-0000-0000-0000-000000000002'
   );
 
@@ -406,6 +406,16 @@ SELECT results_eq(
 SELECT ok(
   NOT has_function_privilege('anon', 'private.revert_cashea_deposit(uuid,uuid,text)', 'EXECUTE'),
   'anon no puede ejecutar private.revert_cashea_deposit'
+);
+
+SELECT public.revert_cashea_deposit(
+  '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000401', 'Reabrir cobro histórico'
+);
+
+SELECT results_eq(
+  $$ SELECT iva_pct, islr_pct, expected_net_usd FROM public.cashea_orders WHERE order_number = 'DEP-COLLECTED' $$,
+  $$ VALUES (16::numeric, 2::numeric, 34.75::numeric) $$,
+  'Una orden histórica adopta las tasas vigentes al volver a Pendiente'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);

@@ -135,7 +135,7 @@ SELECT results_eq(
   $$
     VALUES (
       'ADJ-401'::text, 'F-401'::text, 100::numeric(12,2), 30::numeric(12,2), 70::numeric(12,2),
-      4::numeric(5,2), 4::numeric(5,2), 63.20::numeric(12,2), 'pending'::public.cashea_order_status
+      4::numeric(5,2), 4::numeric(5,2), 62.64::numeric(12,2), 'pending'::public.cashea_order_status
     )
   $$,
   'La orden guarda los datos nuevos y recalcula el Neto esperado con sus porcentajes copiados'

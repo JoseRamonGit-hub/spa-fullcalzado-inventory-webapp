@@ -9,12 +9,12 @@ const CARD_PROPS = {
   className: "col-span-full",
   inline: true,
   mobileValueIcon: <CasheaLogoIcon className="size-6" />,
-  mobileValueLabel: "Saldo pendiente",
+  mobileValueLabel: "Monto financiado pendiente",
 };
 const TITLE = (
   <span className="flex items-center gap-3">
     <CasheaHorizontalLogo />
-    <span className="[text-box:trim-both_cap_alphabetic]">Saldo pendiente</span>
+    <span className="[text-box:trim-both_cap_alphabetic]">Monto financiado pendiente</span>
   </span>
 );
 
@@ -30,7 +30,7 @@ export function CasheaReceivableCard() {
         {...CARD_PROPS}
         title={TITLE}
         value="—"
-        description="No se pudo cargar el saldo."
+        description="No se pudo cargar el monto financiado."
         actionLabel="Reintentar"
         onAction={() => refetch()}
       />

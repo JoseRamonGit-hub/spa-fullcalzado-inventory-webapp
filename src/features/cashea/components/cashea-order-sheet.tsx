@@ -185,12 +185,12 @@ function CasheaOrderAmounts({ order }: { order: CasheaOrder }) {
         Importes <span>USD</span>
       </h3>
       <dl className="bg-card">
-        {detail.map(({ label, value }) => (
+        {detail.map(({ label, value, isComponent }) => (
           <div
             key={label}
             className="border-border/40 flex min-h-8 items-center justify-between gap-3 border-b px-4 text-xs @sm:px-6"
           >
-            <dt className="text-muted-foreground">{label}</dt>
+            <dt className={cn("text-muted-foreground", isComponent && "pl-3")}>{label}</dt>
             <dd className="data-value text-end">{value}</dd>
           </div>
         ))}

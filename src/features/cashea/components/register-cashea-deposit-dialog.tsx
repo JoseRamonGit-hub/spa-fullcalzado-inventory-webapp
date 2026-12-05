@@ -67,10 +67,12 @@ export function RegisterCasheaDepositDialog({
     previewRows.push(
       { label: "Equivalente recibido", value: formatCurrencyUSD(preview.receivedUsd) },
       {
-        label: "Comisiones y ajustes",
+        label: "Diferencia entre lo esperado y lo recibido",
         value: (
           <span className={cn(preview.hasDiscrepancy && "bg-warning/20 text-warning-foreground rounded-sm px-1")}>
-            {formatCurrencyUSD(preview.differenceUsd)}
+            {formatCurrencyUSD(Math.abs(preview.differenceUsd))}
+            {preview.differenceUsd > 0 && " de menos"}
+            {preview.differenceUsd < 0 && " de más"}
           </span>
         ),
         isKey: true,
@@ -136,9 +138,9 @@ export function RegisterCasheaDepositDialog({
                     Factura <CasheaOrderInvoice order={order} />
                   </p>
                   <dl>
-                    {getCasheaOrderAmountRows(order).map(({ label, value }) => (
+                    {getCasheaOrderAmountRows(order).map(({ label, value, isComponent }) => (
                       <div key={label} className="flex items-baseline justify-between gap-3 py-1">
-                        <dt className="text-muted-foreground">{label}</dt>
+                        <dt className={cn("text-muted-foreground", isComponent && "pl-3")}>{label}</dt>
                         <dd className="data-value">{value}</dd>
                       </div>
                     ))}
@@ -148,7 +150,7 @@ export function RegisterCasheaDepositDialog({
             ))}
           </div>
           <div className="bg-muted/45 border-foreground/25 flex justify-between gap-3 border-t px-3 py-2 font-semibold">
-            <span>Neto total del depósito</span>
+            <span>Neto esperado del depósito</span>
             <span className="data-value">{formatCurrencyUSD(preview.expectedNetUsd)}</span>
           </div>
         </section>
