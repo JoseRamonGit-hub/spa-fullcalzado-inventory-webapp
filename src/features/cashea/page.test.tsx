@@ -29,6 +29,7 @@ vi.unmock("@tanstack/react-router");
 vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
 const order: CasheaOrder = {
+  attached_at: null,
   coupon_usd: 0,
   id: "10000000-0000-4000-8000-000000000001",
   order_number: "6400685",
@@ -325,6 +326,118 @@ describe("actividad de la orden Cashea", () => {
     expect(entries[2]).toHaveTextContent("Cobrada en un Depósito Cashea");
     expect(entries[3]).toHaveTextContent("Orden registrada");
     if (record.void_note) expect(entries[0]).toHaveTextContent(record.void_note);
+  });
+
+  it("muestra la fecha de la venta en la tabla y aclara en la actividad cuándo se asoció desde Ventas", async () => {
+    const attachedOrder = {
+      ...order,
+      sale_date: "2026-11-12",
+      created_at: "2026-11-12T14:00:00Z",
+      attached_at: "2026-11-19T18:30:00Z",
+    };
+    const adjustment = { id: "adj-1", created_at: "2026-11-20T10:00:00Z", note: "Corrección de factura" };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([attachedOrder]);
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...attachedOrder,
+      activity: { adjustments: [adjustment], depositReversals: [] },
+    });
+
+    await renderCasheaEntry("/receivables/cashea?status=pending&from=2026-11-10&to=2026-11-19");
+
+    const row = await screen.findByRole("row", {
+      name: `Ver detalle de la orden Cashea ${attachedOrder.order_number}`,
+    });
+    expect(within(row).getByText(formatDateTime(attachedOrder.created_at))).toBeInTheDocument();
+    expect(within(row).queryByText(formatDateTime(attachedOrder.attached_at))).not.toBeInTheDocument();
+
+    fireEvent.click(within(row).getByText(attachedOrder.invoice_number));
+
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    await within(detail).findByText("Corrección de factura");
+    const entries = within(detail).getAllByRole("listitem");
+    expect(entries).toHaveLength(4);
+    expect(entries[0]).toHaveTextContent("Esperando Depósito Cashea");
+    expect(entries[1]).toHaveTextContent("Orden ajustada");
+    expect(entries[1]).toHaveTextContent(formatDateTime(adjustment.created_at));
+    expect(entries[2]).toHaveTextContent("Orden asociada desde Ventas");
+    expect(entries[2]).toHaveTextContent(formatDateTime(attachedOrder.attached_at));
+    expect(entries[3]).toHaveTextContent("Venta registrada");
+    expect(entries[3]).toHaveTextContent(formatDateTime(attachedOrder.created_at));
+  });
+});
+
+describe("orden de la tabla Cashea", () => {
+  it("ordena las órdenes de la más nueva a la más vieja por fecha de creación al filtrar un rango", async () => {
+    const oldest: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000010",
+      order_number: "6400100",
+      sale_date: "2026-11-10",
+      created_at: "2026-11-10T14:00:00.157484+00:00",
+    };
+    const middleEarlierFraction: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000011",
+      order_number: "6400101",
+      sale_date: "2026-11-12",
+      created_at: "2026-11-12T14:00:00.157484+00:00",
+    };
+    const middleLaterFraction: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000012",
+      order_number: "6400102",
+      sale_date: "2026-11-12",
+      created_at: "2026-11-12T14:00:00.2+00:00",
+    };
+    const newestDifferentOffset: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000013",
+      order_number: "6400103",
+      sale_date: "2026-11-15",
+      created_at: "2026-11-15T11:30:00-04:00",
+    };
+    // Devuelve las filas desordenadas para confirmar que la tabla impone el orden cronológico descendente.
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([
+      middleEarlierFraction,
+      oldest,
+      newestDifferentOffset,
+      middleLaterFraction,
+    ]);
+
+    await renderCasheaEntry("/receivables/cashea?status=all&from=2026-11-10&to=2026-11-15");
+
+    await screen.findByRole("row", { name: "Ver detalle de la orden Cashea 6400103" });
+    const dateHeader = screen.getByRole("columnheader", { name: /Fecha y hora/ });
+    expect(dateHeader).toHaveAttribute("aria-sort", "descending");
+
+    const getOrderNumbers = () =>
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.getAttribute("aria-label"));
+
+    expect(getOrderNumbers()).toEqual([
+      "Ver detalle de la orden Cashea 6400103",
+      "Ver detalle de la orden Cashea 6400102",
+      "Ver detalle de la orden Cashea 6400101",
+      "Ver detalle de la orden Cashea 6400100",
+    ]);
+
+    // Al pulsar Fecha y hora alterna a ascendente (más viejas primero), luego limpia, y vuelve a descendente primero.
+    fireEvent.click(within(dateHeader).getByRole("button"));
+    expect(dateHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(getOrderNumbers()).toEqual([
+      "Ver detalle de la orden Cashea 6400100",
+      "Ver detalle de la orden Cashea 6400101",
+      "Ver detalle de la orden Cashea 6400102",
+      "Ver detalle de la orden Cashea 6400103",
+    ]);
+
+    fireEvent.click(within(dateHeader).getByRole("button"));
+    expect(dateHeader).toHaveAttribute("aria-sort", "none");
+
+    fireEvent.click(within(dateHeader).getByRole("button"));
+    expect(dateHeader).toHaveAttribute("aria-sort", "descending");
   });
 });
 

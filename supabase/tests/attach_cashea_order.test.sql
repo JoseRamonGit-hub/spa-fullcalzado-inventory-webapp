@@ -6,7 +6,7 @@
 
 BEGIN;
 
-SELECT plan(20);
+SELECT plan(22);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -17,13 +17,15 @@ VALUES
   ('3b000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', 'ATTACH-02', 'Producto para asociar Cashea 2', 20, 30, true),
   ('3b000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000002', 'ATTACH-03', 'Producto para asociar Cashea Estilos', 20, 50, true);
 
--- Venta de ayer en Calzado, con su día ya cerrado.
-INSERT INTO public.sales (id, business_id, user_id, date)
+-- Venta de ayer en Calzado, con su día ya cerrado y created_at de ayer.
+INSERT INTO public.sales (id, business_id, user_id, date, time, created_at)
 VALUES (
   '3b000000-0000-0000-0000-000000000101',
   '10000000-0000-0000-0000-000000000001',
   'a0000000-0000-0000-0000-000000000002',
-  current_setting('test.today')::date - 1
+  current_setting('test.today')::date - 1,
+  time '14:30:00',
+  ((current_setting('test.today')::date - 1)::timestamp + time '14:30:00') AT TIME ZONE 'America/Caracas'
 );
 
 INSERT INTO public.transactions (business_id, sale_id, product_id, quantity, price_usd, price_ves, exchange_rate, user_id, date)
@@ -162,6 +164,18 @@ SELECT results_eq(
     )
   $$,
   'El empleado asocia la orden a una venta de hoy y devuelve su id: tasa de la venta, porcentajes vigentes y Neto esperado'
+);
+
+SELECT is(
+  (
+    SELECT o.attached_at IS NOT NULL AND o.created_at = s.created_at
+    FROM public.cashea_orders o
+    JOIN public.sales s ON s.business_id = o.business_id AND s.id = o.sale_id
+    WHERE o.business_id = '10000000-0000-0000-0000-000000000001'
+      AND o.id = current_setting('test.today_order_id')::uuid
+  ),
+  true,
+  'Asociar una orden de hoy conserva la fecha de creación de la venta y registra attached_at'
 );
 
 SELECT is(
@@ -378,6 +392,22 @@ SELECT results_eq(
     )
   $$,
   'La orden toma la fecha de la venta y la tasa de sus Renglones, no la vigente'
+);
+
+SELECT results_eq(
+  $$
+    SELECT o.created_at, o.attached_at
+    FROM public.cashea_orders o
+    WHERE o.business_id = '10000000-0000-0000-0000-000000000001'
+      AND o.order_number = '8007'
+  $$,
+  $$
+    VALUES (
+      ((current_setting('test.today')::date - 1)::timestamp + time '14:30:00') AT TIME ZONE 'America/Caracas',
+      now()
+    )
+  $$,
+  'Asociar a una venta pasada copia su created_at exacto y registra el instante de asociación en attached_at'
 );
 
 SELECT results_eq(

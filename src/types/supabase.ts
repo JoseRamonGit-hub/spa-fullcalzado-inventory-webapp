@@ -411,6 +411,7 @@ export type Database = {
       cashea_orders: {
         Row: {
           advance_fee_pct: number;
+          attached_at: string | null;
           business_id: string;
           collected_at: string | null;
           coupon_usd: number;
@@ -436,6 +437,7 @@ export type Database = {
         };
         Insert: {
           advance_fee_pct: number;
+          attached_at?: string | null;
           business_id: string;
           collected_at?: string | null;
           coupon_usd?: number;
@@ -461,6 +463,7 @@ export type Database = {
         };
         Update: {
           advance_fee_pct?: number;
+          attached_at?: string | null;
           business_id?: string;
           collected_at?: string | null;
           coupon_usd?: number;

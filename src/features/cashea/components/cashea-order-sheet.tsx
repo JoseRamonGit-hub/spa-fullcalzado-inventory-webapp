@@ -247,7 +247,13 @@ function getHistoryEvents(order: CasheaOrderDetail): HistoryEvent[] {
     events.push({ id: `adjustment-${id}`, label: "Orden ajustada", date: created_at, note });
   }
 
-  events.push({ id: "registered", label: "Orden registrada", date: order.created_at });
+  if (order.attached_at) {
+    events.push({ id: "attached", label: "Orden asociada desde Ventas", date: order.attached_at });
+    events.push({ id: "registered", label: "Venta registrada", date: order.created_at });
+  } else {
+    events.push({ id: "registered", label: "Orden registrada", date: order.created_at });
+  }
+
   return events.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 

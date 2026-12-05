@@ -165,6 +165,7 @@ describe("columnas de Ventas", () => {
 
   it("mantiene la orden abierta desde Ventas como filtro hasta volver a la lista de órdenes", async () => {
     const order: CasheaOrder = {
+      attached_at: null,
       coupon_usd: 0,
       id: activeOrderId,
       order_number: "6400601",
