@@ -19,7 +19,7 @@ import type {
   CasheaSettingsUpdate,
 } from "@/types";
 
-const DEFAULT_CASHEA_SETTINGS: CasheaSettings = { serviceFeePct: 4, advanceFeePct: 4 };
+const DEFAULT_CASHEA_SETTINGS: CasheaSettings = { serviceFeePct: 4, advanceFeePct: 4, ivaPct: 16, islrPct: 2 };
 
 type FilterableOrdersQuery<TQuery> = {
   eq: (column: "business_id" | "status", value: string) => TQuery;
@@ -240,23 +240,30 @@ export const casheaService = {
   getSettings: async (businessId: string): Promise<CasheaSettings> => {
     const { data, error } = await supabase
       .from("app_settings")
-      .select("cashea_service_fee_pct, cashea_advance_fee_pct")
+      .select("cashea_service_fee_pct, cashea_advance_fee_pct, cashea_iva_pct, cashea_islr_pct")
       .eq("business_id", businessId)
       .maybeSingle();
 
     if (error) throw toServiceError(error);
     if (!data) return DEFAULT_CASHEA_SETTINGS;
-    return { serviceFeePct: data.cashea_service_fee_pct, advanceFeePct: data.cashea_advance_fee_pct };
+    return {
+      serviceFeePct: data.cashea_service_fee_pct,
+      advanceFeePct: data.cashea_advance_fee_pct,
+      ivaPct: data.cashea_iva_pct,
+      islrPct: data.cashea_islr_pct,
+    };
   },
 
   updateSettings: async (
     businessId: string,
-    { serviceFeePct, advanceFeePct, applyToPending }: CasheaSettingsUpdate,
+    { serviceFeePct, advanceFeePct, ivaPct, islrPct, applyToPending }: CasheaSettingsUpdate,
   ): Promise<number> => {
     const { data, error } = await supabase.rpc("update_cashea_settings", {
       p_business_id: businessId,
       p_service_fee_pct: serviceFeePct,
       p_advance_fee_pct: advanceFeePct,
+      p_iva_pct: ivaPct,
+      p_islr_pct: islrPct,
       p_apply_to_pending: applyToPending,
     });
 

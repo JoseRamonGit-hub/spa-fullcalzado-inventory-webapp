@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(16);
+SELECT plan(20);
 
 SELECT set_config('app.suppress_log_entry', 'true', true);
 
@@ -66,9 +66,14 @@ VALUES
   );
 
 SELECT ok(
-  NOT has_function_privilege('anon', 'public.update_cashea_settings(uuid,numeric,numeric,boolean)', 'EXECUTE'),
+  NOT has_function_privilege('anon', 'public.update_cashea_settings(uuid,numeric,numeric,boolean,numeric,numeric)', 'EXECUTE'),
   'anon no puede ejecutar update_cashea_settings'
 );
+
+SELECT is(private.cashea_expected_net(1137.80, 497.82, 4, 4, 16, 2), 426.03,
+  'Los importes del reporte semanal reproducen el desembolso de Cashea');
+SELECT is(private.cashea_expected_net(937, 517.20, 4, 4, 16, 2), 453.78,
+  'El ejemplo descuenta 42.73 de servicios con impuestos y 20.69 de adelanto');
 
 SET LOCAL ROLE authenticated;
 
@@ -81,14 +86,14 @@ SELECT results_eq(
     WHERE business_id = '3e000000-0000-0000-0000-000000000001'
   $$,
   $$ VALUES (10::numeric(5,2), 10::numeric(5,2)) $$,
-  'El empleado lee los porcentajes de la Comisión Cashea'
+  'El empleado lee los porcentajes de las tasas de Cashea'
 );
 
 SELECT throws_ok(
   $$ SELECT public.update_cashea_settings('3e000000-0000-0000-0000-000000000001', 5, 3) $$,
   'P0001',
-  'Solo un administrador puede cambiar la Comisión Cashea',
-  'El empleado no cambia la Comisión Cashea por RPC'
+  'Solo un administrador puede cambiar las tasas de Cashea',
+  'El empleado no cambia las tasas de Cashea por RPC'
 );
 
 SELECT throws_ok(
@@ -100,7 +105,7 @@ SELECT throws_ok(
   $$,
   '42501',
   NULL,
-  'El empleado no cambia la Comisión Cashea con update directo'
+  'El empleado no cambia las tasas de Cashea con update directo'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
@@ -154,8 +159,8 @@ SELECT results_eq(
   $$,
   $$
     VALUES
-      ('COM-PEND-1'::text, 4::numeric(5,2), 4::numeric(5,2), 88.00::numeric(12,2)),
-      ('COM-PEND-2'::text, 4::numeric(5,2), 4::numeric(5,2), 81.67::numeric(12,2))
+      ('COM-PEND-1'::text, 4::numeric(5,2), 4::numeric(5,2), 86.88::numeric(12,2)),
+      ('COM-PEND-2'::text, 4::numeric(5,2), 4::numeric(5,2), 80.63::numeric(12,2))
   $$,
   'Las Pendientes toman los porcentajes nuevos y recalculan el Neto esperado'
 );
@@ -183,28 +188,28 @@ SELECT results_eq(
 SELECT throws_ok(
   $$ SELECT public.update_cashea_settings('3e000000-0000-0000-0000-000000000001', 100.01, 4) $$,
   'P0001',
-  'Los porcentajes de la Comisión Cashea deben estar entre 0 y 100',
+  'Las tasas de Cashea deben estar entre 0 y 100',
   'Un porcentaje mayor que 100 se rechaza'
 );
 
 SELECT throws_ok(
   $$ SELECT public.update_cashea_settings('3e000000-0000-0000-0000-000000000001', 4, -1) $$,
   'P0001',
-  'Los porcentajes de la Comisión Cashea deben estar entre 0 y 100',
+  'Las tasas de Cashea deben estar entre 0 y 100',
   'Un porcentaje negativo se rechaza'
 );
 
 SELECT throws_ok(
   $$ SELECT public.update_cashea_settings('3e000000-0000-0000-0000-000000000001', null, 4) $$,
   'P0001',
-  'Los porcentajes de la Comisión Cashea deben estar entre 0 y 100',
+  'Las tasas de Cashea deben estar entre 0 y 100',
   'Un porcentaje vacío se rechaza'
 );
 
 SELECT throws_ok(
   $$ SELECT public.update_cashea_settings('3e000000-0000-0000-0000-000000000001', 4.125, 4) $$,
   'P0001',
-  'Los porcentajes de la Comisión Cashea admiten como máximo dos decimales',
+  'Las tasas de Cashea admiten como máximo dos decimales',
   'Un porcentaje con tres decimales se rechaza'
 );
 
@@ -222,6 +227,16 @@ SELECT results_eq(
   $$,
   $$ VALUES (6::numeric(5,2), 2::numeric(5,2)) $$,
   'Los porcentajes quedan guardados en el negocio que no tenía ajustes'
+);
+
+SELECT is(
+  public.update_cashea_settings('3e000000-0000-0000-0000-000000000001', 4, 4, true, 10, 5), 2,
+  'El administrador modifica IVA e ISLR y los aplica a las pendientes'
+);
+SELECT results_eq(
+  $$ SELECT iva_pct, islr_pct, expected_net_usd FROM public.cashea_orders WHERE order_number = 'COM-PEND-1' $$,
+  $$ VALUES (10::numeric, 5::numeric, 87.60::numeric) $$,
+  'Las tasas editadas se copian a la orden y el ISLR reduce la comisión'
 );
 
 SELECT * FROM finish();

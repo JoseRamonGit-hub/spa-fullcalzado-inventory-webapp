@@ -20,12 +20,20 @@ import { formatPercent } from "@/utils/formatters";
 import { validateOnBlur } from "@/utils/form-validators";
 import { SettingsGroup, SettingsGroupFooter, SettingsRow } from "./settings-group";
 
-const SAVE_ERROR_MESSAGE = "No se pudo guardar la Comisión Cashea. Revisa la conexión e intenta de nuevo.";
+const SAVE_ERROR_MESSAGE = "No se pudo guardar las tasas de Cashea. Revisa la conexión e intenta de nuevo.";
 
-const GROUP_TITLE = "Comisión Cashea";
+const GROUP_TITLE = "Tasas de Cashea";
 const GROUP_ICON = <CasheaLogoIcon className="shadow-sm" />;
-const SERVICE_ROW = { label: "Servicio", description: "Sobre el total de la orden" };
-const ADVANCE_ROW = { label: "Adelanto", description: "Sobre el Monto financiado" };
+const FEE_ROWS = [
+  { name: "serviceFeePct", label: "Servicios prestados", description: "Sobre el total de la orden" },
+  { name: "advanceFeePct", label: "Descuento sobre el monto financiado", description: "Se descuenta del desembolso" },
+  { name: "ivaPct", label: "IVA sobre servicios prestados", description: "Se suma al importe de servicios prestados" },
+  {
+    name: "islrPct",
+    label: "ISLR retenido por el aliado",
+    description: "Se calcula sobre los servicios antes del IVA y reduce el importe que cobra Cashea",
+  },
+] as const satisfies readonly { name: keyof CasheaSettings; label: string; description: string }[];
 
 const PCT_INPUT_PROPS = {
   hideLabel: true,
@@ -44,17 +52,23 @@ function parseFeePct(value: string): { pct: number } | { error: string } {
   return { pct: parsed.cents / 100 };
 }
 
-type CasheaSettingsDraft = {
-  serviceFeePct: string;
-  advanceFeePct: string;
+type CasheaSettingsDraft = Record<keyof CasheaSettings, string> & {
   applyToPending: boolean;
 };
 
-function toSettingsUpdate({ serviceFeePct, advanceFeePct, applyToPending }: CasheaSettingsDraft) {
+function toSettingsUpdate({ serviceFeePct, advanceFeePct, ivaPct, islrPct, applyToPending }: CasheaSettingsDraft) {
   const service = parseFeePct(serviceFeePct);
   const advance = parseFeePct(advanceFeePct);
-  if ("error" in service || "error" in advance) return null;
-  return { serviceFeePct: service.pct, advanceFeePct: advance.pct, applyToPending } satisfies CasheaSettingsUpdate;
+  const iva = parseFeePct(ivaPct);
+  const islr = parseFeePct(islrPct);
+  if ("error" in service || "error" in advance || "error" in iva || "error" in islr) return null;
+  return {
+    serviceFeePct: service.pct,
+    advanceFeePct: advance.pct,
+    ivaPct: iva.pct,
+    islrPct: islr.pct,
+    applyToPending,
+  } satisfies CasheaSettingsUpdate;
 }
 
 const feePctFieldOptions = {
@@ -74,19 +88,21 @@ export function CasheaSettingsSection() {
   if (!settings) {
     return (
       <SettingsGroup title={GROUP_TITLE} icon={GROUP_ICON}>
-        <SettingsRow {...SERVICE_ROW}>
-          <Skeleton className="h-5 w-10" />
-        </SettingsRow>
-        <SettingsRow {...ADVANCE_ROW}>
-          <Skeleton className="h-5 w-10" />
-        </SettingsRow>
+        {FEE_ROWS.map(({ name, label, description }) => (
+          <SettingsRow key={name} label={label} description={description}>
+            <Skeleton className="h-5 w-10" />
+          </SettingsRow>
+        ))}
       </SettingsGroup>
     );
   }
 
   // La clave vuelve a bloquear y a llenar el formulario con lo guardado o al cambiar de negocio.
   return (
-    <CasheaSettingsForm key={`${businessId}:${settings.serviceFeePct}:${settings.advanceFeePct}`} settings={settings} />
+    <CasheaSettingsForm
+      key={[businessId, ...FEE_ROWS.map(({ name }) => settings[name])].join(":")}
+      settings={settings}
+    />
   );
 }
 
@@ -96,6 +112,8 @@ function CasheaSettingsForm({ settings }: { settings: CasheaSettings }) {
   const defaultValues: CasheaSettingsDraft = {
     serviceFeePct: String(settings.serviceFeePct),
     advanceFeePct: String(settings.advanceFeePct),
+    ivaPct: String(settings.ivaPct),
+    islrPct: String(settings.islrPct),
     applyToPending: false,
   };
   const form = useAppForm({
@@ -108,8 +126,8 @@ function CasheaSettingsForm({ settings }: { settings: CasheaSettings }) {
           setIsUnlocked(false);
           toast.success(
             update.applyToPending
-              ? `Comisión Cashea guardada. Órdenes Pendientes recalculadas: ${recalculated}`
-              : "Comisión Cashea guardada",
+              ? `Tasas de Cashea guardadas. Órdenes pendientes recalculadas: ${recalculated}`
+              : "Tasas de Cashea guardadas",
           );
         },
         onError: (error) => toast.error(getBusinessRuleErrorMessage(error, SAVE_ERROR_MESSAGE)),
@@ -119,10 +137,7 @@ function CasheaSettingsForm({ settings }: { settings: CasheaSettings }) {
 
   const update = toSettingsUpdate(useStore(form.store, (state) => state.values));
   const hasChanges =
-    !!update &&
-    (update.applyToPending ||
-      update.serviceFeePct !== settings.serviceFeePct ||
-      update.advanceFeePct !== settings.advanceFeePct);
+    !!update && (update.applyToPending || FEE_ROWS.some(({ name }) => update[name] !== settings[name]));
 
   const lock = () => {
     form.reset();
@@ -186,28 +201,21 @@ function CasheaSettingsForm({ settings }: { settings: CasheaSettings }) {
     >
       <fieldset disabled={updateSettings.isPending}>
         <SettingsGroup title={GROUP_TITLE} icon={GROUP_ICON} action={lockButton} footer={footer}>
-          <SettingsRow {...SERVICE_ROW}>
-            {isUnlocked ? (
-              <div className="w-28">
-                <form.AppField name="serviceFeePct" {...feePctFieldOptions}>
-                  {(field) => <field.TextFieldGroup label={SERVICE_ROW.label} autoFocus {...PCT_INPUT_PROPS} />}
-                </form.AppField>
-              </div>
-            ) : (
-              <FeeValue pct={settings.serviceFeePct} />
-            )}
-          </SettingsRow>
-          <SettingsRow {...ADVANCE_ROW}>
-            {isUnlocked ? (
-              <div className="w-28">
-                <form.AppField name="advanceFeePct" {...feePctFieldOptions}>
-                  {(field) => <field.TextFieldGroup label={ADVANCE_ROW.label} {...PCT_INPUT_PROPS} />}
-                </form.AppField>
-              </div>
-            ) : (
-              <FeeValue pct={settings.advanceFeePct} />
-            )}
-          </SettingsRow>
+          {FEE_ROWS.map(({ name, label, description }) => (
+            <SettingsRow key={name} label={label} description={description}>
+              {isUnlocked ? (
+                <div className="w-28">
+                  <form.AppField name={name} {...feePctFieldOptions}>
+                    {(field) => (
+                      <field.TextFieldGroup label={label} autoFocus={name === "serviceFeePct"} {...PCT_INPUT_PROPS} />
+                    )}
+                  </form.AppField>
+                </div>
+              ) : (
+                <FeeValue pct={settings[name]} />
+              )}
+            </SettingsRow>
+          ))}
         </SettingsGroup>
       </fieldset>
     </form>

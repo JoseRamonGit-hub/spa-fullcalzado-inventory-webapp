@@ -289,6 +289,8 @@ export type CasheaOrderAdjustment = {
 export type CasheaSettings = {
   serviceFeePct: number;
   advanceFeePct: number;
+  ivaPct: number;
+  islrPct: number;
 };
 
 export type CasheaSettingsUpdate = CasheaSettings & {

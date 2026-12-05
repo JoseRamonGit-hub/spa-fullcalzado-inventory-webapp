@@ -149,7 +149,7 @@ SELECT results_eq(
       60.00::numeric(12,2),
       4.00::numeric(5,2),
       4.00::numeric(5,2),
-      53.60::numeric(12,2),
+      53.04::numeric(12,2),
       'pending'::public.cashea_order_status,
       'a0000000-0000-0000-0000-000000000002'::text
     )

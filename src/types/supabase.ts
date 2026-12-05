@@ -32,6 +32,8 @@ export type Database = {
         Row: {
           business_id: string;
           cashea_advance_fee_pct: number;
+          cashea_islr_pct: number;
+          cashea_iva_pct: number;
           cashea_service_fee_pct: number;
           exchange_rate_mode: Database["public"]["Enums"]["exchange_modes"] | null;
           updated_at: string | null;
@@ -40,6 +42,8 @@ export type Database = {
         Insert: {
           business_id: string;
           cashea_advance_fee_pct?: number;
+          cashea_islr_pct?: number;
+          cashea_iva_pct?: number;
           cashea_service_fee_pct?: number;
           exchange_rate_mode?: Database["public"]["Enums"]["exchange_modes"] | null;
           updated_at?: string | null;
@@ -48,6 +52,8 @@ export type Database = {
         Update: {
           business_id?: string;
           cashea_advance_fee_pct?: number;
+          cashea_islr_pct?: number;
+          cashea_iva_pct?: number;
           cashea_service_fee_pct?: number;
           exchange_rate_mode?: Database["public"]["Enums"]["exchange_modes"] | null;
           updated_at?: string | null;
@@ -410,6 +416,7 @@ export type Database = {
       };
       cashea_orders: {
         Row: {
+          advance_discount_usd: number;
           advance_fee_pct: number;
           attached_at: string | null;
           business_id: string;
@@ -423,6 +430,8 @@ export type Database = {
           financed_usd: number;
           id: string;
           invoice_number: string;
+          islr_pct: number | null;
+          iva_pct: number | null;
           order_number: string;
           paid_today_usd: number;
           sale_date: string;
@@ -436,6 +445,7 @@ export type Database = {
           voided_by: string | null;
         };
         Insert: {
+          advance_discount_usd?: number;
           advance_fee_pct: number;
           attached_at?: string | null;
           business_id: string;
@@ -449,6 +459,8 @@ export type Database = {
           financed_usd: number;
           id?: string;
           invoice_number: string;
+          islr_pct?: number | null;
+          iva_pct?: number | null;
           order_number: string;
           paid_today_usd: number;
           sale_date: string;
@@ -462,6 +474,7 @@ export type Database = {
           voided_by?: string | null;
         };
         Update: {
+          advance_discount_usd?: number;
           advance_fee_pct?: number;
           attached_at?: string | null;
           business_id?: string;
@@ -475,6 +488,8 @@ export type Database = {
           financed_usd?: number;
           id?: string;
           invoice_number?: string;
+          islr_pct?: number | null;
+          iva_pct?: number | null;
           order_number?: string;
           paid_today_usd?: number;
           sale_date?: string;
@@ -1363,6 +1378,8 @@ export type Database = {
           p_advance_fee_pct: number;
           p_apply_to_pending?: boolean;
           p_business_id: string;
+          p_islr_pct?: number;
+          p_iva_pct?: number;
           p_service_fee_pct: number;
         };
         Returns: number;

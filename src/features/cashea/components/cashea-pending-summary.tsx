@@ -22,7 +22,7 @@ export function CasheaPendingSummary({ totalSalesUsd, summary, isPending, isErro
       value: totalSalesUsd != null ? formatCurrencyUSD(totalSalesUsd) : MISSING_VALUE,
     },
     {
-      label: "Saldo pendiente",
+      label: "Monto financiado pendiente",
       value: resolvedSummary ? formatCurrencyUSD(resolvedSummary.financed_usd) : MISSING_VALUE,
     },
     {
@@ -37,7 +37,7 @@ export function CasheaPendingSummary({ totalSalesUsd, summary, isPending, isErro
 
   return (
     <section
-      aria-label="Saldo pendiente Cashea"
+      aria-label="Resumen de órdenes pendientes Cashea"
       className="grid shrink-0 grid-cols-2 border-b px-3 py-2.5 md:grid-cols-4 md:px-4"
     >
       {metrics.map((metric, index) => (

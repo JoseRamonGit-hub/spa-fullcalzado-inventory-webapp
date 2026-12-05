@@ -63,7 +63,7 @@ depósitos que Cashea hace (en bolívares y netos de comisiones).
 | D-04 | Se registran cinco datos por orden, todos obligatorios: número de orden, total de la orden Cashea, Inicial, financiado y número de factura. El total se captura (pegado o escrito) y el formulario calcula Inicial + financiado para verificarlo contra él. |
 | D-05 | El cierre de caja descuenta del **Total producido** lo que quedó **por cobrar a Cashea** y lo muestra como «Por cobrar Cashea». El Total producido conserva su nombre y su significado (cifra real resultante en caja); no se crea otra cifra para el dinero en caja. No se tocan las funciones de períodos del dashboard, que trabajan con Total facturado. |
 | D-06 | Los cierres de caja ya generados no se recalculan (coherente con `docs/adr/0001-ventas-con-identidad-sin-reconstruir-el-historico.md`). |
-| D-07 | Las comisiones (servicio y adelanto) son **editables por negocio** en Ajustes; no se fijan en código. |
+| D-07 | Las tasas de Cashea (servicios prestados, descuento sobre el monto financiado, IVA e ISLR) son **editables por negocio** en Ajustes; no se fijan en código. |
 | D-08 | El depósito se registra **en bolívares**, con tasa aplicada opcional; el sistema calcula la **tasa implícita**. |
 | D-09 | El estado de la cuenta por cobrar en Full Calzado (Pendiente, Cobrada, Anulada) significa si Cashea ya depositó esa orden a la tienda. Es independiente del estado de la orden en Cashea (por ejemplo «En Progreso» mientras el cliente paga sus cuotas). |
 | D-10 | Solo el Administrador registra cobros, reversiones de depósito, anulaciones, ajustes y cambia las comisiones. El empleado registra la venta Cashea y puede asociar una Orden Cashea a una venta del día en curso (REQ-011). |
@@ -136,20 +136,23 @@ Parte de una Venta Cashea que Cashea adeuda a la tienda. Es una Cuenta por cobra
 Monto financiado de una Orden Cashea mientras Cashea no lo haya depositado. Estados: Pendiente, Cobrada, Anulada.
 
 **Por cobrar Cashea**:
-Etiqueta del cierre de caja: suma del Monto financiado de las Órdenes Cashea no anuladas de las Ventas del período, aunque Cashea las deposite después. Se descuenta del Total producido. También cuenta la orden anulada por «Devolución del cliente» en un día posterior al de su venta: su compensación se registra el día de la anulación (Cashea anulado por devolución).
+Importe que el cierre de caja muestra como «Monto financiado». Suma el Monto financiado de las Órdenes Cashea no anuladas de las Ventas del período, aunque Cashea las deposite después. Se descuenta del Total producido. También cuenta la orden anulada por «Devolución del cliente» en un día posterior al de su venta: su compensación se registra el día de la anulación (Cashea anulado por devolución).
 
 **Cashea anulado por devolución**:
 Etiqueta del cierre de caja: suma del Monto financiado de las Órdenes Cashea anuladas ese día con el motivo «Devolución del cliente» cuya Venta es de un día anterior. Se suma al Total producido para compensar que la Devolución resta el crédito completo aunque de caja solo salió el reembolso de la Inicial.
 
 **Depósito Cashea**:
-Pago agrupado que Cashea hace a la tienda, en bolívares y neto de comisiones, por una o varias Órdenes Cashea.
+Pago agrupado que Cashea hace a la tienda, en bolívares y neto de deducciones, por una o varias Órdenes Cashea.
 _Avoid_: Lote, liquidación
 
-**Comisión Cashea**:
-Suma del servicio (porcentaje sobre el total de la Venta Cashea) y la tarifa de adelanto (porcentaje sobre el Monto financiado), definidos por negocio.
+**Total de deducciones Cashea**:
+Suma de los servicios tecnológicos y el descuento sobre el Monto financiado. A los servicios prestados se les suma el IVA y se les resta el ISLR retenido, ambos calculados sobre el importe del servicio antes de impuestos.
 
 **Neto esperado**:
-Monto financiado menos la Comisión Cashea de una orden, en dólares.
+Monto financiado menos el total de deducciones Cashea de una orden, en dólares.
+
+**Diferencia entre lo esperado y lo recibido**:
+Neto esperado del depósito menos el equivalente en dólares del monto recibido a la tasa aplicada. Un valor positivo indica cuánto se recibió de menos y uno negativo, cuánto se recibió de más.
 
 **Tasa implícita**:
 Bolívares recibidos en un Depósito Cashea entre el Neto esperado de sus órdenes. Sirve para descubrir qué tasa aplica Cashea.
@@ -190,7 +193,7 @@ promedio y los períodos del dashboard) y añadir una cifra nueva para el dinero
   - Aceptación: lo que no se reconoce se ignora: el campo queda vacío para que el cajero lo llene a mano, sin avisos ni mensajes de error del parser. Como los cinco datos son obligatorios, no se podrá confirmar hasta completarlo. El ingreso manual siempre funciona.
   - Aceptación: un segundo pegado solo reemplaza los campos que reconoce; no vacía los que el cajero ya llenó.
   - Aceptación: el texto pegado no se persiste ni se registra en logs. Se analiza al pegar y el área de pegado se vacía; el texto no queda en el estado del formulario.
-- **REQ-003 (Configuración de comisiones):** En Ajustes, el Administrador define por negocio el porcentaje de servicio (sobre el total) y el porcentaje de adelanto (sobre lo financiado). Valores iniciales: 4% y 4% (por verificar). Cada Orden Cashea guarda una **copia** de los porcentajes vigentes al registrarse, de modo que cambiarlos no altera el neto esperado de órdenes ya registradas, salvo que el Administrador pida aplicarlos a las Pendientes.
+- **REQ-003 (Configuración de comisiones):** En Ajustes, el Administrador define por negocio el porcentaje de servicio (sobre el total) y el porcentaje de adelanto (sobre lo financiado). También configura el IVA y el ISLR sobre el importe del servicio. Los cuatro porcentajes se editan al abrir el candado y comienzan en 4%, 4%, 16% y 2%, respectivamente. Cada Orden Cashea guarda una **copia** de los porcentajes vigentes al registrarse, de modo que cambiarlos no altera el neto esperado de órdenes ya registradas, salvo que el Administrador pida aplicarlos a las Pendientes.
   - Aceptación: al guardar, la casilla «Aplicar también a las órdenes Pendientes» (desmarcada por defecto) reemplaza los porcentajes copiados y recalcula el neto esperado de todas las órdenes Pendientes del negocio. Sirve para corregir los valores iniciales cuando el primer depósito revele la comisión real. Las órdenes Cobradas y Anuladas no cambian nunca.
   - Aceptación: solo el Administrador modifica los porcentajes; la base de datos rechaza el cambio de un empleado (RPC con verificación de rol, sin `grant update` sobre esas columnas).
   - Aceptación: el empleado puede leerlos. No son un secreto dentro del negocio: REQ-009 ya le deja ver el neto esperado de cada orden, que los revela, y la política de lectura actual de `app_settings` cubre a todo usuario con acceso al negocio.
@@ -205,10 +208,10 @@ promedio y los períodos del dashboard) y añadir una cifra nueva para el dinero
 
 ### 6.2 Cuentas por cobrar, cobros y correcciones
 
-- **REQ-005 (Cuentas por cobrar):** Nueva página «Cashea» por negocio activo con la lista de Órdenes Cashea: número de orden, factura, fecha, total, Inicial, financiado, neto esperado, estado y antigüedad en días (hoy en `America/Caracas` menos la fecha de la venta). Filtros por estado y rango de fechas (parámetros de búsqueda validados con zod). Se muestran dos totales de las órdenes Pendientes: **saldo pendiente** (suma de lo financiado) y **neto esperado** (lo que debería llegar después de comisiones).
+- **REQ-005 (Cuentas por cobrar):** Nueva página «Cashea» por negocio activo con la lista de Órdenes Cashea: número de orden, factura, fecha, total, Inicial, financiado, neto esperado, estado y antigüedad en días (hoy en `America/Caracas` menos la fecha de la venta). Filtros por estado y rango de fechas (parámetros de búsqueda validados con zod). Se muestran dos totales de las órdenes Pendientes: **monto financiado pendiente** (suma de lo financiado) y **neto esperado** (lo que debería llegar después de comisiones).
   - Aceptación: nunca muestra órdenes de otro negocio.
   - Aceptación: al entrar, la página muestra las órdenes Pendientes sin límite de fecha. Al filtrar por Cobrada, Anulada o todos los estados sin elegir rango, se aplican los últimos 30 días (como la lista de Ventas).
-- **REQ-006 (Cobro por depósito):** El Administrador selecciona una o varias órdenes Pendientes e indica bolívares recibidos, fecha, referencia y, opcionalmente, la tasa aplicada. El sistema calcula neto esperado total, tasa implícita (bolívares recibidos ÷ neto esperado) y, si hay tasa aplicada, el equivalente recibido en USD y la diferencia («comisiones y ajustes»).
+- **REQ-006 (Cobro por depósito):** El Administrador selecciona una o varias órdenes Pendientes e indica bolívares recibidos, fecha, referencia y, opcionalmente, la tasa aplicada. El sistema calcula neto esperado total, tasa implícita (bolívares recibidos ÷ neto esperado) y, si hay tasa aplicada, el equivalente recibido en USD y la diferencia («Diferencia entre lo esperado y lo recibido»).
   - Aceptación: cobrar una orden individual usa el mismo flujo con una sola orden.
   - Aceptación: las órdenes quedan Cobradas de forma atómica; una orden anulada, ya cobrada, repetida en la selección o de otro negocio hace fallar toda la operación. Una selección vacía también.
   - Aceptación: la fecha del depósito no puede ser futura y los bolívares recibidos deben ser mayores a cero.
@@ -216,7 +219,7 @@ promedio y los períodos del dashboard) y añadir una cifra nueva para el dinero
   - Aceptación: si el neto esperado total es cero o negativo, el depósito se registra sin tasa implícita (no hay división entre cero).
   - Aceptación: funciona igual con depósitos semanales, quincenales o mensuales (no depende de la frecuencia).
   - Aceptación: **un depósito mal registrado se puede revertir.** El Administrador lo revierte con una nota obligatoria: sus órdenes vuelven a Pendiente y el depósito queda marcado como revertido, sin borrarse. Sin esto, un monto o una orden equivocados no tendrían corrección, porque anular y ajustar solo aplican a órdenes Pendientes.
-  - Supuesto: Cashea paga órdenes completas. Un pago parcial de una orden no se modela; la diferencia queda en «comisiones y ajustes».
+  - Supuesto: Cashea paga órdenes completas. Un pago parcial de una orden no se modela; la diferencia queda en «Diferencia entre lo esperado y lo recibido».
 - **REQ-007 (Anulación y ajuste):** El Administrador puede anular una orden Pendiente o ajustarla, siempre con una nota obligatoria. La anulación exige además un motivo: «Devolución del cliente» o «Error de registro» (D-14). El ajuste cubre los tres montos y también el número de orden y el número de factura, para corregir errores de tecleo. Se conserva el historial de cada ajuste (valores anteriores, nuevos, nota, usuario, fecha) y, en la anulación, quién, cuándo, el motivo y la nota. No afecta inventario ni cierres ya generados.
   - Aceptación: el ajuste respeta las mismas reglas que el registro (REQ-001): suma, montos válidos, financiado no mayor que el total de la venta y número de orden sin repetir.
   - Aceptación: una orden Cobrada no se anula ni se ajusta; primero se revierte su depósito (REQ-006).
@@ -225,7 +228,7 @@ promedio y los períodos del dashboard) y añadir una cifra nueva para el dinero
   - Aceptación (anulación el mismo día de la venta, con cualquier motivo): la orden deja de contar en Por cobrar Cashea de ese día y no se genera ninguna otra línea.
   - Aceptación («Devolución del cliente» en un día posterior al de la venta): el resumen del día de la anulación suma lo financiado como «Cashea anulado por devolución», y el día de la venta conserva su Por cobrar Cashea. Ejemplo: el lunes se vende $100 con Cashea ($40 cobrados hoy, $60 financiados) y el cierre da Total producido $40. El martes se venden $200, se registra la devolución de $100 y se anula la orden con este motivo: el martes muestra Total facturado $200, Crédito Devolución $100, Cashea anulado por devolución $60 y Total producido $160, igual a la caja (200 menos los $40 reembolsados). Sin esa línea diría $100.
   - Aceptación («Error de registro» en un día posterior): no suma nada al día de la anulación; la orden deja de contar en el resumen en vivo del día de la venta.
-- **REQ-008 (Tarjeta en dashboard):** El dashboard muestra el saldo pendiente por cobrar a Cashea (suma de lo financiado de las órdenes Pendientes), la cantidad de órdenes pendientes y la antigüedad de la más vieja, para el negocio activo.
+- **REQ-008 (Tarjeta en dashboard):** El dashboard muestra el monto financiado pendiente de Cashea (suma de lo financiado de las órdenes Pendientes), la cantidad de órdenes pendientes y la antigüedad de la más vieja, para el negocio activo.
 - **REQ-009 (Permisos):** Empleado y Administrador con acceso al negocio pueden ver las cuentas por cobrar; solo el Administrador ejecuta REQ-006, REQ-007 y modifica REQ-003; asociar una orden a una venta existente sigue la regla de REQ-011. La base de datos es la autoridad final (RPC con verificación de rol), no solo el frontend.
 
 - **REQ-010 (Indicador Cashea en la tabla de cierres):** La tabla de cierres de caja tiene una columna angosta que comunica, por día, el estado del cobro a Cashea de las ventas de ese día. Usa el logo de Cashea (imagen que aporta Anderson al repositorio):
@@ -283,6 +286,7 @@ Convenciones a respetar (observadas en las migraciones existentes): tablas y col
 | invoice_number | text not null | recortado, de 1 a 40 caracteres |
 | total_usd, paid_today_usd, financed_usd | numeric(12,2) not null | `check (abs(paid_today_usd + financed_usd - total_usd) <= 0.01)`, `check (total_usd > 0)`, `check (financed_usd > 0)`, `check (paid_today_usd >= 0)` |
 | service_fee_pct, advance_fee_pct | numeric(5,2) not null | copia de los porcentajes vigentes al registrar |
+| iva_pct, islr_pct | numeric(5,2) | tasas copiadas en la orden; nulas en órdenes históricas cobradas o anuladas sin registro de impuestos |
 | expected_net_usd | numeric(12,2) not null | calculado al registrar (ver 7.5). Sin `check` de signo: con un financiado muy bajo puede ser cero o negativo |
 | status | cashea_order_status not null | default `pending` |
 | deposit_id | uuid null | FK compuesta `(business_id, deposit_id)` a `cashea_deposits(business_id, id)` |
@@ -317,7 +321,7 @@ Un depósito revertido conserva sus importes como rastro; sus órdenes vuelven a
 
 **`public.cashea_order_adjustments`** (auditoría): `id`, `business_id`, `order_id` (FK compuesta `(business_id, order_id)` a `cashea_orders`), valores anteriores y nuevos de total, Inicial, financiado, número de orden y número de factura, `note` (obligatoria), `created_by`, `created_at`.
 
-**Ajustes por negocio:** añadir a `public.app_settings` (ya existe una fila por negocio, con `business_id` como clave primaria) las columnas `cashea_service_fee_pct` y `cashea_advance_fee_pct` (`numeric(5,2) not null default 4.00`, `check` entre 0 y 100). Verificado en `20260622153214_migrate_to_multi_business.sql`:
+**Ajustes por negocio:** añadir a `public.app_settings` (ya existe una fila por negocio, con `business_id` como clave primaria) las columnas `cashea_service_fee_pct` y `cashea_advance_fee_pct` (4% por defecto), `cashea_iva_pct` (16%) y `cashea_islr_pct` (2%). Las cuatro admiten porcentajes entre 0 y 100 con hasta dos decimales. Verificado en `20260622153214_migrate_to_multi_business.sql`:
 
 - `app_settings_select` deja leer a todo usuario con acceso al negocio (coherente con REQ-003).
 - `authenticated` solo tiene `grant update (exchange_rate_mode, updated_by, updated_at)`. Las columnas nuevas no quedan actualizables desde el cliente; solo se cambian con `update_cashea_settings`. **No ampliar ese `grant`.**
@@ -337,8 +341,8 @@ Un depósito revertido conserva sus importes como rastro; sus órdenes vuelven a
 | `revert_cashea_deposit(p_business_id, p_deposit_id, p_note)` | Administrador | Solo un depósito no revertido. Devuelve sus órdenes a `pending` (`deposit_id` y `collected_at` en `null`) y marca el depósito como revertido con nota. No borra nada. |
 | `void_cashea_order(p_business_id, p_order_id, p_reason public.cashea_void_reason, p_note)` | Administrador | Solo desde `pending`, con `for update`. Motivo y nota obligatorios. Guarda `voided_at`, `voided_by`, `void_reason` y `void_note`. No escribe nada en el cierre: el efecto en caja lo calcula `get_cash_close_summary` a partir del motivo y las fechas. |
 | `adjust_cashea_order(p_business_id, p_order_id, p_order_number, p_invoice_number, p_total_usd, p_paid_today_usd, p_financed_usd, p_note)` | Administrador | Solo desde `pending`, con `for update`. Aplica las reglas de REQ-001, recalcula `expected_net_usd` con los porcentajes copiados en la orden y registra la auditoría. |
-| `update_cashea_settings(p_business_id, p_service_fee_pct, p_advance_fee_pct, p_apply_to_pending boolean default false)` | Administrador | Actualiza las dos columnas de `app_settings`, además de `updated_by` y `updated_at`. Con `p_apply_to_pending`, en la misma transacción reemplaza `service_fee_pct` y `advance_fee_pct` y recalcula `expected_net_usd` (7.5) de las órdenes `pending` del negocio. Devuelve la cantidad de órdenes recalculadas. |
-| `get_cashea_receivable_summary(p_business_id)` | Con acceso | Para el dashboard: saldo pendiente (suma de `financed_usd`), neto esperado, cantidad de órdenes `pending` y fecha de la venta más antigua. Sin órdenes pendientes devuelve ceros y fecha `null`. |
+| `update_cashea_settings(p_business_id, p_service_fee_pct, p_advance_fee_pct, p_apply_to_pending boolean default false, p_iva_pct numeric default null, p_islr_pct numeric default null)` | Administrador | Actualiza las tasas de `app_settings`, además de `updated_by` y `updated_at`. Con `p_apply_to_pending`, en la misma transacción reemplaza los cuatro porcentajes y recalcula `expected_net_usd` (7.5) de las órdenes `pending` del negocio. Devuelve la cantidad de órdenes recalculadas. |
+| `get_cashea_receivable_summary(p_business_id)` | Con acceso | Para el dashboard: monto financiado pendiente (suma de `financed_usd`), neto esperado, cantidad de órdenes `pending` y fecha de la venta más antigua. Sin órdenes pendientes devuelve ceros y fecha `null`. |
 | `get_cashea_collection_status(p_business_id, p_from date default null, p_to date default null)` | Con acceso | Para el indicador de REQ-010. Devuelve por `sale_date`: `sale_date`, `orders_count` y `collected_count`, contando solo órdenes no anuladas y omitiendo las fechas sin órdenes. Es estado vivo: se calcula en cada consulta desde `cashea_orders` y no se guarda en `cash_closes` (D-12). |
 | `get_cash_close_summary(p_business_id, p_date)` | Con acceso | Se amplía con cuatro columnas. `cashea_receivable_usd` (suma de `financed_usd`) y `cashea_receivable_ves` (suma de `round(financed_usd * exchange_rate, 2)`) de las órdenes con `sale_date = p_date` que cuentan: las no anuladas y las anuladas con `void_reason = 'customer_return'` cuya fecha de anulación es posterior a `sale_date`. `cashea_voided_return_usd` y `cashea_voided_return_ves` (las mismas sumas) de las órdenes anuladas con `void_reason = 'customer_return'`, fecha de anulación igual a `p_date` y `sale_date < p_date`. `net_usd`/`net_ves` (Total producido) pasan a restar las primeras y sumar las segundas. Al cambiar el tipo de retorno hay que hacer `drop` de `public.*` y de `private.*` y recrearlas con sus `revoke`/`grant`, y actualizar `private.generate_daily_cash_close` para guardar las columnas nuevas, también en su `on conflict ... do update`. `private.get_dashboard_daily_metrics` consume esta función por nombre de columna dentro de plpgsql: no impide el `drop` y su Total producido hereda el descuento sin tocarla. |
 
@@ -436,7 +440,9 @@ Añadir cada texto real que se obtenga del panel como un caso nuevo.
 ```
 service_fee  = round(total_usd    × service_fee_pct  / 100, 2)   // sobre el total de la venta Cashea
 advance_fee  = round(financed_usd × advance_fee_pct  / 100, 2)   // sobre lo financiado
-expected_net = financed_usd − service_fee − advance_fee
+iva          = round(service_fee × iva_pct / 100, 2)
+islr         = round(service_fee × islr_pct / 100, 2)
+expected_net = financed_usd − advance_fee − (service_fee + iva − islr)
 
 deposit.expected_net_usd = Σ expected_net de las órdenes incluidas
 deposit.implied_rate     = received_ves / deposit.expected_net_usd                  // null si expected_net_usd ≤ 0
@@ -452,8 +458,7 @@ cierre.net_ves = total_ves − total_returns_ves − cashea_receivable_ves + cas
 
 Todos los cálculos se hacen en la base de datos con `numeric`. El frontend solo los repite para la vista previa del diálogo de cobro; el valor guardado es el de la RPC.
 
-Ejemplos: total $200 y financiado $100 con 4% y 4% dan comisiones $8.00 y $4.00, neto esperado $88.00. Total $185.60 y
-financiado $92.80 dan $7.42 y $3.71, neto esperado $81.67 (cada comisión se redondea a centavos antes de restar).
+Ejemplo del reporte semanal del 16 al 22 de noviembre de 2026: sobre $1,137.80 de ventas, el servicio es $45.51, el IVA $7.28 y el ISLR $0.91. Sobre $497.82 financiados, el adelanto es $19.91. El desembolso es $426.03.
 
 El 4% «sobre el total de la semana» equivale a sumar el 4% de cada orden salvo diferencias de redondeo de centavos; por
 eso la tolerancia de $0.05 por depósito del REQ-006.
@@ -513,7 +518,7 @@ Ninguno de estos pasos bloquea el inicio; reducen retrabajo.
 | # | Tema | Acción |
 |---|------|--------|
 | Q-01 | Formato real del texto copiado del panel (nombres y orden de campos) | Aceptación manual con la primera orden real; añadir fixtures |
-| Q-02 | Base del 4% de servicio: ¿total de las ventas Cashea de la semana o monto financiado? ¿Cashea cobra IVA sobre sus comisiones? | Verificar con el primer depósito; si difiere, ajustar la fórmula de 7.5. Mientras tanto, la diferencia aparece en «comisiones y ajustes» |
+| Q-02 | Base del 4% de servicio: ¿total de las ventas Cashea de la semana o monto financiado? ¿Cashea cobra IVA sobre sus comisiones? | Resuelta con el reporte semanal de noviembre de 2026. El servicio se calcula sobre las ventas y es la base del IVA y del ISLR (7.5). |
 | Q-03 | Tasa en bolívares que aplica Cashea (inicio de semana, día de pago o fija a inicio de mes) | Usar la tasa implícita de los primeros depósitos para deducir la regla |
 | Q-04 | ¿Cashea aplica a ambos negocios o a uno solo? | Si es a uno, valorar una bandera por negocio que oculte la interfaz Cashea en el otro |
 | Q-05 | ¿Los porcentajes difieren entre negocios? | El diseño ya es por negocio |
