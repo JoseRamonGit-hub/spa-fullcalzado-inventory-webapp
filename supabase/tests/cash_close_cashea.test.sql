@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(14);
+SELECT plan(17);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 
@@ -290,6 +290,66 @@ SELECT results_eq(
   $$,
   $$ VALUES (374.60::numeric, 164.40::numeric, 210.20::numeric, 8408.00::numeric) $$,
   'El cierre de caja incluye el cupón en cuota inicial dentro del Por cobrar Cashea para que el Total producido coincida con la caja'
+);
+
+-- Venta con recargo/ajuste en Cashea: producto facturado en $89 ($3,560 Bs.), pero orden Cashea por $90
+-- ($36 inicial cobrada en caja + $54 financiado). La caja debe sumar $36 exactos (no $89 - $54 = $35).
+SELECT public.create_cashea_sale(
+  '10000000-0000-0000-0000-000000000002',
+  '[{"product_id":"3a000000-0000-0000-0000-000000000001","quantity":1,"price_usd":89,"price_ves":3560}]'::jsonb,
+  40,
+  '{"order_number":"CLOSE-SURCHARGE","invoice_number":"F-SURCHARGE","total_usd":90,"paid_today_usd":36,"financed_usd":54}'::jsonb
+);
+
+SELECT results_eq(
+  $$
+    SELECT total_usd, total_ves, net_usd, net_ves, cashea_receivable_usd, cashea_receivable_ves
+    FROM public.get_cash_close_summary(
+      '10000000-0000-0000-0000-000000000002',
+      current_setting('test.today')::date
+    )
+  $$,
+  $$ VALUES (464.60::numeric, 18584.00::numeric, 200.40::numeric, 8016.00::numeric, 264.20::numeric, 10568.00::numeric) $$,
+  'El cierre de caja usa la inicial cobrada (paid_today_usd) cuando el total de la orden Cashea difiere del precio en inventario'
+);
+
+SELECT is(
+  (
+    SELECT total_produced_usd
+    FROM public.get_dashboard_daily_metrics('10000000-0000-0000-0000-000000000002')
+  ),
+  200.40::numeric,
+  'El dashboard diario refleja la inicial real cobrada en caja cuando hay diferencia entre venta y orden Cashea'
+);
+
+-- Un ajuste extraordinario de total_usd/total_ves sin modificar closed_at no crea entradas en cash_close_previous_versions.
+RESET ROLE;
+
+SELECT set_config(
+  'test.prev_versions_before',
+  (
+    SELECT count(*)::text
+    FROM public.cash_close_previous_versions
+    WHERE business_id = '10000000-0000-0000-0000-000000000002'
+      AND date = current_setting('test.today')::date
+  ),
+  true
+);
+
+UPDATE public.cash_closes
+SET total_usd = total_usd + 1, total_ves = total_ves + 40
+WHERE business_id = '10000000-0000-0000-0000-000000000002'
+  AND date = current_setting('test.today')::date;
+
+SELECT is(
+  (
+    SELECT count(*)::text
+    FROM public.cash_close_previous_versions
+    WHERE business_id = '10000000-0000-0000-0000-000000000002'
+      AND date = current_setting('test.today')::date
+  ),
+  current_setting('test.prev_versions_before'),
+  'Corregir total_usd y total_ves sin cambiar closed_at no registra movimientos en cash_close_previous_versions'
 );
 
 SELECT * FROM finish();
