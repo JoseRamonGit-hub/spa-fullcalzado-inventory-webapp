@@ -20,12 +20,14 @@ import {
   useCasheaOrderCounts,
   useCasheaOrders,
   useCasheaOrdersForCashClose,
+  useCasheaReceivableSummary,
 } from "./hooks/useCasheaQueries";
 import {
   casheaOrderStatusLabels,
   DEFAULT_CASHEA_STATUS_FILTER,
   resolveCasheaOrdersFilter,
   searchCasheaOrders,
+  summarizePendingCasheaOrders,
   type CasheaStatusFilter,
 } from "./cashea-receivables";
 
@@ -58,6 +60,17 @@ export function CasheaPage() {
   const listQuery = ledgerDate ? ledgerQuery : ordersQuery;
   const { data } = listQuery;
   const { data: rangeCounts } = useCasheaOrderCounts(range, !ledgerDate);
+  const summaryRange: CalendarDateRange = onlyOrder ? {} : { from: filter.from, to: filter.to };
+  const receivableSummaryQuery = useCasheaReceivableSummary(summaryRange, !ledgerDate);
+  const pendingSummary = ledgerDate
+    ? ledgerQuery.data
+      ? summarizePendingCasheaOrders(ledgerQuery.data)
+      : null
+    : (receivableSummaryQuery.data ?? null);
+  const isPendingSummaryLoading = ledgerDate ? ledgerQuery.isPending : receivableSummaryQuery.isPending;
+  const isPendingSummaryError = ledgerDate
+    ? ledgerQuery.isError && !ledgerQuery.data
+    : receivableSummaryQuery.isError && !receivableSummaryQuery.data;
   const listOrder = !onlyOrder && search.orderId ? data?.find((order) => order.id === search.orderId) : undefined;
   const orderQuery = useCasheaOrder(search.orderId, listOrder);
   const sheetOrder = orderQuery.data ?? null;
@@ -156,7 +169,11 @@ export function CasheaPage() {
         onStatusChange={setStatus}
         onRangeChange={setRange}
       />
-      <CasheaPendingSummary />
+      <CasheaPendingSummary
+        summary={pendingSummary}
+        isPending={isPendingSummaryLoading}
+        isError={isPendingSummaryError}
+      />
       <DataTable
         columns={getCasheaColumns({ isAdmin })}
         data={visibleOrders}

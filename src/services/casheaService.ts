@@ -138,8 +138,17 @@ export const casheaService = {
     return data;
   },
 
-  getReceivableSummary: async (businessId: string, signal?: AbortSignal): Promise<CasheaReceivableSummary> => {
-    let query = supabase.rpc("get_cashea_receivable_summary", { p_business_id: businessId });
+  getReceivableSummary: async (
+    businessId: string,
+    range?: CalendarDateRange,
+    signal?: AbortSignal,
+  ): Promise<CasheaReceivableSummary> => {
+    const { from, to } = normalizeCalendarDateRange(range);
+    let query = supabase.rpc("get_cashea_receivable_summary", {
+      p_business_id: businessId,
+      p_from: from,
+      p_to: to,
+    });
     if (signal) query = query.abortSignal(signal);
 
     const { data, error } = await query.single();

@@ -48,7 +48,7 @@ export function useDashboardCasheaReceivable() {
 
   return useQuery({
     queryKey: dashboardKeys.casheaReceivable(businessId),
-    queryFn: businessId ? ({ signal }) => casheaService.getReceivableSummary(businessId, signal) : skipToken,
+    queryFn: businessId ? ({ signal }) => casheaService.getReceivableSummary(businessId, undefined, signal) : skipToken,
     staleTime: 30_000,
     retry: retryDashboardQuery,
   });

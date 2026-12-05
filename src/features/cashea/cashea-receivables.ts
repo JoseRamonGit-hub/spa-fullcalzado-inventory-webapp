@@ -1,4 +1,11 @@
-import type { CalendarDateRange, CasheaOrder, CasheaOrderStatus, CasheaOrdersFilter, CasheaVoidReason } from "@/types";
+import type {
+  CalendarDateRange,
+  CasheaOrder,
+  CasheaOrderStatus,
+  CasheaOrdersFilter,
+  CasheaReceivableSummary,
+  CasheaVoidReason,
+} from "@/types";
 import { formatDateForBackend, formatInteger, isCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 import { normalizeSearchValue } from "@/utils/search";
 
@@ -115,6 +122,27 @@ export function sumCasheaOrders(orders: readonly SummableCasheaOrder[]): CasheaO
 
 export function getCasheaPendingSummary(orders: readonly SummableCasheaOrder[]): CasheaOrdersTotals {
   return sumCasheaOrders(orders.filter((order) => order.status === "pending"));
+}
+
+export function summarizePendingCasheaOrders(
+  orders: readonly Pick<CasheaOrder, "status" | "financed_usd" | "expected_net_usd" | "sale_date">[],
+): CasheaReceivableSummary {
+  const pending = orders.filter((order) => order.status === "pending");
+  const totals = sumCasheaOrders(pending);
+  let oldestSaleDate: string | null = null;
+
+  for (const order of pending) {
+    if (oldestSaleDate == null || order.sale_date < oldestSaleDate) {
+      oldestSaleDate = order.sale_date;
+    }
+  }
+
+  return {
+    orders_count: totals.count,
+    financed_usd: totals.financedUsd,
+    expected_net_usd: totals.expectedNetUsd,
+    oldest_sale_date: oldestSaleDate,
+  };
 }
 
 /** Busca por número de orden o de factura. */

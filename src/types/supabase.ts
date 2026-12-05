@@ -289,12 +289,11 @@ export type Database = {
       };
       cashea_order_adjustments: {
         Row: {
-          previous_coupon_usd: number | null;
-          new_coupon_usd: number | null;
           business_id: string;
           created_at: string;
           created_by: string;
           id: string;
+          new_coupon_usd: number | null;
           new_financed_usd: number;
           new_invoice_number: string;
           new_order_number: string;
@@ -302,6 +301,7 @@ export type Database = {
           new_total_usd: number;
           note: string;
           order_id: string;
+          previous_coupon_usd: number | null;
           previous_financed_usd: number;
           previous_invoice_number: string;
           previous_order_number: string;
@@ -309,12 +309,11 @@ export type Database = {
           previous_total_usd: number;
         };
         Insert: {
-          previous_coupon_usd?: number | null;
-          new_coupon_usd?: number | null;
           business_id: string;
           created_at?: string;
           created_by: string;
           id?: string;
+          new_coupon_usd?: number | null;
           new_financed_usd: number;
           new_invoice_number: string;
           new_order_number: string;
@@ -322,6 +321,7 @@ export type Database = {
           new_total_usd: number;
           note: string;
           order_id: string;
+          previous_coupon_usd?: number | null;
           previous_financed_usd: number;
           previous_invoice_number: string;
           previous_order_number: string;
@@ -329,12 +329,11 @@ export type Database = {
           previous_total_usd: number;
         };
         Update: {
-          previous_coupon_usd?: number | null;
-          new_coupon_usd?: number | null;
           business_id?: string;
           created_at?: string;
           created_by?: string;
           id?: string;
+          new_coupon_usd?: number | null;
           new_financed_usd?: number;
           new_invoice_number?: string;
           new_order_number?: string;
@@ -342,6 +341,7 @@ export type Database = {
           new_total_usd?: number;
           note?: string;
           order_id?: string;
+          previous_coupon_usd?: number | null;
           previous_financed_usd?: number;
           previous_invoice_number?: string;
           previous_order_number?: string;
@@ -410,10 +410,10 @@ export type Database = {
       };
       cashea_orders: {
         Row: {
-          coupon_usd: number;
           advance_fee_pct: number;
           business_id: string;
           collected_at: string | null;
+          coupon_usd: number;
           created_at: string;
           created_by: string;
           deposit_id: string | null;
@@ -435,10 +435,10 @@ export type Database = {
           voided_by: string | null;
         };
         Insert: {
-          coupon_usd?: number;
           advance_fee_pct: number;
           business_id: string;
           collected_at?: string | null;
+          coupon_usd?: number;
           created_at?: string;
           created_by: string;
           deposit_id?: string | null;
@@ -460,10 +460,10 @@ export type Database = {
           voided_by?: string | null;
         };
         Update: {
-          coupon_usd?: number;
           advance_fee_pct?: number;
           business_id?: string;
           collected_at?: string | null;
+          coupon_usd?: number;
           created_at?: string;
           created_by?: string;
           deposit_id?: string | null;
@@ -1019,8 +1019,8 @@ export type Database = {
     Functions: {
       adjust_cashea_order: {
         Args: {
-          p_coupon_usd?: number;
           p_business_id: string;
+          p_coupon_usd?: number;
           p_financed_usd: number;
           p_invoice_number: string;
           p_note: string;
@@ -1175,7 +1175,7 @@ export type Database = {
         }[];
       };
       get_cashea_receivable_summary: {
-        Args: { p_business_id: string };
+        Args: { p_business_id: string; p_from?: string; p_to?: string };
         Returns: {
           expected_net_usd: number;
           financed_usd: number;
