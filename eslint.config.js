@@ -7,6 +7,45 @@ import pluginQuery from "@tanstack/eslint-plugin-query";
 import { defineConfig, globalIgnores } from "eslint/config";
 import eslintPluginPrettierRecommended from "eslint-plugin-prettier/recommended";
 
+const MANUAL_MEMO_APIS = new Set(["useMemo", "useCallback", "memo"]);
+
+const reactCompilerHintsPlugin = {
+  rules: {
+    "no-manual-memoization": {
+      meta: {
+        type: "suggestion",
+        docs: {
+          description: "Discourage manual React memoization APIs when React Compiler is enabled.",
+        },
+        messages: {
+          unnecessary:
+            "React Compiler is enabled in this project; avoid manual memoization with `{{name}}` unless profiling shows a specific need.",
+        },
+      },
+      create(context) {
+        return {
+          CallExpression(node) {
+            const { callee } = node;
+            const directName = callee.type === "Identifier" ? callee.name : null;
+            const memberName =
+              callee.type === "MemberExpression" &&
+              callee.object.type === "Identifier" &&
+              callee.object.name === "React" &&
+              callee.property.type === "Identifier"
+                ? callee.property.name
+                : null;
+            const name = directName ?? memberName;
+
+            if (name && MANUAL_MEMO_APIS.has(name)) {
+              context.report({ node, messageId: "unnecessary", data: { name } });
+            }
+          },
+        };
+      },
+    },
+  },
+};
+
 export default defineConfig([
   globalIgnores(["dist", "supabase/functions", "supabase/.temp", ".claude", ".agents"]),
   {
@@ -19,9 +58,11 @@ export default defineConfig([
     ],
     plugins: {
       "@tanstack/query": pluginQuery,
+      "react-compiler": reactCompilerHintsPlugin,
     },
     rules: {
       ...pluginQuery.configs.recommended.rules,
+      "react-compiler/no-manual-memoization": "warn",
     },
     languageOptions: {
       ecmaVersion: 2020,
