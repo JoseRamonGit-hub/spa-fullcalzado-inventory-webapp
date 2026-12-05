@@ -1,9 +1,9 @@
-import { useState, useCallback, useMemo, useRef } from "react";
+import { useRef, useState } from "react";
 import { useProducts } from "./hooks/useProductQueries";
 import { useProductSearch } from "./hooks/useProductSearch";
 import { Topbar } from "./components/topbar";
 import { DataTable } from "@/components/ui/data-table";
-import { getColumns } from "./columns";
+import { getColumns, type InventoryTableMeta } from "./columns";
 import { EditProductModal } from "./components/edit-product-modal";
 import { AdjustProductStockModal } from "./components/adjust-product-stock-modal";
 import { ToggleStatusModal } from "./components/toggle-status-modal";
@@ -56,43 +56,33 @@ export function InventoryPage() {
   const [toggleStatusProduct, setToggleStatusProduct] = useState<Product | null>(null);
   const [mobileActionProduct, setMobileActionProduct] = useState<Product | null>(null);
 
-  const handleRowClick = useCallback(
-    (product: Product) => {
-      if (isMobile) {
-        setMobileActionProduct(product);
-        return;
-      }
+  const handleRowClick = (product: Product) => {
+    if (isMobile) {
+      setMobileActionProduct(product);
+      return;
+    }
 
-      navigate({ to: "/inventory/$productId", params: { productId: product.id } });
-    },
-    [isMobile, navigate],
-  );
+    navigate({ to: "/inventory/$productId", params: { productId: product.id } });
+  };
 
   const openProductDetail = (product: Product) => {
     setMobileActionProduct(null);
     navigate({ to: "/inventory/$productId", params: { productId: product.id } });
   };
 
-  const tableMeta = useMemo(
-    () => ({
-      onEdit: (product: Product) => setEditProduct(product),
-      onAdjustStock: (product: Product) => setAdjustStockProduct(product),
-      onToggleStatus: (product: Product) => setToggleStatusProduct(product),
-    }),
-    [],
-  );
+  const tableMeta: InventoryTableMeta = {
+    onEdit: setEditProduct,
+    onAdjustStock: setAdjustStockProduct,
+    onToggleStatus: setToggleStatusProduct,
+  };
 
-  const columns = useMemo(
-    () =>
-      getColumns({
-        exchangeRate: exchangeRateData?.rate,
-        isExchangeRateLoading,
-        isExchangeRateError,
-        isAdmin,
-        showStagnantDays: status === "stagnant",
-      }),
-    [exchangeRateData?.rate, isAdmin, isExchangeRateError, isExchangeRateLoading, status],
-  );
+  const columns = getColumns({
+    exchangeRate: exchangeRateData?.rate,
+    isExchangeRateLoading,
+    isExchangeRateError,
+    isAdmin,
+    showStagnantDays: status === "stagnant",
+  });
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">

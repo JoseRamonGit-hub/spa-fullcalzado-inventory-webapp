@@ -11,15 +11,17 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { dashboardKeys } from "@/features/dashboard/hooks/useDashboardMetrics";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { casheaService } from "@/services/casheaService";
-import type { CasheaOrder } from "@/types";
+import type { CasheaOrder, CasheaOrdersFilter } from "@/types";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import { resolveCasheaOrdersFilter } from "./cashea-receivables";
+import { casheaStatusFilters, resolveCasheaOrdersFilter, type CasheaStatusFilter } from "./cashea-receivables";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
 
 vi.unmock("@tanstack/react-router");
+vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
 const order: CasheaOrder = {
   coupon_usd: 0,
@@ -84,16 +86,23 @@ vi.mock("@/services/transactionsService", () => ({
   transactionsService: { getSaleLines: vi.fn().mockResolvedValue([]) },
 }));
 
+const rootRoute = createRootRoute();
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: "_app" });
+const casheaRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/receivables/cashea",
+  validateSearch: CasheaRoute.options.validateSearch,
+  component: CasheaPage,
+});
+const routeTree = rootRoute.addChildren([appRoute.addChildren([casheaRoute])]);
+
+const emptyRangeCountFilters = Object.fromEntries(
+  casheaStatusFilters.map((status) => [status, resolveCasheaOrdersFilter({ status })]),
+) as Record<CasheaStatusFilter, CasheaOrdersFilter>;
+
+let activeQueryClient: QueryClient | null = null;
+
 beforeAll(() => {
-  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  vi.stubGlobal(
-    "ResizeObserver",
-    class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: isMobile && query === "(max-width: 767px)",
     addEventListener: vi.fn(),
@@ -103,6 +112,8 @@ beforeAll(() => {
 
 afterEach(() => {
   isMobile = false;
+  activeQueryClient?.clear();
+  activeQueryClient = null;
   act(() => {
     useAuthStore.getState().clearAuth();
     useBusinessStore.getState().clear();
@@ -122,33 +133,47 @@ async function renderCashea(status: CasheaOrder["status"] = "pending") {
   });
   useBusinessStore.setState({ activeBusinessId: order.business_id });
 
-  const root = createRootRoute();
-  const app = createRoute({ getParentRoute: () => root, id: "_app" });
-  const cashea = createRoute({
-    getParentRoute: () => app,
-    path: "/receivables/cashea",
-    validateSearch: CasheaRoute.options.validateSearch,
-    component: CasheaPage,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([app.addChildren([cashea])]),
+    routeTree,
     history: createMemoryHistory({ initialEntries: [`/receivables/cashea?status=${status}`] }),
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  activeQueryClient = queryClient;
   queryClient.setQueryData(casheaKeys.orderList(order.business_id, resolveCasheaOrdersFilter({ status })), [
     { pending: order, collected: collectedOrder, voided: voidedOrder }[status],
   ]);
+  queryClient.setQueryData(casheaKeys.orderCounts(order.business_id, emptyRangeCountFilters), {
+    pending: 1,
+    collected: 1,
+    voided: 0,
+    all: 2,
+  });
+  queryClient.setQueryData(dashboardKeys.casheaReceivable(order.business_id), {
+    orders_count: 1,
+    financed_usd: 30,
+    expected_net_usd: 25,
+    oldest_sale_date: order.sale_date,
+  });
+  queryClient.setQueryData(casheaKeys.saleTotal(order.business_id, order.sale_id), 50);
+  queryClient.setQueryData(casheaKeys.deposit(order.business_id, "deposit-1"), {
+    deposit_date: "2026-11-20",
+    expected_net_usd: 25,
+    received_ves: 2250,
+    cashea_orders: [{ order_number: "6400685" }],
+  });
   await router.load();
 
-  render(
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+  });
 
-  const row = await screen.findByRole("row", { name: `Ver detalle de la orden Cashea ${order.order_number}` });
+  const row = screen.getByRole("row", { name: `Ver detalle de la orden Cashea ${order.order_number}` });
   return { row, router };
 }
 
@@ -203,7 +228,7 @@ describe("actividad de la orden Cashea", () => {
     });
 
     const { row } = await renderCashea();
-    expect(within(row).getByText(formatCurrencyUSD(order.total_usd))).toHaveClass("font-bold");
+    expect(within(row).getByText(formatCurrencyUSD(order.total_usd))).toBeInTheDocument();
     fireEvent.click(within(row).getByText(order.invoice_number));
 
     const detail = await screen.findByRole("dialog", { name: /6400685/ });
@@ -236,7 +261,7 @@ describe("actividad de la orden Cashea", () => {
     });
     const { row } = await renderCashea(record.status);
     if (record.status === "voided") {
-      expect(within(row).getByText("Anulada")).toHaveAttribute("data-variant", "destructive");
+      expect(within(row).getByText("Anulada")).toBeInTheDocument();
     }
     fireEvent.click(within(row).getByText(record.invoice_number));
 

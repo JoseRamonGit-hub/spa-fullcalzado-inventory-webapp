@@ -111,6 +111,12 @@ export default defineConfig([
     },
   },
   {
+    files: ["src/components/ui/**/*.{ts,tsx}"],
+    rules: {
+      "react-compiler/no-manual-memoization": "off",
+    },
+  },
+  {
     files: ["src/components/ui/**/*.{ts,tsx}", "src/features/**/columns.tsx"],
     rules: {
       "react-refresh/only-export-components": "off",

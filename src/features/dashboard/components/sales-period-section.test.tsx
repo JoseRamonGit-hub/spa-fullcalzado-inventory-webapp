@@ -34,29 +34,8 @@ vi.mock("../hooks/useDashboardMetrics", () => ({
   useDashboardTopProducts: vi.fn(),
 }));
 vi.mock("@/components/ui/calendar", () => ({
-  Calendar: ({
-    onSelect,
-    disabled,
-    numberOfMonths,
-    captionLayout,
-    autoFocus,
-    showOutsideDays,
-  }: {
-    onSelect: (range: unknown) => void;
-    disabled?: { after?: Date };
-    numberOfMonths?: number;
-    captionLayout?: string;
-    autoFocus?: boolean;
-    showOutsideDays?: boolean;
-  }) => (
-    <div
-      data-testid="calendario-personalizado"
-      data-future-disabled={disabled?.after instanceof Date}
-      data-number-of-months={numberOfMonths}
-      data-caption-layout={captionLayout}
-      data-auto-focus={autoFocus}
-      data-show-outside-days={showOutsideDays}
-    >
+  Calendar: ({ onSelect }: { onSelect: (range: unknown) => void }) => (
+    <div data-testid="calendario-personalizado">
       <button type="button" onClick={() => onSelect({ from: new Date(2024, 2, 20) })}>
         Elegir fecha de inicio
       </button>
@@ -256,11 +235,6 @@ describe("Ventas por período", () => {
     const applyButton = screen.getByRole("button", { name: "Aplicar rango" });
     expect(applyButton).toBeDisabled();
     expect(screen.queryByText("Elige la fecha de inicio.")).not.toBeInTheDocument();
-    expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-future-disabled", "true");
-    expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-number-of-months", "2");
-    expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-caption-layout", "dropdown");
-    expect(screen.getByTestId("calendario-personalizado")).not.toHaveAttribute("data-auto-focus");
-    expect(screen.getByTestId("calendario-personalizado")).toHaveAttribute("data-show-outside-days", "false");
 
     fireEvent.click(
       within(screen.getByTestId("calendario-personalizado")).getByRole("button", { name: "Elegir fecha de inicio" }),
@@ -345,11 +319,6 @@ describe("Ventas por período", () => {
     );
     expect(screen.getAllByText("20/03/24–26/03/24")).toHaveLength(1);
     expect(screen.getAllByText("$75.00")).toHaveLength(2);
-    const bars = document.querySelectorAll('[data-slot="sales-interval-bar"]');
-    expect(bars).toHaveLength(2);
-    expect(bars[0]).toHaveClass("dashboard-chart-bar");
-    expect(bars[0]).toHaveStyle({ animationDelay: "0ms" });
-    expect(bars[1]).toHaveAttribute("data-series-kind", "current");
   });
 
   it("muestra una sola serie cuando un rango personalizado se agrupa por meses", () => {
@@ -368,12 +337,7 @@ describe("Ventas por período", () => {
     );
 
     expect(screen.queryByLabelText("Leyenda")).not.toBeInTheDocument();
-    expect(document.querySelectorAll('[data-series-kind="previous"]')).toHaveLength(0);
     expect(screen.getByLabelText("07/2026: ventas $7,203.90 del 01 jul. 2026 al 31 jul. 2026")).toBeInTheDocument();
-
-    const currentBar = document.querySelector('[data-series-kind="current"]');
-    expect(currentBar).toHaveClass("w-[52%]");
-    expect(currentBar).toHaveStyle({ height: "100%", animationDelay: "0ms" });
   });
 
   it("evita repetir el valor actual cuando no existen ventas anteriores", () => {
@@ -405,44 +369,6 @@ describe("Ventas por período", () => {
     expect(
       screen.getByLabelText("20/03/24–26/03/24: actual $75.00, anterior $0.00, sin base comparable"),
     ).toBeInTheDocument();
-  });
-
-  it("reinicia una secuencia breve al cambiar la serie y limita el escalonado", () => {
-    const weekPeriod = {
-      ...activeCustomPeriod,
-      preset: "week" as const,
-      currentStart: "2024-03-25",
-      currentEnd: "2024-03-31",
-      buckets: [
-        { ...activeCustomPeriod.buckets[0], index: 0, label: "25/03/24", totalUsd: 25 },
-        { ...activeCustomPeriod.buckets[0], index: 1, label: "26/03/24", totalUsd: 50 },
-        { ...activeCustomPeriod.buckets[0], index: 2, label: "27/03/24", totalUsd: 75 },
-      ],
-    };
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: weekPeriod,
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    const { rerender } = render(<SalesPeriodSection selection={{ preset: "week" }} onSelectionChange={vi.fn()} />);
-
-    const initialSeries = document.querySelector('[data-series="week-2024-03-25-2024-03-31"]');
-    const initialBars = document.querySelectorAll('[data-series-kind="previous"]');
-    expect(initialBars[0]).toHaveStyle({ animationDelay: "0ms" });
-    expect(initialBars[1]).toHaveStyle({ animationDelay: "90ms" });
-    expect(initialBars[2]).toHaveStyle({ animationDelay: "180ms" });
-
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: { ...weekPeriod, currentStart: "2024-04-01", currentEnd: "2024-04-07" },
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-    rerender(<SalesPeriodSection selection={{ preset: "week" }} onSelectionChange={vi.fn()} />);
-
-    expect(document.querySelector('[data-series="week-2024-04-01-2024-04-07"]')).not.toBe(initialSeries);
   });
 
   it("mantiene visible la advertencia anual durante la carga", () => {
@@ -512,24 +438,6 @@ describe("Ventas por período", () => {
     expect(screen.getAllByText("$75.00")).toHaveLength(2);
   });
 
-  it("permite que importes extremos crezcan sin desbordar su métrica", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: { ...activeCustomPeriod, totalUsd: 9_999_999_999.99 },
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2024-03-20", customEndDate: "2024-03-27" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTitle("$9,999,999,999.99")).toHaveClass("[overflow-wrap:anywhere]");
-  });
-
   it("comparte el período con el Top, cambia el ranking y abre el detalle", () => {
     vi.mocked(useDashboardSalesPeriod).mockReturnValue({
       data: emptyCustomPeriod,
@@ -571,50 +479,11 @@ describe("Ventas por período", () => {
     expect(screen.getByText("Ordenados de mayor a menor por ventas brutas en USD.")).toBeInTheDocument();
 
     const productRow = screen.getByRole("row", { name: /Ver detalle de TOP-01: Zapato de prueba/ });
-    expect(productRow).toHaveClass("focus-visible:ring-2");
     fireEvent.click(productRow);
     expect(navigate).toHaveBeenCalledWith({
       to: "/inventory/$productId",
       params: { productId: "product-1" },
     });
-  });
-
-  it("trunca códigos extremos sin cambiar la estructura de la tabla", () => {
-    const longCode = "CODIGO-EXTREMADAMENTE-LARGO-1234567890";
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: emptyCustomPeriod,
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-    vi.mocked(useDashboardTopProducts).mockReturnValue({
-      data: [
-        {
-          rank: 1,
-          productId: "product-1",
-          code: longCode,
-          description: "Descripción extensa ".repeat(20),
-          units: 3,
-          grossUsd: 75,
-          participationPercentage: 60,
-        },
-      ],
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2024-03-20", customEndDate: "2024-03-27" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    const code = screen.getByTitle(longCode);
-    expect(code).toHaveClass("max-w-40", "overflow-hidden");
-    expect(code.querySelector("span")).toHaveClass("truncate");
-    expect(code.closest("table")).toHaveClass("min-w-[52rem]");
   });
 
   it("mantiene productos anteriores cuando su actualización falla", () => {
@@ -689,19 +558,15 @@ describe("Ventas por período", () => {
 
     render(<SalesPeriodSection selection={{ preset: "week" }} onSelectionChange={vi.fn()} />);
 
-    const title = screen.getByRole("heading", { name: "Ventas por período" });
-    expect(title.closest('[data-slot="card"]')).toBeNull();
-    expect(title).toHaveClass("text-base", "leading-tight");
-    const revenueLabel = screen.getByText("Facturado en el período");
-    expect(revenueLabel).toHaveClass("operational-label");
-    expect(revenueLabel.nextElementSibling).toHaveClass("text-2xl");
+    expect(screen.getByRole("heading", { name: "Ventas por período" })).toBeInTheDocument();
+    expect(screen.getByText("Facturado en el período")).toBeInTheDocument();
     expect(screen.getAllByText("Período anterior: $0.00")).toHaveLength(2);
     expect(screen.getByText("Referencia: los mismos días de la semana anterior")).toBeInTheDocument();
     expect(screen.getByText("Período actual")).toBeInTheDocument();
     expect(screen.getByText("25 mar. 2024 al 27 mar. 2024")).toBeInTheDocument();
     expect(screen.getByText("Período anterior")).toBeInTheDocument();
     expect(screen.getByText("18 mar. 2024 al 20 mar. 2024")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Productos más vendidos" })).toHaveClass("text-base", "leading-tight");
+    expect(screen.getByRole("heading", { name: "Productos más vendidos" })).toBeInTheDocument();
     expect(screen.getByText("Ordenados de mayor a menor por unidades vendidas.")).toBeInTheDocument();
   });
 

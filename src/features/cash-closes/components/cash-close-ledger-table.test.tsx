@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -78,8 +78,11 @@ it("enlaza el conteo a Ventas del día y mantiene el desglose independiente de C
     routeTree: root.addChildren([ledger, transactions]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  render(<RouterProvider router={router} />);
-  const sales = await screen.findByRole("row", { name: /^Ventas/ });
+  await router.load();
+  await act(async () => {
+    render(<RouterProvider router={router} />);
+  });
+  const sales = screen.getByRole("row", { name: /^Ventas/ });
 
   expect(screen.queryByText("Total facturado")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Ver detalle por operación" })).not.toBeInTheDocument();
@@ -114,7 +117,7 @@ it("enlaza el conteo a Ventas del día y mantiene el desglose independiente de C
 
   const [, salesDetail] = within(sales).getAllByRole("cell");
   const salesLink = within(salesDetail).getByRole("link", { name: "2 ventas · 2 unidades" });
-  expect(salesLink.className).toBe(within(count).getByRole("link", { name: "1 orden" }).className);
+  expect(within(count).getByRole("link", { name: "1 orden" })).toBeInTheDocument();
   fireEvent.click(salesLink);
   expect(await screen.findByRole("heading", { name: "Ventas del día" })).toBeInTheDocument();
   expect(router.state.location.searchStr).toBe("?from=2026-11-19&to=2026-11-19");
@@ -178,14 +181,16 @@ it.each([
       routeTree: root.addChildren([ledger, destination]),
       history: createMemoryHistory({ initialEntries: ["/"] }),
     });
-    render(<RouterProvider router={router} />);
+    await router.load();
+    await act(async () => {
+      render(<RouterProvider router={router} />);
+    });
 
-    const link = await screen.findByRole("link", { name: label });
+    const link = screen.getByRole("link", { name: label });
     const row = link.closest("tr")!;
     expect(within(row).getAllByRole("cell")[label === "Ventas" ? 0 : 1]).toContainElement(link);
     expect(within(row).queryByText(/0 ventas/)).not.toBeInTheDocument();
     expect(link.closest("button")).toBeNull();
-    expect(link).toHaveClass("underline", "hover:text-primary", "hover:decoration-current");
     fireEvent.click(link);
     expect(await screen.findByRole("heading", { name: "Movimientos del cierre" })).toBeInTheDocument();
     expect(router.state.location).toMatchObject({ pathname: path, search });

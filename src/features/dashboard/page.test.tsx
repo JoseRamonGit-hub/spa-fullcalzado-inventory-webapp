@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardPage } from "./page";
 import { useDashboardMetrics } from "./hooks/useDashboardMetrics";
 
@@ -28,6 +28,10 @@ vi.mock("./components/product-stock-alerts-section", () => ({
 }));
 
 describe("DashboardPage", () => {
+  beforeEach(() => {
+    navigate.mockClear();
+  });
+
   it("prioriza las alertas y mantiene juntos los totales producido y facturado", () => {
     vi.mocked(useDashboardMetrics).mockReturnValue({
       data: {

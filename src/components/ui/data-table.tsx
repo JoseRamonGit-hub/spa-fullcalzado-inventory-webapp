@@ -24,7 +24,7 @@ import { DataTableError } from "@/components/ui/data-table-error";
 import { ScrollShadow } from "@/components/ui/scroll-shadow";
 import { PackageOpen } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const INTERACTIVE_ROW_TARGET_SELECTOR =
@@ -35,6 +35,25 @@ const columnAlignmentClasses = {
   center: "text-center",
   right: "text-right",
 };
+
+const EMPTY_COLUMN_VISIBILITY: ColumnVisibilityState = {};
+
+function getMobileColumnVisibility<TData extends RowData>(
+  columns: readonly ColumnDef<DataTableFeatures, TData>[],
+): ColumnVisibilityState {
+  const hidden: ColumnVisibilityState = {};
+  for (const col of columns) {
+    if (!col.meta?.hideOnMobile) continue;
+    const colId =
+      "id" in col && typeof col.id === "string"
+        ? col.id
+        : "accessorKey" in col && typeof col.accessorKey === "string"
+          ? col.accessorKey
+          : "";
+    if (colId) hidden[colId] = false;
+  }
+  return hidden;
+}
 
 function isNestedInteractiveTarget(target: EventTarget | null, row: HTMLTableRowElement) {
   if (!(target instanceof Element)) return false;
@@ -108,17 +127,7 @@ export function DataTable<TData extends RowData>({
   const isMobile = useIsMobile();
   const tableId = useId();
 
-  const columnVisibility: ColumnVisibilityState = useMemo(() => {
-    if (!isMobile) return {};
-    const hidden: ColumnVisibilityState = {};
-    for (const col of columns) {
-      if (col.meta?.hideOnMobile) {
-        const colId = "id" in col ? (col.id as string) : "accessorKey" in col ? (col.accessorKey as string) : "";
-        if (colId) hidden[colId] = false;
-      }
-    }
-    return hidden;
-  }, [isMobile, columns]);
+  const columnVisibility = isMobile ? getMobileColumnVisibility(columns) : EMPTY_COLUMN_VISIBILITY;
 
   const [internalSorting, setInternalSorting] = useState<SortingState>(initialSorting);
   const [internalExpanded, setInternalExpanded] = useState<ExpandedState>({});

@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/ui/data-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
@@ -19,6 +19,7 @@ import { columns } from "./columns";
 import { groupSaleRows } from "./sales-display";
 
 vi.unmock("@tanstack/react-router");
+vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
 vi.mock("@/services/casheaService", () => ({
   casheaService: {
@@ -36,27 +37,11 @@ vi.mock("@/services/transactionsService", () => ({
 const activeOrderId = "10000000-0000-4000-8000-000000000001";
 const voidedOrderId = "10000000-0000-4000-8000-000000000002";
 
-beforeAll(() => {
-  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  vi.stubGlobal(
-    "ResizeObserver",
-    class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    value: vi.fn().mockImplementation(() => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  });
-});
+let activeQueryClient: QueryClient | null = null;
 
 afterEach(() => {
+  activeQueryClient?.clear();
+  activeQueryClient = null;
   act(() => useBusinessStore.getState().clear());
   vi.mocked(casheaService.getOrder).mockReset();
 });
@@ -112,16 +97,20 @@ async function renderRows(data: TransactionWithRelations[], pageSize = 20) {
   const initialPath = "/transactions?date=2026-11-12";
   const history = createMemoryHistory({ initialEntries: [initialPath] });
   const router = createRouter({ routeTree: root.addChildren([app.addChildren([transactions, cashea])]), history });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  activeQueryClient = queryClient;
+  await router.load();
 
-  render(
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
-    </QueryClientProvider>,
-  );
-  const rows = (await screen.findAllByRole("row")).slice(1);
+  await act(async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+  });
+  const rows = screen.getAllByRole("row").slice(1);
   return { rows, history, initialPath, router };
 }
 
@@ -158,9 +147,9 @@ describe("columnas de Ventas", () => {
     expect(screen.queryByText("FC-01")).not.toBeInTheDocument();
     expect(screen.queryByText("FC-02")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ver 3 unidades" }));
-    expect(screen.getByText("FC-01")).toBeInTheDocument();
-    expect(within(screen.getByText("FC-01").closest("tr")!).getByText("2")).toBeInTheDocument();
-    expect(within(screen.getByText("FC-01").closest("tr")!).getByText("$100.00")).toBeInTheDocument();
+    const productRow = screen.getByRole("row", { name: /FC-01/ });
+    expect(within(productRow).getByText("2")).toBeInTheDocument();
+    expect(within(productRow).getByText("$100.00")).toBeInTheDocument();
     expect(screen.getByText("FC-02")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Ver orden Cashea 6400685" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Ocultar 3 unidades" })).toHaveAttribute("aria-expanded", "true");

@@ -6,16 +6,23 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { casheaKeys } from "@/features/cashea/hooks/useCasheaQueries";
 import { Route as CashClosesRoute } from "@/routes/_app/cash-closes";
 import type { CashCloseSummary, CashCloseWithRelations } from "@/types";
+import { cashCloseKeys } from "./hooks/useCashCloseQueries";
 import { CashClosesPage } from "./page";
 
 vi.unmock("@tanstack/react-router");
 vi.mock("./components/topbar", () => ({ Topbar: () => null }));
+vi.mock("./components/day-close-panel", () => ({
+  DayClosePanel: () => null,
+  DayClosePanelSkeleton: () => null,
+}));
+vi.mock("./components/cash-close-modal", () => ({ CashCloseModal: () => null }));
 
 const date = "2026-03-16";
 const unclosedDate = "2026-03-15";
@@ -66,73 +73,99 @@ vi.mock("@/services/cashClosesService", () => ({
 }));
 
 vi.mock("@/services/casheaService", () => ({
-  casheaService: { getCollectionStatus: async () => [] },
+  casheaService: {
+    getCollectionStatus: async () => [],
+    getOrdersForCashClose: async () => [],
+  },
 }));
+
+const rootRoute = createRootRoute();
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: "_app" });
+const cashClosesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/cash-closes",
+  validateSearch: CashClosesRoute.options.validateSearch,
+  component: CashClosesPage,
+});
+const routeTree = rootRoute.addChildren([appRoute.addChildren([cashClosesRoute])]);
+
+let activeQueryClient: QueryClient | null = null;
 
 beforeEach(() => {
   useBusinessStore.setState({ activeBusinessId: cashClose.business_id });
-  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  }));
-  vi.stubGlobal(
-    "ResizeObserver",
-    class ResizeObserver {
-      observe() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(() => {
+  activeQueryClient?.clear();
+  activeQueryClient = null;
   act(() => useBusinessStore.getState().clear());
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
-function renderCashCloses(url: string) {
-  const root = createRootRoute();
-  const app = createRoute({ getParentRoute: () => root, id: "_app" });
-  const route = createRoute({
-    getParentRoute: () => app,
-    path: "/cash-closes",
-    validateSearch: CashClosesRoute.options.validateSearch,
-    component: CashClosesPage,
-  });
+async function renderCashCloses(url: string) {
   const history = createMemoryHistory({ initialEntries: [url] });
-  const router = createRouter({ routeTree: root.addChildren([app.addChildren([route])]), history });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createRouter({ routeTree, history });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  activeQueryClient = queryClient;
 
-  render(
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
-    </QueryClientProvider>,
-  );
+  const params = new URL(url, "http://localhost").searchParams;
+  const from = params.get("from") ?? undefined;
+  const to = params.get("to") ?? undefined;
+  const singleDate = from && to && from === to ? from : undefined;
+  const range = { from, to };
 
-  return history;
+  queryClient.setQueryData(cashCloseKeys.list(cashClose.business_id, range), [cashClose]);
+  queryClient.setQueryData(cashCloseKeys.summary(cashClose.business_id, singleDate), summary);
+  queryClient.setQueryData(cashCloseKeys.unclosed(cashClose.business_id), [{ date: unclosedDate, summary }]);
+  queryClient.setQueryData(casheaKeys.collectionStatus(cashClose.business_id, range), []);
+  queryClient.setQueryData(casheaKeys.cashCloseOrders(cashClose.business_id, cashClose.date, cashClose.closed_at), []);
+  queryClient.setQueryData(casheaKeys.cashCloseOrders(cashClose.business_id, unclosedDate, undefined), []);
+
+  await router.load();
+
+  await act(async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+  });
+
+  return { history, router };
 }
 
 it("sincroniza el detalle con el historial de navegación y conserva la fecha al cerrarlo", async () => {
   const listUrl = `/cash-closes?from=${date}&to=${date}`;
-  const history = renderCashCloses(listUrl);
-  const row = await screen.findByRole("row", { name: /^Ver el cierre del/ });
-  fireEvent.click(within(row).getByRole("cell", { name: "Admin" }));
+  const { history, router } = await renderCashCloses(listUrl);
+  const row = screen.getByRole("row", { name: /^Ver el cierre del/ });
+  await act(async () => {
+    fireEvent.click(within(row).getByRole("cell", { name: "Admin" }));
+    await router.load();
+  });
 
-  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
   expect(history.location.href).toBe(`${listUrl}&cashCloseId=${cashClose.id}`);
 
-  act(() => history.back());
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await act(async () => {
+    history.back();
+    await router.load();
+  });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(history.location.href).toBe(listUrl);
 
-  act(() => history.forward());
-  const detail = await screen.findByRole("dialog");
-  fireEvent.click(within(detail).getByRole("button", { name: "Cerrar" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await act(async () => {
+    history.forward();
+    await router.load();
+  });
+  const detail = screen.getByRole("dialog");
+  await act(async () => {
+    fireEvent.click(within(detail).getByRole("button", { name: "Cerrar" }));
+    await router.load();
+  });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(history.location.href).toBe(listUrl);
 });
 
@@ -140,7 +173,7 @@ it.each([
   { id: cashClose.id, text: "Actividad del cierre" },
   { id: `unclosed-${unclosedDate}`, text: "Caja del día" },
 ])("abre el detalle al entrar directamente desde el enlace $id", async ({ id, text }) => {
-  renderCashCloses(`/cash-closes?cashCloseId=${id}`);
-  const sheet = await screen.findByRole("dialog");
-  expect(await within(sheet).findByText(text)).toBeInTheDocument();
+  await renderCashCloses(`/cash-closes?cashCloseId=${id}`);
+  const sheet = screen.getByRole("dialog");
+  expect(within(sheet).getByText(text)).toBeInTheDocument();
 });

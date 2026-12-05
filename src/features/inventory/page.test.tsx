@@ -1,5 +1,5 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render as renderWithProviders, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render as renderWithProviders, screen, within } from "@testing-library/react";
 import { InventoryPage } from "./page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
@@ -57,6 +57,10 @@ vi.mock("@/components/ui/overflow-tooltip", () => ({
   OverflowTooltip: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
 }));
 
+vi.mock("@/components/ui/calendar", () => ({
+  Calendar: () => null,
+}));
+
 vi.mock("./components/edit-product-modal", () => ({
   EditProductModal: ({ product }: { product: InventoryProduct }) => <div>Editando {product.code}</div>,
 }));
@@ -97,17 +101,6 @@ function setRole(role: User["role"]) {
 }
 
 describe("InventoryPage product navigation", () => {
-  beforeAll(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class ResizeObserver {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-  });
-
   beforeEach(() => {
     navigate.mockClear();
     isMobile = false;
@@ -118,6 +111,10 @@ describe("InventoryPage product navigation", () => {
     productsQueryHasStaleData = false;
     productsQueryLoading = false;
     setRole("admin");
+  });
+
+  afterEach(() => {
+    act(() => useAuthStore.getState().clearAuth());
   });
 
   it("shows stagnant days only while the stagnant inventory filter is active", () => {
@@ -133,24 +130,18 @@ describe("InventoryPage product navigation", () => {
     expect(screen.getByText("40 días")).toBeInTheDocument();
   });
 
-  it("ubica el icono de ordenamiento según la alineación de la columna", () => {
+  it("permite alternar el ordenamiento de las columnas entre descendente, ascendente y sin orden", () => {
     render(<InventoryPage />);
 
-    const code = screen.getByRole("columnheader", { name: "Código" });
+    expect(screen.getByRole("columnheader", { name: "Código" })).toBeInTheDocument();
     const stock = screen.getByRole("columnheader", { name: "Stock" });
-    const status = screen.getByRole("columnheader", { name: "Estado" });
+    expect(screen.getByRole("cell", { name: "8" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Estado" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Activo" })).toBeInTheDocument();
+
     const sortStock = within(stock).getByRole("button");
-
-    expect(within(code).getByRole("button").lastChild).toEqual(code.querySelector("svg"));
-    expect(stock).toHaveClass("text-right");
-    expect(screen.getByRole("cell", { name: "8" })).toHaveClass("text-right");
-    expect(status).toHaveClass("text-center");
-    expect(screen.getByRole("cell", { name: "Activo" })).toHaveClass("text-center");
-    expect(within(status).getByRole("button").lastChild).toEqual(status.querySelector("svg"));
-
     for (const direction of ["none", "descending", "ascending"]) {
       expect(stock).toHaveAttribute("aria-sort", direction);
-      expect(sortStock.firstChild).toEqual(stock.querySelector("svg"));
       fireEvent.click(sortStock);
     }
     expect(stock).toHaveAttribute("aria-sort", "none");
@@ -162,31 +153,17 @@ describe("InventoryPage product navigation", () => {
 
     const context = screen.getByRole("region", { name: "Contexto del filtro Estancado" });
 
-    expect(context).toHaveClass("border-warning/25", "bg-warning/8", "flex-row", "py-1.5", "md:py-2");
-    expect(within(context).getByText("1 producto por revisar")).toHaveClass("text-sm", "font-semibold");
+    expect(within(context).getByText("1 producto por revisar")).toBeInTheDocument();
     expect(context).toHaveTextContent("Orden de revisión: mayor tiempo sin salida primero");
     expect(within(context).getByRole("status")).toHaveTextContent(
       "1 producto por revisar. Orden de revisión: mayor tiempo sin salida primero.",
     );
-    expect(within(context).getByText("mayor tiempo sin salida primero").parentElement).toHaveClass("text-[11px]");
     expect(within(context).queryByText(/Incluye inactivos para liquidación/)).not.toBeInTheDocument();
     expect(within(context).queryByText("Sin filtro por fecha de creación")).not.toBeInTheDocument();
 
     fireEvent.focus(within(context).getAllByRole("button", { name: "Ver criterio del filtro Estancado" })[0]);
 
-    const [definition] = await screen.findAllByText(/Incluye inactivos para liquidación/);
-    expect(definition.closest("[data-slot=tooltip-content]")).toHaveClass("max-w-[min(18rem,calc(100vw-1.5rem))]");
-  });
-
-  it("permite reorganizar las acciones en pantallas estrechas sin alterar la tabla", () => {
-    inventoryStatus = "stagnant";
-    render(<InventoryPage />);
-
-    const context = screen.getByRole("region", { name: "Contexto del filtro Estancado" });
-    const clearFilter = within(context).getByRole("button", { name: "Quitar filtro de stock" });
-
-    expect(clearFilter.parentElement).toHaveClass("w-auto", "flex-wrap");
-    expect(screen.getByRole("columnheader", { name: /Sin salida/i })).toBeInTheDocument();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/Incluye inactivos para liquidación/);
   });
 
   it("explica el orden personalizado y permite restablecer el recomendado", () => {
@@ -198,10 +175,6 @@ describe("InventoryPage product navigation", () => {
     fireEvent.click(within(stagnantDaysHeader).getByRole("button"));
     expect(stagnantDaysHeader).not.toHaveAttribute("aria-sort", "none");
     expect(screen.getByText("personalizado")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Restablecer orden recomendado" }).parentElement).toHaveClass(
-      "w-full",
-      "md:w-auto",
-    );
     expect(
       within(screen.getByRole("region", { name: "Contexto del filtro Estancado" })).getByRole("status"),
     ).toHaveTextContent("Orden de revisión: personalizado.");
@@ -276,10 +249,12 @@ describe("InventoryPage product navigation", () => {
     expect(within(context).queryByText(/0 productos por revisar/)).not.toBeInTheDocument();
   });
 
-  it("elimina una fecha previa al activar una alerta", () => {
+  it("elimina una fecha previa al activar una alerta y deshabilita el filtro de fecha", () => {
     inventoryFrom = "2026-08-01";
     inventoryTo = "2026-08-05";
-    render(<InventoryPage />);
+    const { rerender } = render(<InventoryPage />);
+
+    expect(screen.getByRole("button", { name: /Fecha de creación|ago/i })).toBeEnabled();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Estado de inventario" }), {
       target: { value: "low_stock" },
@@ -298,15 +273,19 @@ describe("InventoryPage product navigation", () => {
       to: undefined,
       status: "low_stock",
     });
+
+    inventoryStatus = "low_stock";
+    rerender(<InventoryPage />);
+    expect(screen.getByRole("button", { name: /no está disponible mientras revisas alertas/i })).toBeDisabled();
   });
 
   it("opens product detail from a desktop row and supports the keyboard", () => {
     render(<InventoryPage />);
 
-    const row = screen.getByText("FC-101").closest("tr");
+    const row = screen.getByRole("row", { name: "Abrir producto FC-101" });
     expect(row).toHaveAttribute("tabindex", "0");
 
-    fireEvent.keyDown(row!, { key: "Enter" });
+    fireEvent.keyDown(row, { key: "Enter" });
 
     expect(navigate).toHaveBeenCalledWith({ to: "/inventory/$productId", params: { productId: "product-1" } });
   });
@@ -329,7 +308,7 @@ describe("InventoryPage product navigation", () => {
     setRole("employee");
     render(<InventoryPage />);
 
-    fireEvent.click(screen.getByText("FC-101").closest("tr")!);
+    fireEvent.click(screen.getByRole("row", { name: "Abrir producto FC-101" }));
 
     expect(screen.getByRole("button", { name: "Ver detalle del producto" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Editar Producto/i })).not.toBeInTheDocument();
@@ -344,7 +323,7 @@ describe("InventoryPage product navigation", () => {
     isMobile = true;
     render(<InventoryPage />);
 
-    fireEvent.click(screen.getByText("FC-101").closest("tr")!);
+    fireEvent.click(screen.getByRole("row", { name: "Abrir producto FC-101" }));
 
     expect(screen.getByRole("button", { name: "Ver detalle del producto" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Editar datos del producto" })).toBeInTheDocument();

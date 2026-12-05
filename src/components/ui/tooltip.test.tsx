@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip";
 
 function TouchTooltip() {
@@ -16,17 +16,6 @@ function TouchTooltip() {
 }
 
 describe("Tooltip", () => {
-  beforeAll(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class ResizeObserver {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-  });
-
   it("mantiene abierto el tooltip al terminar un tap y lo cierra con un segundo tap", async () => {
     render(<TouchTooltip />);
 
