@@ -102,12 +102,13 @@ it("enlaza el conteo a Ventas del día y mantiene el desglose independiente de C
 
   fireEvent.click(usd);
   expect(cashea).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByRole("row", { name: /^Iniciales cobradas en caja/ })).toHaveTextContent(
-    `+${formatCurrencyUSD(21)}`,
-  );
-  const [, , receivable] = within(
+  const initialRow = screen.getByRole("row", { name: /^Iniciales cobradas en caja/ });
+  expect(initialRow).toHaveTextContent(`+${formatCurrencyUSD(21)}`);
+  expect(within(initialRow).getAllByRole("cell")[0]).toHaveAttribute("colspan", "2");
+  const [receivableLabel, receivable] = within(
     screen.getByRole("row", { name: /^Monto financiado · fuera del total/ }),
   ).getAllByRole("cell");
+  expect(receivableLabel).toHaveAttribute("colspan", "2");
   expect(receivable.textContent).toBe(formatCurrencyUSD(40));
   expect(cambios).toHaveAttribute("aria-expanded", "false");
 

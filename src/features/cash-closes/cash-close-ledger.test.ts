@@ -12,23 +12,24 @@ import {
 const money = (usd: number) => ({ usd, ves: usd * 80 });
 
 describe("renglones del cuadre", () => {
-  it("agrupa iniciales y financiamiento bajo el resultado de Cashea", () => {
+  it("agrupa iniciales y financiamiento bajo el resultado de Cashea usando los montos de la orden", () => {
     const figures: CashCloseFigures = {
       billedOperations: 4,
       units: 4,
       returnsCount: 1,
-      billed: { usd: 226.01, ves: 18080 },
+      billed: { usd: 236, ves: 19555 },
       returnsCredit: money(57),
-      casheaReceivable: { usd: 40, ves: 3500 },
+      casheaReceivable: { usd: 54, ves: 4725 },
       casheaVoidedReturn: money(3),
-      produced: { usd: 132.01, ves: 10260 },
+      produced: { usd: 128, ves: 10510 },
     };
+    // La venta en inventario sumó $89, pero la orden Cashea pasó por $90 ($36 inicial + $54 financiado).
     const order = {
       sale_id: "sale",
-      paid_today_usd: 40,
-      financed_usd: 40,
+      paid_today_usd: 36,
+      financed_usd: 54,
       exchange_rate: 87.5,
-      sale: { transactions: [{ quantity: 1, total_usd: 80.01, total_ves: 7000 }] },
+      sale: { transactions: [{ quantity: 1, total_usd: 89, total_ves: 7787.5 }] },
     };
     const cashea = getCasheaBreakdown(figures.casheaReceivable, [order]);
     const lines = getLedgerLines(figures, { count: 1, units: 1, delivered: money(86), credit: money(57) }, cashea);
@@ -36,12 +37,11 @@ describe("renglones del cuadre", () => {
       ["sales", 60],
       ["exchanges", 29],
       ["returns", 0],
-      ["cashea", 43.01],
+      ["cashea", 39],
     ]);
     expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
-      { label: "Iniciales cobradas en caja", amount: { usd: 40, ves: 3500 } },
-      { label: "Monto financiado · fuera del total", amount: { usd: 40, ves: 3500 }, reference: true },
-      { label: "Redondeo Cashea", amount: { usd: 0.01, ves: 0 } },
+      { label: "Iniciales cobradas en caja", amount: { usd: 36, ves: 3150 } },
+      { label: "Monto financiado · fuera del total", amount: { usd: 54, ves: 4725 }, reference: true },
       { label: "Cashea anulado por devolución", amount: money(3) },
     ]);
     expect(lines.reduce((sum, line) => sum + line.amount.usd, 0)).toBeCloseTo(figures.produced.usd);
@@ -65,7 +65,6 @@ describe("renglones del cuadre", () => {
       units: 1,
       billed: { usd: 89, ves: 3560 },
       initial: { usd: 31.6, ves: 1264 },
-      roundingUsd: 0,
     });
   });
 

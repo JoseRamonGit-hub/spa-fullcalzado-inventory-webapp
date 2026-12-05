@@ -38,7 +38,7 @@ type LedgerCasheaOrder = Pick<CasheaOrder, "sale_id" | "paid_today_usd" | "finan
   sale: { transactions: LedgerReturn["transactions"] } | null;
 };
 
-export type CasheaBreakdown = { count: number; units: number; billed: Money; initial: Money; roundingUsd: number };
+export type CasheaBreakdown = { count: number; units: number; billed: Money; initial: Money };
 export type LedgerLineId = "sales" | "sales-and-exchanges" | "exchanges" | "returns" | "cashea";
 
 export type LedgerDetail = {
@@ -56,6 +56,8 @@ export type LedgerLine = {
 };
 
 const roundCents = (value: number) => Math.round(value * 100) / 100;
+const toVes = (usd: number, exchangeRate: number) =>
+  Math.round((Math.round(usd * 100) * Math.round(exchangeRate * 10_000)) / 10_000) / 100;
 const CASHEA_VOIDED_RETURN_HELP =
   "La devolución restó el crédito completo, pero de caja solo salió lo cobrado en tienda.";
 
@@ -112,7 +114,7 @@ const subtract = (a: Money, b: Money): Money => ({ usd: roundCents(a.usd - b.usd
 const add = (a: Money, b: Money): Money => ({ usd: roundCents(a.usd + b.usd), ves: roundCents(a.ves + b.ves) });
 
 export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder[]): CasheaBreakdown | undefined {
-  const breakdown = { count: 0, units: 0, billed: { ...zero }, initial: { ...zero }, roundingUsd: 0 };
+  const breakdown = { count: 0, units: 0, billed: { ...zero }, initial: { ...zero } };
   if (isZero(receivable)) return breakdown;
   if (!orders) return undefined;
 
@@ -123,24 +125,22 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     if (!items?.length || sales.has(order.sale_id)) return undefined;
     sales.add(order.sale_id);
     breakdown.count++;
-    breakdown.initial.usd += order.paid_today_usd;
+    const initialUsd = roundCents(order.paid_today_usd);
     const orderReceivableUsd = roundCents(order.financed_usd + (order.initial_coupon_usd ?? 0));
+    breakdown.initial.usd += initialUsd;
+    breakdown.initial.ves += toVes(initialUsd, order.exchange_rate);
     financed.usd += orderReceivableUsd;
-    const receivableCents = Math.round(orderReceivableUsd * 100);
-    const rate = Math.round(order.exchange_rate * 10_000);
-    financed.ves += Math.round((receivableCents * rate) / 10_000) / 100;
+    financed.ves += toVes(orderReceivableUsd, order.exchange_rate);
     for (const item of items) {
       breakdown.units += item.quantity;
-      breakdown.billed.usd += item.total_usd ?? 0;
-      breakdown.billed.ves += item.total_ves ?? 0;
     }
   }
 
   // El desglose debe reconciliar con el financiamiento del cuadre, incluso para cierres guardados.
   if (!isZero(subtract(financed, receivable))) return undefined;
   breakdown.initial.usd = roundCents(breakdown.initial.usd);
-  breakdown.initial.ves = roundCents(breakdown.billed.ves - financed.ves);
-  breakdown.roundingUsd = roundCents(breakdown.billed.usd - financed.usd - breakdown.initial.usd);
+  breakdown.initial.ves = roundCents(breakdown.initial.ves);
+  breakdown.billed = add(breakdown.initial, { usd: roundCents(financed.usd), ves: roundCents(financed.ves) });
   return breakdown;
 }
 
@@ -224,9 +224,6 @@ function getCasheaLine(figures: CashCloseFigures, cashea?: CasheaBreakdown): Led
       amount: cashea ? casheaReceivable : subtract(zero, casheaReceivable),
       reference: Boolean(cashea),
     });
-  }
-  if (cashea && cashea.roundingUsd !== 0) {
-    details.push({ label: "Redondeo Cashea", amount: { usd: cashea.roundingUsd, ves: 0 } });
   }
   if (!isZero(casheaVoidedReturn)) {
     details.push({

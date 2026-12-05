@@ -26,7 +26,10 @@ import {
 import { useLedgerReturns } from "../hooks/useCashCloseQueries";
 
 const MISSING_VALUE = "—";
-const DETAIL_CELL_CLASS_NAME = "hidden @min-[34rem]/ledger:table-cell";
+// En operativo estrecho (<34rem) la columna de detalle se colapsa a 0px sin usar `hidden`
+// para que `colSpan={2}` en subrenglones y pie abarque siempre Etiqueta + Detalle.
+const DETAIL_CELL_CLASS_NAME =
+  "@max-[34rem]/ledger:w-0 @max-[34rem]/ledger:max-w-0 @max-[34rem]/ledger:overflow-hidden @max-[34rem]/ledger:p-0!";
 const COUNT_LINK_CLASS_NAME =
   "hover:text-primary focus-visible:outline-ring decoration-muted-foreground/40 rounded-sm underline underline-offset-2 hover:decoration-current focus-visible:decoration-current";
 
@@ -120,7 +123,13 @@ function LedgerHelp({ label, children }: { label: string; children: string }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground -my-1" aria-label={label}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className="text-muted-foreground -my-1 align-middle"
+          aria-label={label}
+        >
           <Info aria-hidden="true" />
         </Button>
       </TooltipTrigger>
@@ -195,6 +204,10 @@ export function CashCloseLedgerTable({
     const isCashea = line.id === "cashea";
     const showInlineSalesCount = isOperational && Boolean(salesLink);
     const showPlus = isCashea || line.id === "exchanges";
+    const detailContent =
+      salesLink ||
+      (movementDetail && isOperational ? <span className="hidden md:inline">{movementDetail}</span> : movementDetail) ||
+      (isZero ? null : detail);
     const label = (
       <>
         {isCashea && <CasheaLogoIcon className="size-3.5 shrink-0 rounded-[3px]" />}
@@ -310,13 +323,9 @@ export function CashCloseLedgerTable({
               isOperational ? DETAIL_CELL_CLASS_NAME : "whitespace-normal",
             )}
           >
-            {salesLink ||
-              (movementDetail && isOperational ? (
-                <span className="hidden md:inline">{movementDetail}</span>
-              ) : (
-                movementDetail
-              )) ||
-              (isZero ? null : detail)}
+            {isOperational
+              ? detailContent && <span className="hidden @min-[34rem]/ledger:inline">{detailContent}</span>
+              : detailContent}
           </TableCell>
           <TableCell
             className={cn("data-value text-right", isZero ? "text-muted-foreground font-normal" : "font-medium")}
@@ -330,7 +339,7 @@ export function CashCloseLedgerTable({
         {expanded && canExpand && (
           <>
             {isCashea && !cashea && (
-              <LedgerDetailRow showDetailColumn={isOperational} reference>
+              <LedgerDetailRow reference>
                 {casheaQuery.isLoading ? "Cargando iniciales…" : "Desglose de iniciales no disponible"}
                 {casheaQuery.isError && (
                   <button type="button" className="ms-1 underline" onClick={() => casheaQuery.refetch()}>
@@ -345,11 +354,15 @@ export function CashCloseLedgerTable({
                 amount={amount}
                 reference={reference}
                 showPlus={isCashea && !reference}
-                showDetailColumn={isOperational}
                 isLast={index === details.length - 1}
               >
                 {label}
-                {help && <LedgerHelp label={`Qué significa ${label}`}>{help}</LedgerHelp>}
+                {help && (
+                  <>
+                    {" "}
+                    <LedgerHelp label={`Qué significa ${label}`}>{help}</LedgerHelp>
+                  </>
+                )}
               </LedgerDetailRow>
             ))}
           </>
@@ -425,7 +438,7 @@ export function CashCloseLedgerTable({
                 "whitespace-normal",
                 isOperational && "@max-[34rem]/ledger:py-1.5 @max-[34rem]/ledger:leading-snug",
               )}
-              colSpan={isOperational ? 1 : 2}
+              colSpan={2}
             >
               Total producido
               {isOperational && (
@@ -435,7 +448,6 @@ export function CashCloseLedgerTable({
                 </>
               )}
             </TableCell>
-            {isOperational && <TableCell className={DETAIL_CELL_CLASS_NAME} />}
             <TableCell className={totalAmountClassName}>{formatCurrencyUSD(figures.produced.usd)}</TableCell>
             <TableCell className={totalAmountClassName}>{formatCurrencyVES(figures.produced.ves)}</TableCell>
           </TableRow>
@@ -450,22 +462,17 @@ function LedgerDetailRow({
   amount,
   reference,
   showPlus = false,
-  showDetailColumn,
   isLast = false,
 }: {
   children: ReactNode;
   amount?: Money;
   reference?: boolean;
   showPlus?: boolean;
-  showDetailColumn: boolean;
   isLast?: boolean;
 }) {
   return (
     <TableRow className={cn("bg-muted/50 hover:bg-muted/50", isLast ? "border-border/40" : "border-b-0")}>
-      <TableCell
-        className={cn("text-xs whitespace-normal", reference && "text-muted-foreground")}
-        colSpan={showDetailColumn ? 1 : 2}
-      >
+      <TableCell className={cn("text-xs whitespace-normal", reference && "text-muted-foreground")} colSpan={2}>
         <span className="relative block ps-4">
           <svg
             aria-hidden="true"
@@ -478,7 +485,6 @@ function LedgerDetailRow({
           {children}
         </span>
       </TableCell>
-      {showDetailColumn && <TableCell className={DETAIL_CELL_CLASS_NAME} />}
       <TableCell className={cn("data-value text-right text-xs", reference && "text-muted-foreground")}>
         {amount && formatLedgerAmount(amount.usd, formatCurrencyUSD, showPlus)}
       </TableCell>
