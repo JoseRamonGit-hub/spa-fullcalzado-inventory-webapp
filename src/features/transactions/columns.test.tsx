@@ -26,7 +26,19 @@ vi.mock("@/services/casheaService", () => ({
     getOrder: vi.fn(),
     getOrders: vi.fn().mockResolvedValue([]),
     getOrderCounts: vi.fn().mockResolvedValue({ pending: 0, collected: 0, voided: 0, all: 0 }),
-    getReceivableSummary: vi.fn().mockResolvedValue({ orders_count: 0, financed_usd: 0, expected_net_usd: 0 }),
+    getReceivableSummary: vi.fn().mockResolvedValue({
+      orders_count: 0,
+      total_usd: 0,
+      paid_today_usd: 0,
+      financed_usd: 0,
+      initial_coupon_usd: 0,
+      service_fee_usd: 0,
+      iva_usd: 0,
+      islr_usd: 0,
+      advance_discount_usd: 0,
+      expected_net_usd: 0,
+      oldest_sale_date: null,
+    }),
   },
 }));
 
@@ -167,6 +179,7 @@ describe("columnas de Ventas", () => {
     const order: CasheaOrder = {
       attached_at: null,
       coupon_usd: 0,
+      initial_coupon_usd: 0,
       id: activeOrderId,
       order_number: "6400601",
       status: "collected",

@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(29);
+SELECT plan(30);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -52,17 +52,17 @@ VALUES
   (
     '3d000000-0000-0000-0000-000000000301', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000101',
     current_setting('test.today')::date - 1, 40, 'DEP-200', 'F-401',
-    200, 100, 100, 4, 4, 88.00, 'a0000000-0000-0000-0000-000000000002'
+    200, 100, 100, 4, 4, 86.88, 'a0000000-0000-0000-0000-000000000002'
   ),
   (
     '3d000000-0000-0000-0000-000000000302', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000102',
     current_setting('test.today')::date, 40, 'DEP-185', 'F-402',
-    185.60, 92.80, 92.80, 4, 4, 81.67, 'a0000000-0000-0000-0000-000000000002'
+    185.60, 92.80, 92.80, 4, 4, 80.63, 'a0000000-0000-0000-0000-000000000002'
   ),
   (
     '3d000000-0000-0000-0000-000000000305', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000105',
     current_setting('test.today')::date, 40, 'DEP-NEGATIVE', 'F-405',
-    100, 99, 1, 4, 4, -3.04, 'a0000000-0000-0000-0000-000000000002'
+    100, 99, 1, 4, 4, -3.60, 'a0000000-0000-0000-0000-000000000002'
   ),
   (
     '3d000000-0000-0000-0000-000000000311', '3d000000-0000-0000-0000-000000000002', '3d000000-0000-0000-0000-000000000111',
@@ -240,7 +240,7 @@ SELECT results_eq(
   $$,
   $$
     VALUES (
-      current_setting('test.today')::date, 6500::numeric, 38.50::numeric, 169.67::numeric, 38.3097::numeric, 0.84::numeric,
+      current_setting('test.today')::date, 6500::numeric, 38.50::numeric, 167.51::numeric, 38.8037::numeric, -1.32::numeric,
       'REF-0001'::text, 'a0000000-0000-0000-0000-000000000001'::text
     )
   $$,
@@ -286,7 +286,7 @@ SELECT results_eq(
     FROM public.cashea_deposits
     WHERE id = current_setting('test.negative_deposit_id')::uuid
   $$,
-  $$ VALUES (-3.04::numeric, null::numeric, null::numeric) $$,
+  $$ VALUES (-3.60::numeric, null::numeric, null::numeric) $$,
   'Con Neto esperado ≤ 0 el depósito se registra sin Tasa implícita'
 );
 
@@ -362,7 +362,7 @@ SELECT results_eq(
     FROM public.cashea_deposits
     WHERE id = current_setting('test.deposit_id')::uuid
   $$,
-  $$ VALUES (6500::numeric, 169.67::numeric, true, 'a0000000-0000-0000-0000-000000000001'::text, 'Monto equivocado'::text) $$,
+  $$ VALUES (6500::numeric, 167.51::numeric, true, 'a0000000-0000-0000-0000-000000000001'::text, 'Monto equivocado'::text) $$,
   'El depósito queda revertido con la nota, sin borrarse'
 );
 
@@ -445,6 +445,59 @@ SELECT is(
   (SELECT count(*)::integer FROM public.cashea_deposits WHERE business_id = '3d000000-0000-0000-0000-000000000002'),
   0,
   'El empleado no ve los Depósitos Cashea de otro negocio'
+);
+
+RESET ROLE;
+
+SELECT set_config('app.suppress_log_entry', 'true', true);
+INSERT INTO public.sales (id, business_id, user_id, date)
+VALUES
+  ('3d000000-0000-0000-0000-000000000106', '3d000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', current_setting('test.today')::date),
+  ('3d000000-0000-0000-0000-000000000107', '3d000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', current_setting('test.today')::date);
+
+-- Dos órdenes con tasas 4/4/16/2: una con cupón inicial ($89, inicial $31.60, cupón inicial $4, financiado $53.40)
+-- y otra de $28 ($16.80 inicial, $11.20 financiado). En lote: total=$117 (svc=$4.68, iva=$0.75, islr=$0.09),
+-- financiado=$64.60 (adv=$2.58), cupón inicial=$4.00 => neto de lote = 64.60 - 2.58 - 4.68 - 0.75 + 0.09 + 4.00 = 60.68
+-- (mientras que la suma por orden sería 51.20 + 9.47 = 60.67).
+INSERT INTO public.cashea_orders (
+  id, business_id, sale_id, sale_date, exchange_rate, order_number, invoice_number,
+  total_usd, paid_today_usd, financed_usd, coupon_usd, initial_coupon_usd,
+  service_fee_pct, advance_fee_pct, iva_pct, islr_pct, expected_net_usd, created_by
+)
+VALUES
+  (
+    '3d000000-0000-0000-0000-000000000306', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000106',
+    current_setting('test.today')::date, 40, 'DEP-COUPON', 'F-406',
+    89, 31.60, 53.40, 10, 4, 4, 4, 16, 2, 51.20, 'a0000000-0000-0000-0000-000000000002'
+  ),
+  (
+    '3d000000-0000-0000-0000-000000000307', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000107',
+    current_setting('test.today')::date, 40, 'DEP-ROUND', 'F-407',
+    28, 16.80, 11.20, 0, 0, 4, 4, 16, 2, 9.47, 'a0000000-0000-0000-0000-000000000002'
+  );
+SELECT set_config('app.suppress_log_entry', 'false', true);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+
+SELECT set_config(
+  'test.batch_deposit_id',
+  public.register_cashea_deposit(
+    '3d000000-0000-0000-0000-000000000001',
+    ARRAY['3d000000-0000-0000-0000-000000000306', '3d000000-0000-0000-0000-000000000307']::uuid[],
+    2427.20, current_setting('test.today')::date, 40, 'REF-BATCH'
+  )::text,
+  true
+);
+
+SELECT is(
+  (
+    SELECT expected_net_usd
+    FROM public.cashea_deposits
+    WHERE id = current_setting('test.batch_deposit_id')::uuid
+  ),
+  60.68::numeric(12,2),
+  'El depósito calcula el Neto esperado por lote sin 4% sobre el cupón inicial y sin deriva de redondeo'
 );
 
 SELECT * FROM finish();

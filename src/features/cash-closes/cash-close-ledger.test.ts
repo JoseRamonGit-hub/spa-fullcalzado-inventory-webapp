@@ -49,6 +49,26 @@ describe("renglones del cuadre", () => {
     expect(getCasheaBreakdown(figures.casheaReceivable, [])).toBeUndefined();
   });
 
+  it("incluye el cupón en cuota inicial en el por cobrar Cashea al reconciliar el cierre de caja", () => {
+    const receivable = { usd: 57.4, ves: 2296 };
+    const order = {
+      sale_id: "sale-coupon",
+      paid_today_usd: 31.6,
+      financed_usd: 53.4,
+      initial_coupon_usd: 4,
+      exchange_rate: 40,
+      sale: { transactions: [{ quantity: 1, total_usd: 89, total_ves: 3560 }] },
+    };
+    const breakdown = getCasheaBreakdown(receivable, [order]);
+    expect(breakdown).toEqual({
+      count: 1,
+      units: 1,
+      billed: { usd: 89, ves: 3560 },
+      initial: { usd: 31.6, ves: 1264 },
+      roundingUsd: 0,
+    });
+  });
+
   it.each([30, 20, 10])("separa un reemplazo de $%i de las ventas y devoluciones sin cambio", (replacement) => {
     const figures: CashCloseFigures = {
       billedOperations: 2,

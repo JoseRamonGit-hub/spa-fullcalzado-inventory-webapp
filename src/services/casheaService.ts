@@ -192,6 +192,7 @@ export const casheaService = {
       p_order_number: order.order_number,
       p_invoice_number: order.invoice_number,
       p_coupon_usd: order.coupon_usd ?? 0,
+      p_initial_coupon_usd: order.initial_coupon_usd ?? 0,
       p_total_usd: order.total_usd,
       p_paid_today_usd: order.paid_today_usd,
       p_financed_usd: order.financed_usd,

@@ -41,20 +41,68 @@ export function CasheaOrderFields({
   const { form, fieldOptions } = orderForm;
   const planDescriptionId = useId();
   const financedInputRef = useRef<HTMLInputElement>(null);
+  const initialCouponInputRef = useRef<HTMLInputElement>(null);
   const [isFinancedUnlocked, setIsFinancedUnlocked] = useState(false);
+  const [isInitialCouponUnlocked, setIsInitialCouponUnlocked] = useState(false);
   const isFinancedDisabled = disabled || !isFinancedUnlocked;
+  const isInitialCouponDisabled = disabled || !isInitialCouponUnlocked;
 
   useEffect(() => {
     if (isFinancedUnlocked) financedInputRef.current?.focus();
   }, [isFinancedUnlocked]);
 
+  useEffect(() => {
+    if (isInitialCouponUnlocked) initialCouponInputRef.current?.focus();
+  }, [isInitialCouponUnlocked]);
+
   return (
     <div className="@container flex flex-col gap-3">
       {orderForm.couponUsd != null && (
-        <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <CasheaCouponBadge amount={orderForm.couponUsd} />{" "}
-          <span className="text-muted-foreground hidden text-xs md:inline">Cashea cubre el descuento del cliente.</span>
-        </p>
+        <div className="bg-muted/35 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
+          <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            <CasheaCouponBadge amount={orderForm.couponUsd} />{" "}
+            <span className="text-muted-foreground hidden text-xs md:inline">
+              Cashea cubre el descuento del cliente y reembolsa el cupón inicial sin comisión de adelanto.
+            </span>
+          </p>
+          <div className="w-36 shrink-0">
+            <form.AppField {...fieldOptions("initialCouponUsd")}>
+              {(field) => (
+                <field.TextFieldGroup
+                  label="Cupón en inicial"
+                  {...AMOUNT_INPUT_PROPS}
+                  ref={initialCouponInputRef}
+                  disabled={isInitialCouponDisabled}
+                  aria-description={
+                    !isInitialCouponUnlocked ? "Se calcula a partir del cupón y la inicial del plan." : undefined
+                  }
+                  groupClassName={cn(
+                    AMOUNT_INPUT_PROPS.groupClassName,
+                    isInitialCouponDisabled && "border-input/50 bg-card/50 dark:bg-input/15 shadow-none",
+                  )}
+                  className={cn(
+                    AMOUNT_INPUT_PROPS.className,
+                    isInitialCouponDisabled &&
+                      "placeholder:text-muted-foreground/50 disabled:text-muted-foreground disabled:opacity-100",
+                  )}
+                  rightAddon={
+                    <InputGroupButton
+                      size="icon-xs"
+                      aria-label={
+                        isInitialCouponUnlocked ? "Bloquear cupón en inicial" : "Desbloquear cupón en inicial"
+                      }
+                      disabled={disabled}
+                      className={isInitialCouponUnlocked ? "text-primary" : "text-muted-foreground"}
+                      onClick={() => setIsInitialCouponUnlocked((unlocked) => !unlocked)}
+                    >
+                      {isInitialCouponUnlocked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                    </InputGroupButton>
+                  }
+                />
+              )}
+            </form.AppField>
+          </div>
+        </div>
       )}
       <fieldset
         disabled={disabled}
@@ -175,7 +223,9 @@ export function CasheaOrderNotices({
         <strong className="text-destructive font-semibold">
           {sumDifferenceUsd < 0 ? "Faltan" : "Sobran"} {formatCurrencyUSD(Math.abs(sumDifferenceUsd))}.
         </strong>{" "}
-        La inicial y el monto financiado deben sumar el total de la orden.
+        {orderForm.couponUsd != null
+          ? "La inicial, el cupón inicial y el monto financiado deben sumar el total de la orden."
+          : "La inicial y el monto financiado deben sumar el total de la orden."}
       </p>
     );
   }

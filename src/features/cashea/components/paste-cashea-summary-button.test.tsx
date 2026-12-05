@@ -104,7 +104,7 @@ describe("PasteCasheaSummaryButton", () => {
     expect(screen.getByLabelText("Monto financiado")).toHaveValue("16.40");
   });
 
-  it("incluye el cupón que cubre Cashea en el saldo del comercio", async () => {
+  it("separa el cupón de cuota inicial del monto financiado al pegar el detalle de Cashea", async () => {
     render(<CasheaOrderFieldsHarness saleTotalUsd={89} />);
     await pasteSummary(
       [
@@ -127,9 +127,17 @@ describe("PasteCasheaSummaryButton", () => {
     expect(screen.getByLabelText("Total de la orden")).toHaveValue("89.00");
     expect(screen.getByText("$79.00")).toBeVisible();
     expect(screen.getByLabelText("Inicial")).toHaveValue("31.60");
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("57.40");
-    expect(screen.getByRole("status")).toHaveTextContent("Cupón -$10.00 Cashea cubre el descuento del cliente.");
+    expect(screen.getByLabelText("Cupón en inicial")).toHaveValue("4.00");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Cupón -$10.00 Cashea cubre el descuento del cliente y reembolsa el cupón inicial sin comisión de adelanto.",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText(/confirma la diferencia/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Desbloquear cupón en inicial" }));
+    fireEvent.change(screen.getByLabelText("Cupón en inicial"), { target: { value: "5.00" } });
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("52.40");
 
     await pasteSummary(DEBE_PAGAR);
     expect(screen.queryByText(/cupón/i)).not.toBeInTheDocument();

@@ -1,5 +1,5 @@
 import type { CasheaDepositInput, CasheaOrder } from "@/types";
-import { getCasheaPendingSummary, isCalendarDate } from "./cashea-receivables";
+import { getCasheaPendingSummary, isCalendarDate, type SummableCasheaOrder } from "./cashea-receivables";
 import { DRAFT_MESSAGES, parseAmount } from "./cashea-order-draft";
 
 export type CasheaDepositDraft = {
@@ -41,7 +41,7 @@ function parseRate(rawValue: string): { rate: number } | { error: string } | nul
 
 export function evaluateCasheaDepositDraft(
   draft: CasheaDepositDraft,
-  orders: readonly Pick<CasheaOrder, "id" | "status" | "financed_usd" | "expected_net_usd">[],
+  orders: readonly (Pick<CasheaOrder, "id"> & SummableCasheaOrder)[],
   today: string,
 ): CasheaDepositEvaluation {
   const fieldErrors: CasheaDepositEvaluation["fieldErrors"] = {};

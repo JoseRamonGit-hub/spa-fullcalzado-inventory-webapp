@@ -301,6 +301,7 @@ export type Database = {
           id: string;
           new_coupon_usd: number | null;
           new_financed_usd: number;
+          new_initial_coupon_usd: number | null;
           new_invoice_number: string;
           new_order_number: string;
           new_paid_today_usd: number;
@@ -309,6 +310,7 @@ export type Database = {
           order_id: string;
           previous_coupon_usd: number | null;
           previous_financed_usd: number;
+          previous_initial_coupon_usd: number | null;
           previous_invoice_number: string;
           previous_order_number: string;
           previous_paid_today_usd: number;
@@ -321,6 +323,7 @@ export type Database = {
           id?: string;
           new_coupon_usd?: number | null;
           new_financed_usd: number;
+          new_initial_coupon_usd?: number | null;
           new_invoice_number: string;
           new_order_number: string;
           new_paid_today_usd: number;
@@ -329,6 +332,7 @@ export type Database = {
           order_id: string;
           previous_coupon_usd?: number | null;
           previous_financed_usd: number;
+          previous_initial_coupon_usd?: number | null;
           previous_invoice_number: string;
           previous_order_number: string;
           previous_paid_today_usd: number;
@@ -341,6 +345,7 @@ export type Database = {
           id?: string;
           new_coupon_usd?: number | null;
           new_financed_usd?: number;
+          new_initial_coupon_usd?: number | null;
           new_invoice_number?: string;
           new_order_number?: string;
           new_paid_today_usd?: number;
@@ -349,6 +354,7 @@ export type Database = {
           order_id?: string;
           previous_coupon_usd?: number | null;
           previous_financed_usd?: number;
+          previous_initial_coupon_usd?: number | null;
           previous_invoice_number?: string;
           previous_order_number?: string;
           previous_paid_today_usd?: number;
@@ -429,6 +435,7 @@ export type Database = {
           expected_net_usd: number;
           financed_usd: number;
           id: string;
+          initial_coupon_usd: number;
           invoice_number: string;
           islr_pct: number | null;
           iva_pct: number | null;
@@ -458,6 +465,7 @@ export type Database = {
           expected_net_usd: number;
           financed_usd: number;
           id?: string;
+          initial_coupon_usd?: number;
           invoice_number: string;
           islr_pct?: number | null;
           iva_pct?: number | null;
@@ -487,6 +495,7 @@ export type Database = {
           expected_net_usd?: number;
           financed_usd?: number;
           id?: string;
+          initial_coupon_usd?: number;
           invoice_number?: string;
           islr_pct?: number | null;
           iva_pct?: number | null;
@@ -1040,6 +1049,7 @@ export type Database = {
           p_business_id: string;
           p_coupon_usd?: number;
           p_financed_usd: number;
+          p_initial_coupon_usd?: number;
           p_invoice_number: string;
           p_note: string;
           p_order_id: string;
@@ -1195,10 +1205,17 @@ export type Database = {
       get_cashea_receivable_summary: {
         Args: { p_business_id: string; p_from?: string; p_to?: string };
         Returns: {
+          advance_discount_usd: number;
           expected_net_usd: number;
           financed_usd: number;
+          initial_coupon_usd: number;
+          islr_usd: number;
+          iva_usd: number;
           oldest_sale_date: string;
           orders_count: number;
+          paid_today_usd: number;
+          service_fee_usd: number;
+          total_usd: number;
         }[];
       };
       get_dashboard_daily_metrics: {

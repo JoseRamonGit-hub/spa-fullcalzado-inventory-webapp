@@ -80,6 +80,7 @@ describe("useCasheaPayment", () => {
       totalUsd: "",
       paidTodayUsd: "",
       financedUsd: "",
+      initialCouponUsd: "",
     });
   });
 

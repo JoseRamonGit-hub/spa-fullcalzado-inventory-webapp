@@ -126,12 +126,57 @@ describe("evaluateCasheaOrderDraft", () => {
   it("no advierte cuando el total de la orden coincide con el total de la venta dentro de $0.01", () => {
     expect(evaluate({ totalUsd: "185.61", paidTodayUsd: "92.81" }).saleTotalMismatch).toBe(false);
   });
+
+  it("valida Inicial + Cupón inicial + Monto financiado y envía initial_coupon_usd", () => {
+    const evaluation = evaluateCasheaOrderDraft(
+      {
+        orderNumber: "253411102",
+        invoiceNumber: "0029",
+        totalUsd: "89.00",
+        paidTodayUsd: "31.60",
+        initialCouponUsd: "4.00",
+        financedUsd: "53.40",
+      },
+      89,
+      10,
+    );
+
+    expect(evaluation.fieldErrors).toEqual({});
+    expect(evaluation.sumError).toBeNull();
+    expect(evaluation.order).toEqual({
+      order_number: "253411102",
+      invoice_number: "0029",
+      total_usd: 89,
+      paid_today_usd: 31.6,
+      financed_usd: 53.4,
+      initial_coupon_usd: 4,
+    });
+  });
+
+  it("rechaza un cupón inicial mayor al cupón de la orden o que haga superar la venta", () => {
+    const exceedsCoupon = evaluateCasheaOrderDraft(
+      { ...VALID_DRAFT, totalUsd: "89", paidTodayUsd: "31.60", initialCouponUsd: "12", financedUsd: "45.40" },
+      89,
+      10,
+    );
+    expect(exceedsCoupon.fieldErrors.initialCouponUsd).toBe("No puede superar el cupón");
+    expect(exceedsCoupon.order).toBeNull();
+
+    const exceedsSale = evaluateCasheaOrderDraft(
+      { ...VALID_DRAFT, totalUsd: "89", paidTodayUsd: "31.60", initialCouponUsd: "4", financedUsd: "53.40" },
+      55,
+      10,
+    );
+    expect(exceedsSale.fieldErrors.financedUsd).toBe("Monto financiado + cupón inicial supera el total de la venta");
+    expect(exceedsSale.order).toBeNull();
+  });
 });
 
 describe("calculateFinancedUsd", () => {
-  it("el Monto financiado es el total de la orden menos la Inicial, con dos decimales", () => {
+  it("el Monto financiado es el total de la orden menos la Inicial y el cupón inicial, con dos decimales", () => {
     expect(calculateFinancedUsd("92.80", "46.4")).toBe("46.40");
     expect(calculateFinancedUsd("185,60", "0")).toBe("185.60");
+    expect(calculateFinancedUsd("89.00", "31.60", "4.00")).toBe("53.40");
   });
 
   it("no calcula mientras falte un monto válido", () => {

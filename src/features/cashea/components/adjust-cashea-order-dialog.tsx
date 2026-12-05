@@ -27,7 +27,13 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
   const orderForm = useConfirmableCasheaOrderForm(
     saleTotalUsd,
     toCasheaOrderDraft(order),
-    order.coupon_usd ? { amountUsd: order.coupon_usd, planUsd: order.total_usd - order.coupon_usd } : null,
+    order.coupon_usd
+      ? {
+          amountUsd: order.coupon_usd,
+          planUsd: order.total_usd - order.coupon_usd,
+          initialAmountUsd: order.initial_coupon_usd,
+        }
+      : null,
   );
   const adjustMutation = useAdjustCasheaOrder();
   const { note, noteField } = useCasheaNoteField({
