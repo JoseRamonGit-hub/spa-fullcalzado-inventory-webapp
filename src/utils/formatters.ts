@@ -150,7 +150,6 @@ export function formatCalendarDate(date?: Date): string {
 const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_IN_MS = 86_400_000;
 
-/** Validates a strict YYYY-MM-DD calendar date (rejecting rollovers like 2026-02-31). */
 export function isCalendarDate(value: string | undefined): value is string {
   if (!value || !CALENDAR_DATE_PATTERN.test(value)) return false;
 
@@ -161,7 +160,6 @@ export function isCalendarDate(value: string | undefined): value is string {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-/** Parses a validated YYYY-MM-DD string into a local Date without UTC off-by-one shifts. */
 export function parseCalendarDate(value: string | undefined): Date | undefined {
   if (!isCalendarDate(value)) return undefined;
 
@@ -169,7 +167,6 @@ export function parseCalendarDate(value: string | undefined): Date | undefined {
   return new Date(year, month - 1, day);
 }
 
-/** Normalizes a calendar date range, discarding invalid values and ordering from <= to. */
 export function normalizeCalendarDateRange(range?: CalendarDateRange): CalendarDateRange {
   let from = isCalendarDate(range?.from) ? range.from : undefined;
   let to = isCalendarDate(range?.to) ? range.to : undefined;
@@ -179,12 +176,10 @@ export function normalizeCalendarDateRange(range?: CalendarDateRange): CalendarD
   return { from, to };
 }
 
-/** Returns the calendar date when a range represents a single day (`from === to`). */
 export function getSingleCalendarDate(range?: CalendarDateRange): string | undefined {
   return range?.from && range.to && range.from === range.to ? range.from : undefined;
 }
 
-/** Counts inclusive calendar days between two YYYY-MM-DD dates. */
 export function getCalendarRangeDays(from: string, to: string): number {
   if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) return 0;
 

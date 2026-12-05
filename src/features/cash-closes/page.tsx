@@ -107,7 +107,6 @@ export function CashClosesPage() {
             todayKey,
             figures,
             cashClose: panelCashCloses.find((cashClose) => cashClose.date === viewedDate),
-            // Con un rango filtrado la lista solo trae ese período: no hay último cierre completo que comparar.
             lastClose: hasRange ? undefined : cashCloses?.find((cashClose) => cashClose.date < todayKey),
             unclosedDates: singleDate ? [] : unclosedDays.map((day) => day.date),
           })

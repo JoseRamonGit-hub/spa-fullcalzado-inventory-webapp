@@ -21,7 +21,6 @@ export type DateRangeFilterProps = CalendarDateRange & {
   wrapperClassName?: string;
   disabled?: boolean;
   disabledReason?: string;
-  /** En móvil, cuando no hay rango activo muestra solo el ícono para ahorrar espacio en barras densas. */
   compactEmptyOnMobile?: boolean;
 };
 
@@ -72,7 +71,6 @@ export function DateRangeFilter({
             variant="outline"
             className={cn(
               filterTriggerClassName,
-              // El botón base fija el padding con has-[>svg]; hay que vencerlo ahí para dejar sitio a la ✕.
               isActive && "pe-9 has-[>svg]:pe-9",
               filterStateClassName(isActive),
               className,

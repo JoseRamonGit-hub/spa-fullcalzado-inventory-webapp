@@ -18,7 +18,6 @@ import type { TransactionsTableMeta } from "./columns";
 import { canAttachCasheaOrder, groupSaleRows } from "./sales-display";
 
 export function TransactionsPage() {
-  // Date range filter lives in the URL search params (enables deep-linking from cash-closes)
   const { from, to } = Route.useSearch();
   const navigate = useNavigate({ from: "/transactions" });
   const range: CalendarDateRange = { from, to };

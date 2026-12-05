@@ -42,7 +42,6 @@ export type DateRangePickerProps = {
   selected?: DateRange;
   today?: string;
   disabled?: boolean;
-  /** Muestra accesos rápidos (Hoy, Ayer, Últimos 7 días, Este mes) dentro del selector. */
   showPresets?: boolean;
   onApply: (range: CompleteDateRange) => void;
   review?: (range: DateRange | undefined) => DateRangeReview;
