@@ -70,16 +70,19 @@ describe("useCasheaPayment", () => {
 
     act(() => result.current.setIsCasheaPayment(true));
     act(() => fillOrder(result.current, COMPLETE_DRAFT));
+    act(() => result.current.orderForm.openCouponField());
     act(() => result.current.clearCasheaPayment());
 
     expect(result.current.isCasheaPayment).toBe(false);
     expect(result.current.orderForm.form.state.values).toEqual({
-      coupon: null,
       orderNumber: "",
       invoiceNumber: "",
       totalUsd: "",
       paidTodayUsd: "",
       financedUsd: "",
+      couponUsd: "",
+      initialCouponUsd: "",
+      isCouponFieldOpen: false,
     });
   });
 

@@ -8,9 +8,15 @@ type CasheaOrderFormCardProps = {
   orderForm: ConfirmableCasheaOrderFormApi;
   disabled: boolean;
   showLogo?: boolean;
+  editableCoupon?: boolean;
 };
 
-export function CasheaOrderFormCard({ orderForm, disabled, showLogo }: CasheaOrderFormCardProps) {
+export function CasheaOrderFormCard({
+  orderForm,
+  disabled,
+  showLogo,
+  editableCoupon = true,
+}: CasheaOrderFormCardProps) {
   const confirmationId = useId();
 
   return (
@@ -19,6 +25,7 @@ export function CasheaOrderFormCard({ orderForm, disabled, showLogo }: CasheaOrd
       showLogo={showLogo}
       orderForm={orderForm}
       disabled={disabled}
+      editableCoupon={editableCoupon}
       saleTotalMismatchNotice={
         <Field orientation="horizontal" className="bg-warning/10 rounded-md px-3 py-2">
           <Checkbox

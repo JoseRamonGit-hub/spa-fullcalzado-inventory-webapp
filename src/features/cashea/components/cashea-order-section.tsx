@@ -14,6 +14,8 @@ type CasheaOrderSectionProps = {
   action?: ReactNode;
   showFields?: boolean;
   disabled?: boolean;
+  /** Ver `CasheaOrderFields`. */
+  editableCoupon?: boolean;
   children?: ReactNode;
 };
 
@@ -27,6 +29,7 @@ export function CasheaOrderSection({
   action,
   showFields = true,
   disabled = false,
+  editableCoupon = false,
   children,
 }: CasheaOrderSectionProps) {
   const defaultTitleId = useId();
@@ -34,13 +37,16 @@ export function CasheaOrderSection({
   const noticeRef = useRef<HTMLDivElement>(null);
   const [editingSnapshot, setEditingSnapshot] = useState<CasheaOrderFormApi["evaluation"] | null>(null);
   const noticeEvaluation = editingSnapshot ?? orderForm.evaluation;
-  const { sumError, saleTotalMismatch, orderTotalUsd } = noticeEvaluation;
+  const { fieldErrors, sumError, saleTotalMismatch, orderTotalUsd } = noticeEvaluation;
+  const hasCouponField = editableCoupon && orderForm.isCouponFieldOpen;
+  const hasHiddenCouponError = !hasCouponField && Boolean(fieldErrors.couponUsd) && orderForm.couponUsd !== null;
   const showDifference = saleTotalMismatch && orderTotalUsd !== null;
+  const showNoticeBanner = hasHiddenCouponError || Boolean(sumError) || showDifference;
   useEffect(() => {
-    if (showFields && (sumError || showDifference)) {
+    if (showFields && showNoticeBanner) {
       noticeRef.current?.scrollIntoView?.({ block: "nearest" });
     }
-  }, [showFields, sumError, showDifference]);
+  }, [showFields, showNoticeBanner]);
 
   return (
     <section aria-labelledby={headingId} className={`@container ${className ?? ""}`}>
@@ -71,16 +77,22 @@ export function CasheaOrderSection({
           onFocusCapture={() => setEditingSnapshot(orderForm.evaluation)}
           onBlurCapture={() => setEditingSnapshot(null)}
         >
-          {(sumError || showDifference) && (
+          {showNoticeBanner && (
             <div ref={noticeRef} className="mb-2 space-y-1">
               <CasheaOrderNotices
                 orderForm={orderForm}
                 evaluation={noticeEvaluation}
+                hasCouponField={hasCouponField}
                 saleTotalMismatchNotice={saleTotalMismatchNotice}
               />
             </div>
           )}
-          <CasheaOrderFields orderForm={orderForm} disabled={disabled} showNotices={false} />
+          <CasheaOrderFields
+            orderForm={orderForm}
+            disabled={disabled}
+            editableCoupon={editableCoupon}
+            showNotices={false}
+          />
         </div>
       )}
 

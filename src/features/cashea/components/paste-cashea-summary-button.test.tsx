@@ -3,20 +3,48 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useCasheaOrderForm } from "../hooks/use-cashea-order-form";
+import type { CasheaOrderDraft } from "../cashea-order-draft";
 import { CasheaOrderFields } from "./cashea-order-fields";
 import { PasteCasheaSummaryButton } from "./paste-cashea-summary-button";
 
-function CasheaOrderFieldsHarness({ saleTotalUsd = 100 }: { saleTotalUsd?: number }) {
-  const orderForm = useCasheaOrderForm(saleTotalUsd);
+function CasheaOrderFieldsHarness({
+  saleTotalUsd = 100,
+  editableCoupon = false,
+  initialDraft,
+}: {
+  saleTotalUsd?: number;
+  editableCoupon?: boolean;
+  initialDraft?: CasheaOrderDraft;
+}) {
+  const orderForm = useCasheaOrderForm(saleTotalUsd, initialDraft);
   return (
     <TooltipProvider>
       <PasteCasheaSummaryButton orderForm={orderForm} />
-      <CasheaOrderFields orderForm={orderForm} />
+      <CasheaOrderFields orderForm={orderForm} editableCoupon={editableCoupon} />
+      <div hidden data-testid="valid-order">
+        {JSON.stringify(orderForm.evaluation.order)}
+      </div>
     </TooltipProvider>
   );
 }
 
 const DEBE_PAGAR = "# Orden\n6400685\nTotal\n$ 185.6\nCobrar hoy\n$ 92.80\nFinanciado\n$ 92.80\nID\n551-000738";
+
+const COUPON_DETAIL = [
+  "Detalle de orden #253411102",
+  "Plan de pago de $79.00",
+  "QR",
+  "Pagada",
+  "Por Otro",
+  "$31.60",
+  "Canal de venta",
+  "QR",
+  "Beneficio aplicado",
+  "-$10.00",
+  "Descuento aplicado",
+  "Factura",
+  "0029",
+].join("\n");
 
 const readClipboardText = vi.fn<() => Promise<string>>();
 
@@ -104,36 +132,104 @@ describe("PasteCasheaSummaryButton", () => {
     expect(screen.getByLabelText("Monto financiado")).toHaveValue("16.40");
   });
 
-  it("incluye el cupón que cubre Cashea en el saldo del comercio", async () => {
+  it("calcula sin campos de cupón la parte que cubre la inicial al pegar el detalle de Cashea", async () => {
     render(<CasheaOrderFieldsHarness saleTotalUsd={89} />);
-    await pasteSummary(
-      [
-        "Detalle de orden #253411102",
-        "Plan de pago de $79.00",
-        "QR",
-        "Pagada",
-        "Por Otro",
-        "$31.60",
-        "Canal de venta",
-        "QR",
-        "Beneficio aplicado",
-        "-$10.00",
-        "Descuento aplicado",
-        "Factura",
-        "0029",
-      ].join("\n"),
-    );
+    await pasteSummary(COUPON_DETAIL);
 
-    expect(screen.getByLabelText("Total de la orden")).toHaveValue("89.00");
-    expect(screen.getByText("$79.00")).toBeVisible();
+    const total = screen.getByLabelText("Total de la orden");
+    expect(total).toHaveValue("89.00");
+    expect(total).toHaveAccessibleDescription("Cupón -$10.00");
     expect(screen.getByLabelText("Inicial")).toHaveValue("31.60");
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("57.40");
-    expect(screen.getByRole("status")).toHaveTextContent("Cupón -$10.00 Cashea cubre el descuento del cliente.");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.queryByLabelText(/cupón/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Agregar cupón" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("valid-order")).toHaveTextContent('"coupon_usd":10,"initial_coupon_usd":4');
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText(/confirma la diferencia/i)).not.toBeInTheDocument();
 
+    fireEvent.change(total, { target: { value: "90" } });
+    expect(total).toHaveAccessibleDescription("Cupón -$10.00");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("54.45");
+
+    fireEvent.change(total, { target: { value: "5" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("El cupón ($10.00) supera el total de la orden.");
+
     await pasteSummary(DEBE_PAGAR);
-    expect(screen.queryByText(/cupón/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("$79.00")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Total de la orden")).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/Cupón -\$10\.00/)).not.toBeInTheDocument();
+  });
+
+  it("agrega a demanda el cupón aplicado y calcula su parte en la inicial", () => {
+    render(<CasheaOrderFieldsHarness saleTotalUsd={89} editableCoupon />);
+    fireEvent.change(screen.getByLabelText("N° de orden"), { target: { value: "253411102" } });
+    fireEvent.change(screen.getByLabelText("N° de factura"), { target: { value: "0029" } });
+    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "89" } });
+    fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "31.60" } });
+    expect(screen.queryByLabelText("Cupón aplicado")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Agregar cupón" }));
+    const coupon = screen.getByLabelText("Cupón aplicado");
+    expect(coupon).toHaveFocus();
+    fireEvent.change(coupon, { target: { value: "10" } });
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByTestId("valid-order")).toHaveTextContent('"coupon_usd":10,"initial_coupon_usd":4');
+
+    fireEvent.click(screen.getByRole("button", { name: "Quitar cupón" }));
+    expect(screen.queryByLabelText("Cupón aplicado")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Agregar cupón" })).toHaveFocus();
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("57.40");
+    expect(screen.getByTestId("valid-order")).not.toHaveTextContent('"coupon_usd"');
+  });
+
+  it("muestra el cupón aplicado de la orden y conserva su parte en la inicial mientras no cambien los montos", () => {
+    render(
+      <CasheaOrderFieldsHarness
+        saleTotalUsd={89}
+        editableCoupon
+        initialDraft={{
+          orderNumber: "253411102",
+          invoiceNumber: "0029",
+          totalUsd: "89.00",
+          paidTodayUsd: "31.60",
+          financedUsd: "52.40",
+          couponUsd: "10.00",
+          initialCouponUsd: "5.00",
+        }}
+      />,
+    );
+
+    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10.00");
+    expect(screen.queryByRole("button", { name: "Agregar cupón" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("valid-order")).toHaveTextContent('"initial_coupon_usd":5');
+
+    fireEvent.change(screen.getByLabelText("Cupón aplicado"), { target: { value: "10" } });
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByTestId("valid-order")).toHaveTextContent('"initial_coupon_usd":4');
+  });
+
+  it("abre el cupón aplicado al pegar un detalle con cupón", async () => {
+    render(<CasheaOrderFieldsHarness saleTotalUsd={89} editableCoupon />);
+    await pasteSummary(COUPON_DETAIL);
+
+    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10.00");
+    expect(screen.getByLabelText("Total de la orden")).not.toHaveAccessibleDescription();
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+  });
+
+  it("combina el cupón y la inicial pegados en fragmentos de la misma orden", async () => {
+    render(<CasheaOrderFieldsHarness saleTotalUsd={89} />);
+    await pasteSummary("# Orden 253411102 Total $89 Cobrar hoy $31.60 ID 0029");
+    await pasteSummary(
+      "Detalle de orden #253411102\nPlan de pago de $79.00\nCanal de venta\nBeneficio aplicado\n-$10.00\nDescuento aplicado",
+    );
+
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+
+    await pasteSummary("# Orden 253411102 Cobrar hoy $39.50");
+
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("44.50");
+    expect(screen.getByTestId("valid-order")).toHaveTextContent('"initial_coupon_usd":5');
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("una orden distinta descarta los campos de la anterior", async () => {

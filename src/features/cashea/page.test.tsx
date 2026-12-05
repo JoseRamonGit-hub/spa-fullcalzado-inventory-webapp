@@ -25,6 +25,7 @@ vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 const order: CasheaOrder = {
   attached_at: null,
   coupon_usd: 0,
+  initial_coupon_usd: 0,
   id: "10000000-0000-4000-8000-000000000001",
   order_number: "6400685",
   status: "pending",
@@ -78,7 +79,14 @@ vi.mock("@/services/casheaService", () => ({
     getOrderCounts: vi.fn().mockResolvedValue({ pending: 1, collected: 1, voided: 0, all: 2 }),
     getReceivableSummary: vi.fn().mockResolvedValue({
       orders_count: 1,
+      total_usd: 50,
+      paid_today_usd: 20,
       financed_usd: 30,
+      initial_coupon_usd: 0,
+      service_fee_usd: 2,
+      iva_usd: 0.32,
+      islr_usd: 0.04,
+      advance_discount_usd: 1.2,
       expected_net_usd: 25,
       oldest_sale_date: "2026-11-12",
     }),
@@ -198,7 +206,14 @@ async function renderCashea(status: CasheaOrder["status"] = "pending") {
     casheaKeys.receivableSummary(order.business_id, { from: activeFilter.from, to: activeFilter.to }),
     {
       orders_count: 1,
+      total_usd: 50,
+      paid_today_usd: 20,
       financed_usd: 30,
+      initial_coupon_usd: 0,
+      service_fee_usd: 2,
+      iva_usd: 0.32,
+      islr_usd: 0.04,
+      advance_discount_usd: 1.2,
       expected_net_usd: 25,
       oldest_sale_date: order.sale_date,
     },
@@ -446,8 +461,15 @@ describe("barra superior de saldo pendiente Cashea", () => {
     ]);
     vi.mocked(casheaService.getReceivableSummary).mockResolvedValueOnce({
       orders_count: 3,
+      total_usd: 224.5,
+      paid_today_usd: 100,
       financed_usd: 120.5,
-      expected_net_usd: 110.25,
+      initial_coupon_usd: 4,
+      service_fee_usd: 8.98,
+      iva_usd: 1.44,
+      islr_usd: 0.18,
+      advance_discount_usd: 4.82,
+      expected_net_usd: 109.44,
       oldest_sale_date: "2026-11-11",
     });
 
@@ -462,17 +484,56 @@ describe("barra superior de saldo pendiente Cashea", () => {
     const labels = Array.from(summary.querySelectorAll("div > p:first-child")).map((el) => el.textContent);
     expect(labels).toEqual(["Ventas totales", "Monto financiado pendiente", "Neto esperado", "Órdenes pendientes"]);
     expect(within(summary).queryByText("La más antigua")).not.toBeInTheDocument();
+    expect(within(summary).queryByText("+$4.00 cupón inicial")).not.toBeInTheDocument();
     expect(within(summary).getByText("$126.00")).toBeInTheDocument();
     expect(within(summary).getByText("$120.50")).toBeInTheDocument();
-    expect(within(summary).getByText("$110.25")).toBeInTheDocument();
+    expect(within(summary).getByText("$109.44")).toBeInTheDocument();
     expect(within(summary).getByText("3")).toBeInTheDocument();
+
+    fireEvent.focus(within(summary).getByRole("button", { name: "Desglose del monto financiado pendiente" }));
+    const financedTooltip = await screen.findByRole("tooltip");
+    expect(financedTooltip).toHaveTextContent("Ventas pendientes");
+    expect(financedTooltip).toHaveTextContent("$224.50");
+    expect(financedTooltip).toHaveTextContent("(-) Pagado en caja");
+    expect(financedTooltip).toHaveTextContent("-$100.00");
+    expect(financedTooltip).toHaveTextContent("(-) Cupón cuota inicial");
+    expect(financedTooltip).toHaveTextContent("-$4.00");
+    expect(financedTooltip).toHaveTextContent("Monto financiado");
+    expect(financedTooltip).toHaveTextContent("$120.50");
+
+    fireEvent.blur(within(summary).getByRole("button", { name: "Desglose del monto financiado pendiente" }));
+    fireEvent.focus(within(summary).getByRole("button", { name: "Desglose del neto esperado" }));
+    const netTooltip = await screen.findByRole("tooltip");
+    expect(netTooltip).toHaveTextContent("Monto financiado");
+    expect(netTooltip).toHaveTextContent("$120.50");
+    expect(netTooltip).toHaveTextContent("(-) Servicios tecnológicos");
+    expect(netTooltip).toHaveTextContent("-$10.24");
+    expect(netTooltip).toHaveTextContent("Servicios prestados");
+    expect(netTooltip).toHaveTextContent("$8.98");
+    expect(netTooltip).toHaveTextContent("(+) IVA");
+    expect(netTooltip).toHaveTextContent("$1.44");
+    expect(netTooltip).toHaveTextContent("(-) ISLR retenido");
+    expect(netTooltip).toHaveTextContent("-$0.18");
+    expect(netTooltip).toHaveTextContent("(-) Desc. sobre financiado");
+    expect(netTooltip).toHaveTextContent("-$4.82");
+    expect(netTooltip).toHaveTextContent("(+) Cupón cuota inicial");
+    expect(netTooltip).toHaveTextContent("+$4.00");
+    expect(netTooltip).toHaveTextContent("Neto esperado");
+    expect(netTooltip).toHaveTextContent("$109.44");
   });
 
   it("consulta el resumen del periodo por defecto (últimos 30 días) en Cobradas sin rango explícito", async () => {
     const defaultCollectedFilter = resolveCasheaOrdersFilter({ status: "collected" });
     vi.mocked(casheaService.getReceivableSummary).mockResolvedValueOnce({
       orders_count: 0,
+      total_usd: 0,
+      paid_today_usd: 0,
       financed_usd: 0,
+      initial_coupon_usd: 0,
+      service_fee_usd: 0,
+      iva_usd: 0,
+      islr_usd: 0,
+      advance_discount_usd: 0,
       expected_net_usd: 0,
       oldest_sale_date: null,
     });
@@ -487,6 +548,10 @@ describe("barra superior de saldo pendiente Cashea", () => {
     );
     expect(within(summary).getAllByText("$0.00")).toHaveLength(3);
     expect(within(summary).getByText("0")).toBeInTheDocument();
+    expect(
+      within(summary).queryByRole("button", { name: "Desglose del monto financiado pendiente" }),
+    ).not.toBeInTheDocument();
+    expect(within(summary).queryByRole("button", { name: "Desglose del neto esperado" })).not.toBeInTheDocument();
   });
 
   it("consulta sin filtro de fechas en Pendientes cuando el periodo mostrado es Cualquier fecha y actualiza Ventas totales al filtrar", async () => {
@@ -500,7 +565,14 @@ describe("barra superior de saldo pendiente Cashea", () => {
     vi.mocked(casheaService.getOrders).mockResolvedValueOnce([order, secondPending]);
     vi.mocked(casheaService.getReceivableSummary).mockResolvedValueOnce({
       orders_count: 2,
+      total_usd: 125.5,
+      paid_today_usd: 65.5,
       financed_usd: 60,
+      initial_coupon_usd: 0,
+      service_fee_usd: 5.02,
+      iva_usd: 0.8,
+      islr_usd: 0.1,
+      advance_discount_usd: 2.4,
       expected_net_usd: 52,
       oldest_sale_date: "2026-11-12",
     });
@@ -554,7 +626,7 @@ describe("barra superior de saldo pendiente Cashea", () => {
     expect(casheaService.getReceivableSummary).not.toHaveBeenCalled();
     expect(within(summary).getByText("$180.00")).toBeInTheDocument();
     expect(within(summary).getByText("$75.00")).toBeInTheDocument();
-    expect(within(summary).getByText("$65.00")).toBeInTheDocument();
+    expect(within(summary).getByText("$66.53")).toBeInTheDocument();
     expect(within(summary).getByText("2")).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(15);
+SELECT plan(18);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -93,7 +93,7 @@ GRANT SELECT ON closed_day TO authenticated;
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
 SELECT ok(
-  NOT has_function_privilege('anon', 'public.adjust_cashea_order(uuid,uuid,text,text,numeric,numeric,numeric,text,numeric)', 'EXECUTE'),
+  NOT has_function_privilege('anon', 'public.adjust_cashea_order(uuid,uuid,text,text,numeric,numeric,numeric,text,numeric,numeric)', 'EXECUTE'),
   'anon no puede ejecutar adjust_cashea_order'
 );
 
@@ -270,6 +270,38 @@ SELECT results_eq(
   $$,
   $$ SELECT to_jsonb(c) FROM closed_day c $$,
   'Ajustar una orden de un día cerrado no cambia su cierre guardado'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT public.adjust_cashea_order(
+      '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000201',
+      'ADJ-401', 'F-401', 89, 31.60, 53.40, 'Cupón inicial mayor al cupón', 2, 4
+    )
+  $$,
+  'P0001',
+  'El cupón en cuota inicial no puede superar el cupón de la orden',
+  'El cupón en cuota inicial no puede superar el cupón total de la orden'
+);
+
+SELECT lives_ok(
+  $$
+    SELECT public.adjust_cashea_order(
+      '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000201',
+      'ADJ-401', 'F-401', 89, 31.60, 53.40, 'Separa cupón de cuota inicial', 10, 4
+    )
+  $$,
+  'El Administrador ajusta una orden con cupón separando el cupón en cuota inicial del monto financiado'
+);
+
+SELECT results_eq(
+  $$
+    SELECT total_usd, paid_today_usd, financed_usd, coupon_usd, initial_coupon_usd, advance_discount_usd, expected_net_usd
+    FROM public.cashea_orders
+    WHERE id = '3d000000-0000-0000-0000-000000000201'
+  $$,
+  $$ VALUES (89::numeric, 31.60::numeric, 53.40::numeric, 10::numeric, 4::numeric, 2.14::numeric, 51.20::numeric) $$,
+  'El cupón en cuota inicial no paga 4% de adelanto y se reembolsa íntegro en el Neto esperado'
 );
 
 SELECT * FROM finish();

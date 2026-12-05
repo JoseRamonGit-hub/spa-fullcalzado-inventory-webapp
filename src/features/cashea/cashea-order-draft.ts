@@ -1,12 +1,14 @@
 import type { CasheaOrderInput } from "@/types";
 
-/** Los cinco datos de una Orden Cashea tal como los escribe el cajero. */
+/** Los datos de una Orden Cashea tal como los escribe el cajero. */
 export type CasheaOrderDraft = {
   orderNumber: string;
   invoiceNumber: string;
   totalUsd: string;
   paidTodayUsd: string;
   financedUsd: string;
+  couponUsd?: string;
+  initialCouponUsd?: string;
 };
 
 export type CasheaOrderDraftField = keyof CasheaOrderDraft;
@@ -17,6 +19,8 @@ export const EMPTY_CASHEA_ORDER_DRAFT: CasheaOrderDraft = {
   totalUsd: "",
   paidTodayUsd: "",
   financedUsd: "",
+  couponUsd: "",
+  initialCouponUsd: "",
 };
 
 export const formatDraftAmount = (usd: number) => usd.toFixed(2);
@@ -28,13 +32,20 @@ export function toCasheaOrderDraft(order: CasheaOrderInput): CasheaOrderDraft {
     totalUsd: formatDraftAmount(order.total_usd),
     paidTodayUsd: formatDraftAmount(order.paid_today_usd),
     financedUsd: formatDraftAmount(order.financed_usd),
+    couponUsd: order.coupon_usd ? formatDraftAmount(order.coupon_usd) : "",
+    initialCouponUsd: order.coupon_usd ? formatDraftAmount(order.initial_coupon_usd ?? 0) : "",
   };
 }
 
 export function isSameCasheaOrder(order: CasheaOrderInput, other: CasheaOrderInput) {
   return (
     (order.coupon_usd ?? 0) === (other.coupon_usd ?? 0) &&
-    (Object.keys(order) as (keyof CasheaOrderInput)[]).every((key) => order[key] === other[key])
+    (order.initial_coupon_usd ?? 0) === (other.initial_coupon_usd ?? 0) &&
+    order.order_number === other.order_number &&
+    order.invoice_number === other.invoice_number &&
+    order.total_usd === other.total_usd &&
+    order.paid_today_usd === other.paid_today_usd &&
+    order.financed_usd === other.financed_usd
   );
 }
 
@@ -42,7 +53,7 @@ export type CasheaOrderEvaluation = {
   fieldErrors: Partial<Record<CasheaOrderDraftField, string>>;
   /** Total de la orden interpretado, cuando es un monto válido. */
   orderTotalUsd: number | null;
-  /** Inicial + Monto financiado, cuando ambos son válidos. */
+  /** Suma de la Inicial, el cupón en inicial y el Monto financiado, cuando son válidos. */
   sumUsd: number | null;
   /** Suma menos el total de la orden, cuando los tres montos son válidos. */
   sumDifferenceUsd: number | null;
@@ -64,8 +75,13 @@ export const DRAFT_MESSAGES = {
   tooManyDecimals: "Máximo dos decimales",
   mustBePositive: "Debe ser mayor a 0",
   mustNotBeNegative: "No puede ser negativa",
+  couponMustNotBeNegative: "No puede ser negativo",
+  couponExceedsTotal: "No puede superar el total de la orden",
+  initialCouponExceedsCoupon: "No puede superar el cupón",
   financedExceedsSale: "No puede superar el total de la venta",
+  receivableExceedsSale: "Con el cupón, supera el total de la venta",
   sumMismatch: "Inicial + Monto financiado no cuadra con el total",
+  sumWithCouponMismatch: "Inicial + Cupón inicial + Monto financiado no cuadra con el total",
 } as const;
 
 type ParsedAmount = { cents: number } | { error: string };
@@ -96,15 +112,22 @@ const toCents = (usd: number) => Math.round(usd * 100);
 const fromCents = (cents: number) => cents / 100;
 
 /**
- * Monto financiado que corresponde a un total de la orden y una Inicial: la diferencia, con dos decimales.
- * `null` mientras alguno de los dos no sea un monto válido o la Inicial supere el total.
+ * Monto financiado que corresponde a un total de la orden, una Inicial y un cupón en cuota inicial: la diferencia, con dos decimales.
+ * `null` mientras alguno no sea un monto válido o el resultado sea negativo.
  */
-export function calculateFinancedUsd(totalUsd: string, paidTodayUsd: string): string | null {
+export function calculateFinancedUsd(totalUsd: string, paidTodayUsd: string, initialCouponUsd = ""): string | null {
   const total = parseAmount(totalUsd);
   const paidToday = parseAmount(paidTodayUsd);
   if (!("cents" in total) || !("cents" in paidToday) || paidToday.cents < 0) return null;
 
-  const financedCents = total.cents - paidToday.cents;
+  let initialCouponCents = 0;
+  if (initialCouponUsd.trim() !== "") {
+    const initialCoupon = parseAmount(initialCouponUsd);
+    if (!("cents" in initialCoupon) || initialCoupon.cents < 0) return null;
+    initialCouponCents = initialCoupon.cents;
+  }
+
+  const financedCents = total.cents - paidToday.cents - initialCouponCents;
   return financedCents < 0 ? null : fromCents(financedCents).toFixed(2);
 }
 
@@ -124,6 +147,11 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
   const total = parseAmount(draft.totalUsd);
   const paidToday = parseAmount(draft.paidTodayUsd);
   const financed = parseAmount(draft.financedUsd);
+  const rawCoupon = (draft.couponUsd ?? "").trim();
+  const coupon = rawCoupon === "" ? { cents: 0 } : parseAmount(rawCoupon);
+  const rawInitialCoupon = (draft.initialCouponUsd ?? "").trim();
+  const hasCoupon = "cents" in coupon && coupon.cents > 0;
+  const initialCoupon = rawInitialCoupon === "" && !hasCoupon ? { cents: 0 } : parseAmount(rawInitialCoupon);
 
   if ("error" in total) fieldErrors.totalUsd = total.error;
   else if (total.cents <= 0) fieldErrors.totalUsd = DRAFT_MESSAGES.mustBePositive;
@@ -131,29 +159,57 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
   if ("error" in paidToday) fieldErrors.paidTodayUsd = paidToday.error;
   else if (paidToday.cents < 0) fieldErrors.paidTodayUsd = DRAFT_MESSAGES.mustNotBeNegative;
 
+  if ("error" in coupon) fieldErrors.couponUsd = coupon.error;
+  else if (coupon.cents < 0) fieldErrors.couponUsd = DRAFT_MESSAGES.couponMustNotBeNegative;
+  else if (hasCoupon && "cents" in total && coupon.cents > total.cents)
+    fieldErrors.couponUsd = DRAFT_MESSAGES.couponExceedsTotal;
+
+  if ("error" in initialCoupon) fieldErrors.initialCouponUsd = initialCoupon.error;
+  else if (initialCoupon.cents < 0) fieldErrors.initialCouponUsd = DRAFT_MESSAGES.couponMustNotBeNegative;
+  else if ("cents" in coupon && initialCoupon.cents > coupon.cents)
+    fieldErrors.initialCouponUsd = DRAFT_MESSAGES.initialCouponExceedsCoupon;
+
+  const initialCouponCents = "cents" in initialCoupon ? initialCoupon.cents : null;
   const saleTotalCents = saleTotalUsd === null ? null : toCents(saleTotalUsd);
   if ("error" in financed) fieldErrors.financedUsd = financed.error;
   else if (financed.cents <= 0) fieldErrors.financedUsd = DRAFT_MESSAGES.mustBePositive;
-  else if (saleTotalCents !== null && financed.cents > saleTotalCents)
-    fieldErrors.financedUsd = DRAFT_MESSAGES.financedExceedsSale;
+  else if (saleTotalCents !== null && financed.cents + (initialCouponCents ?? 0) > saleTotalCents)
+    fieldErrors.financedUsd =
+      (initialCouponCents ?? 0) > 0 ? DRAFT_MESSAGES.receivableExceedsSale : DRAFT_MESSAGES.financedExceedsSale;
 
-  const sumCents = "cents" in paidToday && "cents" in financed ? paidToday.cents + financed.cents : null;
+  const sumCents =
+    "cents" in paidToday && "cents" in financed && initialCouponCents !== null
+      ? paidToday.cents + initialCouponCents + financed.cents
+      : null;
   const sumDifferenceCents = sumCents !== null && "cents" in total ? sumCents - total.cents : null;
   const sumError =
-    sumDifferenceCents !== null && Math.abs(sumDifferenceCents) > TOLERANCE_CENTS ? DRAFT_MESSAGES.sumMismatch : null;
+    sumDifferenceCents !== null && Math.abs(sumDifferenceCents) > TOLERANCE_CENTS
+      ? (initialCouponCents ?? 0) > 0
+        ? DRAFT_MESSAGES.sumWithCouponMismatch
+        : DRAFT_MESSAGES.sumMismatch
+      : null;
 
   const saleTotalMismatch =
     saleTotalCents !== null && "cents" in total && Math.abs(total.cents - saleTotalCents) > TOLERANCE_CENTS;
 
   const isValid = Object.keys(fieldErrors).length === 0 && sumError === null;
   const order =
-    isValid && "cents" in total && "cents" in paidToday && "cents" in financed
+    isValid &&
+    "cents" in total &&
+    "cents" in paidToday &&
+    "cents" in financed &&
+    "cents" in coupon &&
+    initialCouponCents !== null
       ? {
           order_number: draft.orderNumber.trim(),
           invoice_number: draft.invoiceNumber.trim(),
           total_usd: fromCents(total.cents),
           paid_today_usd: fromCents(paidToday.cents),
           financed_usd: fromCents(financed.cents),
+          ...(coupon.cents > 0 && {
+            coupon_usd: fromCents(coupon.cents),
+            initial_coupon_usd: fromCents(initialCouponCents),
+          }),
         }
       : null;
 

@@ -6,7 +6,7 @@ export type CasheaSummaryFields = {
   invoiceNumber: string | null;
 };
 
-export type CasheaCoupon = { amountUsd: number; planUsd: number | null };
+export type CasheaCoupon = { amountUsd: number; planUsd: number | null; initialAmountUsd?: number | null };
 
 export type CasheaParseResult = CasheaSummaryFields & { coupon?: CasheaCoupon };
 

@@ -143,11 +143,11 @@ describe("ConfirmSaleDialog", () => {
       );
     }
 
-    it("muestra por separado la inicial y el monto financiado por Cashea", () => {
+    it("muestra por separado la inicial y lo que queda por cobrar a Cashea", () => {
       renderCasheaDialog();
 
       const cashToday = screen.getByText("Inicial").closest("div");
-      const receivable = screen.getByText("Monto financiado").closest("div");
+      const receivable = screen.getByText("Por cobrar a Cashea").closest("div");
 
       expect(within(cashToday!).getByText(formatCurrencyUSD(25))).toBeInTheDocument();
       expect(within(receivable!).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
@@ -160,6 +160,17 @@ describe("ConfirmSaleDialog", () => {
 
       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Registrar venta" })).toBeEnabled();
+    });
+
+    it("agrupa en por cobrar a Cashea la parte del cupón en inicial y muestra la insignia del cupón en el total", () => {
+      renderCasheaDialog({ order: { ...casheaOrder, coupon_usd: 10, initial_coupon_usd: 4, financed_usd: 46 } });
+
+      const receivable = screen.getByText("Por cobrar a Cashea").closest("div");
+      const total = screen.getByText("Total de la orden").closest("div");
+
+      expect(within(receivable!).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
+      expect(within(total!).getByText(`Cupón ${formatCurrencyUSD(-10)}`)).toBeInTheDocument();
+      expect(screen.queryByText(/Cupón en inicial/i)).not.toBeInTheDocument();
     });
 
     it("exige confirmar la advertencia cuando el total de la orden difiere del total de la venta", () => {

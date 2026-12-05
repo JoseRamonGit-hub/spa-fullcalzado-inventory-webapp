@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(13);
+SELECT plan(14);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 
@@ -269,6 +269,27 @@ SELECT results_eq(
   $$,
   $$ VALUES (0::numeric, 60::numeric, 4800::numeric, 60::numeric, 4800::numeric) $$,
   'El día de la anulación por devolución suma al Total producido el Cashea anulado por devolución con la tasa de la venta'
+);
+
+-- Venta con cupón en cuota inicial: total $89, inicial en caja $31.60, cupón inicial $4, financiado $53.40.
+-- El Por cobrar Cashea debe descontar $57.40 (53.40 + 4.00) para que el Total producido sea $31.60.
+SELECT public.create_cashea_sale(
+  '10000000-0000-0000-0000-000000000002',
+  '[{"product_id":"3a000000-0000-0000-0000-000000000001","quantity":1,"price_usd":89,"price_ves":3560}]'::jsonb,
+  40,
+  '{"order_number":"CLOSE-COUPON","invoice_number":"F-COUPON","coupon_usd":10,"initial_coupon_usd":4,"total_usd":89,"paid_today_usd":31.60,"financed_usd":53.40}'::jsonb
+);
+
+SELECT results_eq(
+  $$
+    SELECT total_usd, net_usd, cashea_receivable_usd, cashea_receivable_ves
+    FROM public.get_cash_close_summary(
+      '10000000-0000-0000-0000-000000000002',
+      current_setting('test.today')::date
+    )
+  $$,
+  $$ VALUES (374.60::numeric, 164.40::numeric, 210.20::numeric, 8408.00::numeric) $$,
+  'El cierre de caja incluye el cupón en cuota inicial dentro del Por cobrar Cashea para que el Total producido coincida con la caja'
 );
 
 SELECT * FROM finish();

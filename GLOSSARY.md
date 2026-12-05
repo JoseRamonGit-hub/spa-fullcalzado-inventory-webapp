@@ -86,10 +86,10 @@ Parte de una Venta Cashea que Cashea adeuda a la tienda. Es una Cuenta por cobra
 Monto financiado de una Orden Cashea mientras Cashea no lo haya depositado. Estados: Pendiente, Cobrada, Anulada. El estado indica si Cashea ya depositó esa orden a la tienda y es independiente del estado de la orden en el panel de Cashea.
 
 **Por cobrar Cashea**:
-Importe que el cierre de caja muestra como «Monto financiado». Suma el Monto financiado de las Órdenes Cashea no anuladas de las Ventas del período, aunque Cashea las deposite después. Se descuenta del Total producido. También cuenta la orden anulada por «Devolución del cliente» en un día posterior al de su venta: su compensación se registra el día de la anulación (Cashea anulado por devolución).
+Importe que el cierre de caja muestra como «Monto financiado». Suma el Monto financiado más el cupón de cuota inicial de las Órdenes Cashea no anuladas de las Ventas del período, aunque Cashea las deposite después. Se descuenta del Total producido. También cuenta la orden anulada por «Devolución del cliente» en un día posterior al de su venta: su compensación se registra el día de la anulación (Cashea anulado por devolución).
 
 **Cashea anulado por devolución**:
-Etiqueta del cierre de caja: suma del Monto financiado de las Órdenes Cashea anuladas ese día con el motivo «Devolución del cliente» cuya Venta es de un día anterior. Se suma al Total producido para compensar que la Devolución resta el crédito completo aunque de caja solo salió el reembolso de la Inicial.
+Etiqueta del cierre de caja: suma del Monto financiado más el cupón de cuota inicial de las Órdenes Cashea anuladas ese día con el motivo «Devolución del cliente» cuya Venta es de un día anterior. Se suma al Total producido para compensar que la Devolución resta el crédito completo aunque de caja solo salió el reembolso de la Inicial.
 
 **Depósito Cashea**:
 Pago agrupado que Cashea hace a la tienda, en bolívares y neto de deducciones, por una o varias Órdenes Cashea.
@@ -99,7 +99,7 @@ _Avoid_: Lote, liquidación
 Suma de los servicios tecnológicos y el descuento sobre el Monto financiado. A los servicios prestados se les suma el IVA y se les resta el ISLR retenido, ambos calculados sobre el importe del servicio antes de impuestos.
 
 **Neto esperado**:
-Monto financiado menos el total de deducciones Cashea de una orden, en dólares.
+Monto financiado menos el total de deducciones Cashea más el reembolso del cupón de cuota inicial (sin comisión de adelanto), en dólares. En resúmenes y depósitos se calcula sobre los totales agregados por combinación de tasas para coincidir con el reporte semanal de Cashea.
 
 **Diferencia entre lo esperado y lo recibido**:
 Neto esperado del depósito menos el equivalente en dólares del monto recibido a la tasa aplicada. Un valor positivo indica cuánto se recibió de menos y uno negativo, cuánto se recibió de más.

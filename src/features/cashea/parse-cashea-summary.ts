@@ -11,7 +11,7 @@ const structuredFormats: ReadonlyArray<(lines: readonly string[]) => CasheaParse
  * Lee los cinco campos de una Orden Cashea. Los campos que el formato no permite reconocer quedan en null.
  * La validación de los montos y la confirmación de la orden se hacen en el formulario.
  */
-export function parseCasheaSummary(text: string): CasheaParseResult {
+export function parseCasheaSummary(text: string, { deriveFinanced = true } = {}): CasheaParseResult {
   const lines = text
     .normalize("NFC")
     .split(/[\r\n\u2028\u2029]+/)
@@ -21,7 +21,11 @@ export function parseCasheaSummary(text: string): CasheaParseResult {
   const fields = readSummary(lines);
   return {
     ...fields,
-    financedUsd: fields.financedUsd ?? remainingUsd(fields.totalUsd, fields.paidTodayUsd),
+    financedUsd:
+      fields.financedUsd ??
+      (deriveFinanced
+        ? remainingUsd(fields.totalUsd, fields.paidTodayUsd, fields.coupon?.initialAmountUsd ?? 0)
+        : null),
   };
 }
 
@@ -33,9 +37,10 @@ function readSummary(lines: readonly string[]): CasheaParseResult {
   return readLabeledSummary(lines);
 }
 
-function remainingUsd(totalUsd: number | null, paidTodayUsd: number | null): number | null {
+function remainingUsd(totalUsd: number | null, paidTodayUsd: number | null, initialCouponUsd = 0): number | null {
   if (totalUsd === null || paidTodayUsd === null) return null;
 
-  const remainingCents = Math.round(totalUsd * 100) - Math.round(paidTodayUsd * 100);
+  const remainingCents =
+    Math.round(totalUsd * 100) - Math.round(paidTodayUsd * 100) - Math.round(initialCouponUsd * 100);
   return remainingCents > 0 ? remainingCents / 100 : null;
 }
