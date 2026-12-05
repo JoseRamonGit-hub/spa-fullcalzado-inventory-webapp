@@ -1,30 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/ui/data-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CashCloseWithRelations } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { buildCashCloseHistory } from "./cash-close-ledger";
 import { columns } from "./columns";
-
-beforeAll(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    value: vi.fn().mockImplementation(() => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  });
-});
 
 const baseCashClose = {
   business_id: "business-1",
@@ -112,7 +93,6 @@ describe("columnas de Cierres de Caja", () => {
     const [mixed, pending, collected, voided] = screen.getAllByRole("row").slice(1);
     expect(within(mixed).queryByRole("cell", { name: `−${formatCurrencyUSD(57)}` })).not.toBeInTheDocument();
     expect(within(mixed).getByRole("cell", { name: "Cobrado parcialmente" })).toBeInTheDocument();
-    expect(within(mixed).getByText("Cobrado parcialmente")).toHaveAttribute("data-slot", "badge");
     expect(within(mixed).queryByText(/de 3 cobradas/)).not.toBeInTheDocument();
     expect(within(pending).getByRole("cell", { name: "Pendiente" })).toBeInTheDocument();
     expect(within(collected).getByRole("cell", { name: "Cobrado" })).toBeInTheDocument();

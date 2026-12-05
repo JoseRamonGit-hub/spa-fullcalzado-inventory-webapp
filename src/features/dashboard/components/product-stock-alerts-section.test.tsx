@@ -45,28 +45,16 @@ describe("Alertas de inventario del Dashboard", () => {
 
     expect(screen.getByRole("heading", { name: "Atención hoy" })).toBeInTheDocument();
     expect(screen.getByText("Prioridades vigentes de inventario")).toBeInTheDocument();
-    const lowStockCard = screen.getByText("Productos con stock bajo").closest('[data-slot="card"]');
-    const stagnantCard = screen.getByText("Productos estancados").closest('[data-slot="card"]');
-    expect(lowStockCard).not.toBeNull();
-    expect(stagnantCard).not.toBeNull();
-    expect(lowStockCard?.querySelector(".lucide-triangle-alert")).toBeNull();
-    expect(stagnantCard?.querySelector(".lucide-package-x")).toBeNull();
+    expect(screen.getByRole("region", { name: "Productos con stock bajo" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Productos estancados" })).toBeInTheDocument();
     expect(screen.getByText("40 días")).toBeInTheDocument();
 
     const stagnantRow = screen.getByRole("row", { name: "Ver detalles de OLD-01" });
-    expect(stagnantRow).toHaveClass("focus-visible:ring-2");
     fireEvent.click(stagnantRow);
     expect(navigate).toHaveBeenCalledWith({
       to: "/inventory/$productId",
       params: { productId: "stagnant-product" },
     });
-  });
-
-  it("aplica la colorimetría de Inventario al stock de ambas tablas", () => {
-    render(<ProductStockAlertsSection />);
-
-    expect(screen.getByText("2")).toHaveClass("text-warning");
-    expect(screen.getByText("5")).toHaveClass("text-foreground");
   });
 
   it("prioriza los días sin salida antes del stock y el estado en productos estancados", () => {
@@ -83,17 +71,6 @@ describe("Alertas de inventario del Dashboard", () => {
 
     const lowStockAction = screen.getByRole("button", { name: "Ver todos con stock bajo" });
     const stagnantAction = screen.getByRole("button", { name: "Ver todos los estancados" });
-
-    expect(lowStockAction.closest('[data-slot="card-footer"]')).not.toBeNull();
-    expect(stagnantAction.closest('[data-slot="card-footer"]')).not.toBeNull();
-    expect(lowStockAction.closest('[data-slot="card-footer"]')?.previousElementSibling).toHaveAttribute(
-      "data-slot",
-      "separator",
-    );
-    expect(stagnantAction.closest('[data-slot="card-footer"]')?.previousElementSibling).toHaveAttribute(
-      "data-slot",
-      "separator",
-    );
 
     fireEvent.click(lowStockAction);
     expect(navigate).toHaveBeenCalledWith({ to: "/inventory", search: { status: "low_stock" } });

@@ -8,7 +8,7 @@ import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useCasheaCollectionStatus } from "@/features/cashea/hooks/useCasheaQueries";
 import { Route } from "@/routes/_app/cash-closes";
 import type { CalendarDateRange } from "@/types";
-import { formatDate, formatDateForBackend } from "@/utils/formatters";
+import { formatDate, formatDateForBackend, getSingleCalendarDate } from "@/utils/formatters";
 import {
   buildCashCloseHistory,
   getCashCloseDayState,
@@ -35,7 +35,7 @@ export function CashClosesPage() {
 
   const range: CalendarDateRange = { from, to };
   const hasRange = Boolean(from || to);
-  const singleDate = from && to && from === to ? from : undefined;
+  const singleDate = getSingleCalendarDate(range);
   const hasMultiDayRange = hasRange && !singleDate;
 
   const setDetailSheetOpen = (isOpen: boolean) => {
@@ -107,7 +107,6 @@ export function CashClosesPage() {
             todayKey,
             figures,
             cashClose: panelCashCloses.find((cashClose) => cashClose.date === viewedDate),
-            // Con un rango filtrado la lista solo trae ese período: no hay último cierre completo que comparar.
             lastClose: hasRange ? undefined : cashCloses?.find((cashClose) => cashClose.date < todayKey),
             unclosedDates: singleDate ? [] : unclosedDays.map((day) => day.date),
           })

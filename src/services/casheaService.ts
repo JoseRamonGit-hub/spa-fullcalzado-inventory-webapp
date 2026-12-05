@@ -27,7 +27,6 @@ type FilterableOrdersQuery<TQuery> = {
   lte: (column: "sale_date", value: string) => TQuery;
 };
 
-/** Aplica el negocio, el estado y el rango de fechas de venta de una lista de órdenes. */
 function filterOrders<TQuery extends FilterableOrdersQuery<TQuery>>(
   query: TQuery,
   businessId: string,
@@ -73,7 +72,6 @@ export const casheaService = {
     return data;
   },
 
-  /** Ventas Cashea del día y anulaciones por devolución de ventas anteriores. */
   getOrdersForCashClose: async (businessId: string, date: string, closedAt?: string) => {
     const nextDay = new Date(`${date}T12:00:00Z`);
     nextDay.setUTCDate(nextDay.getUTCDate() + 1);
@@ -108,7 +106,6 @@ export const casheaService = {
     return readAllPages(query);
   },
 
-  /** Cuántas órdenes hay con cada filtro, contadas en la base sin traer las filas. */
   getOrderCounts: async <TKey extends string>(
     businessId: string,
     filters: Record<TKey, CasheaOrdersFilter>,
@@ -138,8 +135,17 @@ export const casheaService = {
     return data;
   },
 
-  getReceivableSummary: async (businessId: string, signal?: AbortSignal): Promise<CasheaReceivableSummary> => {
-    let query = supabase.rpc("get_cashea_receivable_summary", { p_business_id: businessId });
+  getReceivableSummary: async (
+    businessId: string,
+    range?: CalendarDateRange,
+    signal?: AbortSignal,
+  ): Promise<CasheaReceivableSummary> => {
+    const { from, to } = normalizeCalendarDateRange(range);
+    let query = supabase.rpc("get_cashea_receivable_summary", {
+      p_business_id: businessId,
+      p_from: from,
+      p_to: to,
+    });
     if (signal) query = query.abortSignal(signal);
 
     const { data, error } = await query.single();

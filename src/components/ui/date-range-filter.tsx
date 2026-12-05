@@ -13,7 +13,7 @@ import {
   parseCalendarDate,
 } from "@/utils/formatters";
 
-type DateRangeFilterProps = CalendarDateRange & {
+export type DateRangeFilterProps = CalendarDateRange & {
   onChange: (range: CalendarDateRange) => void;
   title?: string;
   placeholder?: string;
@@ -21,9 +21,7 @@ type DateRangeFilterProps = CalendarDateRange & {
   wrapperClassName?: string;
   disabled?: boolean;
   disabledReason?: string;
-  /** En móvil, cuando no hay rango activo muestra solo el ícono para ahorrar espacio en barras densas. */
   compactEmptyOnMobile?: boolean;
-  showPresets?: boolean;
 };
 
 export function DateRangeFilter({
@@ -37,7 +35,6 @@ export function DateRangeFilter({
   disabled = false,
   disabledReason,
   compactEmptyOnMobile = false,
-  showPresets = true,
 }: DateRangeFilterProps) {
   const disabledReasonId = useId();
   const normalized = normalizeCalendarDateRange({ from, to });
@@ -61,7 +58,7 @@ export function DateRangeFilter({
         title={title}
         selected={selected}
         disabled={disabled}
-        showPresets={showPresets}
+        showPresets
         onApply={({ from: nextFrom, to: nextTo }) =>
           onChange({
             from: formatCalendarDateForBackend(nextFrom),
@@ -74,7 +71,6 @@ export function DateRangeFilter({
             variant="outline"
             className={cn(
               filterTriggerClassName,
-              // El botón base fija el padding con has-[>svg]; hay que vencerlo ahí para dejar sitio a la ✕.
               isActive && "pe-9 has-[>svg]:pe-9",
               filterStateClassName(isActive),
               className,
@@ -100,7 +96,7 @@ export function DateRangeFilter({
           aria-label="Limpiar filtro de fecha"
           onClick={() => onChange({})}
         >
-          <X data-icon="inline-start" aria-hidden="true" />
+          <X aria-hidden="true" />
         </Button>
       ) : null}
       {disabled && disabledReason ? (

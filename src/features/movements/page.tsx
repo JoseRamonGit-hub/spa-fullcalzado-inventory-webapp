@@ -5,13 +5,14 @@ import { Topbar } from "./components/topbar";
 import { Route } from "@/routes/_app/movements";
 import { useNavigate } from "@tanstack/react-router";
 import type { CalendarDateRange } from "@/types";
+import { getSingleCalendarDate } from "@/utils/formatters";
 
 export function MovementsPage() {
   const { from, to } = Route.useSearch();
   const navigate = useNavigate({ from: "/movements" });
   const range: CalendarDateRange = { from, to };
   const hasRange = Boolean(from || to);
-  const isSingleDay = Boolean(from && to && from === to);
+  const isSingleDay = Boolean(getSingleCalendarDate(range));
 
   const setRange = (nextRange: CalendarDateRange) => {
     navigate({ search: (prev) => ({ ...prev, from: nextRange.from, to: nextRange.to }) });

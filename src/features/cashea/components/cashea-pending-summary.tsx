@@ -1,23 +1,35 @@
 import { MetricsSkeleton } from "@/components/ui/metrics-skeleton";
-import { useDashboardCasheaReceivable } from "@/features/dashboard/hooks/useDashboardMetrics";
 import { cn } from "@/lib/utils";
+import type { CasheaReceivableSummary } from "@/types";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays } from "../cashea-receivables";
 
 const MISSING_VALUE = "—";
 
-/** Lo que Cashea debe hoy al negocio, sin importar la pestaña, la búsqueda ni el rango que se esté mirando. */
-export function CasheaPendingSummary() {
-  const { data, isPending, isError } = useDashboardCasheaReceivable();
+type CasheaPendingSummaryProps = {
+  summary?: CasheaReceivableSummary | null;
+  isPending: boolean;
+  isError?: boolean;
+};
 
+export function CasheaPendingSummary({ summary, isPending, isError }: CasheaPendingSummaryProps) {
   if (isPending) return <MetricsSkeleton count={4} />;
 
-  const summary = isError ? null : data;
-  const ageDays = summary?.oldest_sale_date ? getCasheaOrderAgeDays(summary.oldest_sale_date) : null;
+  const resolvedSummary = isError ? null : (summary ?? null);
+  const ageDays = resolvedSummary?.oldest_sale_date ? getCasheaOrderAgeDays(resolvedSummary.oldest_sale_date) : null;
   const metrics = [
-    { label: "Saldo pendiente", value: summary ? formatCurrencyUSD(summary.financed_usd) : MISSING_VALUE },
-    { label: "Neto esperado", value: summary ? formatCurrencyUSD(summary.expected_net_usd) : MISSING_VALUE },
-    { label: "Órdenes pendientes", value: summary ? formatInteger(summary.orders_count) : MISSING_VALUE },
+    {
+      label: "Saldo pendiente",
+      value: resolvedSummary ? formatCurrencyUSD(resolvedSummary.financed_usd) : MISSING_VALUE,
+    },
+    {
+      label: "Neto esperado",
+      value: resolvedSummary ? formatCurrencyUSD(resolvedSummary.expected_net_usd) : MISSING_VALUE,
+    },
+    {
+      label: "Órdenes pendientes",
+      value: resolvedSummary ? formatInteger(resolvedSummary.orders_count) : MISSING_VALUE,
+    },
     { label: "La más antigua", value: ageDays == null ? MISSING_VALUE : formatCasheaAgeDays(ageDays) },
   ];
 

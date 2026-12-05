@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ProductDetailPage } from "./page";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
@@ -33,6 +33,15 @@ vi.mock("@/features/business/components/business-module-title", () => ({
 
 vi.mock("@/components/ui/overflow-tooltip", () => ({
   OverflowTooltip: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+}));
+
+vi.mock("@/components/ui/calendar", () => ({
+  Calendar: () => null,
+}));
+
+vi.mock("./components/product-stock-chart", () => ({
+  ProductStockChart: ({ points, isLoading }: { points: unknown[]; isLoading: boolean }) =>
+    isLoading ? null : points.length < 2 ? <div>Sin movimientos de stock en el período.</div> : null,
 }));
 
 vi.mock("@/features/inventory/hooks/useProductQueries", () => ({
@@ -137,6 +146,10 @@ describe("ProductDetailPage", () => {
     useBusinessStore.setState({ activeBusinessId: "business-1" });
   });
 
+  afterEach(() => {
+    act(() => useBusinessStore.getState().clear());
+  });
+
   it("shows the product identity, stock, active-rate price and latest sale", () => {
     render(<ProductDetailPage />);
 
@@ -184,7 +197,7 @@ describe("ProductDetailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Abrir acciones del producto FC-101" }));
     fireEvent.click(screen.getByRole("button", { name: "Editar datos del producto" }));
 
-    expect(document.querySelector('[aria-label="Editar producto"]')).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Editar producto", hidden: true })).toBeInTheDocument();
   });
 
   it("keeps product maintenance actions hidden from employees", () => {
@@ -203,7 +216,7 @@ describe("ProductDetailPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Abrir acciones del producto FC-101" }));
     fireEvent.click(screen.getByRole("button", { name: "Reactivar producto" }));
-    expect(document.querySelector('[aria-label="Reactivar producto"]')).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Reactivar producto", hidden: true })).toBeInTheDocument();
   });
 
   it("regresa a la pantalla anterior desde la que se abrió el detalle", () => {

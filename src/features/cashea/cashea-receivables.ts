@@ -1,5 +1,12 @@
-import type { CalendarDateRange, CasheaOrder, CasheaOrderStatus, CasheaOrdersFilter, CasheaVoidReason } from "@/types";
-import { formatDateForBackend, formatInteger, isCalendarDate } from "@/utils/formatters";
+import type {
+  CalendarDateRange,
+  CasheaOrder,
+  CasheaOrderStatus,
+  CasheaOrdersFilter,
+  CasheaReceivableSummary,
+  CasheaVoidReason,
+} from "@/types";
+import { formatDateForBackend, formatInteger, isCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 import { normalizeSearchValue } from "@/utils/search";
 
 export const casheaStatusFilters = ["pending", "collected", "voided", "all"] as const;
@@ -61,10 +68,7 @@ export function resolveCasheaOrdersFilter(
 ): CasheaOrdersFilter {
   const statusFilter = search.status ?? DEFAULT_CASHEA_STATUS_FILTER;
   const status = statusFilter === "all" ? null : statusFilter;
-  let from = isCalendarDate(search.from) ? search.from : undefined;
-  let to = isCalendarDate(search.to) ? search.to : undefined;
-
-  if (from && to && from > to) [from, to] = [to, from];
+  const { from, to } = normalizeCalendarDateRange(search);
 
   if (from || to) return { status, from, to };
   if (status === "pending") return { status };
@@ -83,14 +87,12 @@ export function formatCasheaAgeDays(days: number | null) {
   return `${formatInteger(days)} ${days === 1 ? "día" : "días"}`;
 }
 
-/** Desde esta Antigüedad una orden Pendiente se resalta: Cashea ya está tardando en depositarla. */
 export const CASHEA_LATE_ORDER_DAYS = 15;
 
 export function isCasheaOrderLate(order: Pick<CasheaOrder, "status">, ageDays: number | null) {
   return order.status === "pending" && ageDays != null && ageDays >= CASHEA_LATE_ORDER_DAYS;
 }
 
-/** Comisión Cashea de una orden: lo que separa el Monto financiado del Neto esperado. */
 export function getCasheaCommissionUsd(order: Pick<CasheaOrder, "financed_usd" | "expected_net_usd">) {
   return (Math.round(order.financed_usd * 100) - Math.round(order.expected_net_usd * 100)) / 100;
 }
@@ -103,7 +105,6 @@ export type CasheaOrdersTotals = {
 
 type SummableCasheaOrder = Pick<CasheaOrder, "status" | "financed_usd" | "expected_net_usd">;
 
-/** Suma en centavos para que muchas órdenes no acumulen error de redondeo. */
 export function sumCasheaOrders(orders: readonly SummableCasheaOrder[]): CasheaOrdersTotals {
   let financedCents = 0;
   let expectedNetCents = 0;
@@ -120,7 +121,27 @@ export function getCasheaPendingSummary(orders: readonly SummableCasheaOrder[]):
   return sumCasheaOrders(orders.filter((order) => order.status === "pending"));
 }
 
-/** Busca por número de orden o de factura. */
+export function summarizePendingCasheaOrders(
+  orders: readonly Pick<CasheaOrder, "status" | "financed_usd" | "expected_net_usd" | "sale_date">[],
+): CasheaReceivableSummary {
+  const pending = orders.filter((order) => order.status === "pending");
+  const totals = sumCasheaOrders(pending);
+  let oldestSaleDate: string | null = null;
+
+  for (const order of pending) {
+    if (oldestSaleDate == null || order.sale_date < oldestSaleDate) {
+      oldestSaleDate = order.sale_date;
+    }
+  }
+
+  return {
+    orders_count: totals.count,
+    financed_usd: totals.financedUsd,
+    expected_net_usd: totals.expectedNetUsd,
+    oldest_sale_date: oldestSaleDate,
+  };
+}
+
 export function searchCasheaOrders<TOrder extends Pick<CasheaOrder, "order_number" | "invoice_number">>(
   orders: TOrder[],
   search: string,

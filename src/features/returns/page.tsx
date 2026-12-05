@@ -9,7 +9,7 @@ import { Route } from "@/routes/_app/returns";
 import { useNavigate } from "@tanstack/react-router";
 import type { ExpandedState, OnChangeFn } from "@tanstack/react-table";
 import { useState } from "react";
-import { formatDateTime } from "@/utils/formatters";
+import { formatDateTime, getSingleCalendarDate } from "@/utils/formatters";
 import type { CalendarDateRange, Return } from "@/types";
 import { returnTypeLabels } from "./return-display";
 
@@ -18,7 +18,7 @@ export function ReturnsPage() {
   const navigate = useNavigate({ from: "/returns" });
   const [expanded, setExpanded] = useState<ExpandedState>({});
   const hasRange = Boolean(from || to);
-  const isSingleDay = Boolean(from && to && from === to);
+  const isSingleDay = Boolean(getSingleCalendarDate({ from, to }));
 
   const handleExpandedChange: OnChangeFn<ExpandedState> = (updater) => {
     setExpanded((prev) => (typeof updater === "function" ? updater(prev) : updater));

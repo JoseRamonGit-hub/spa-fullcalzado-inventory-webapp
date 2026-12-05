@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(7);
+SELECT plan(12);
 
 SELECT set_config('app.suppress_log_entry', 'true', true);
 
@@ -52,12 +52,12 @@ VALUES
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
 SELECT ok(
-  NOT has_function_privilege('anon', 'public.get_cashea_receivable_summary(uuid)', 'EXECUTE'),
+  NOT has_function_privilege('anon', 'public.get_cashea_receivable_summary(uuid, date, date)', 'EXECUTE'),
   'anon no puede ejecutar get_cashea_receivable_summary'
 );
 
 SELECT ok(
-  NOT has_function_privilege('anon', 'private.get_cashea_receivable_summary(uuid)', 'EXECUTE'),
+  NOT has_function_privilege('anon', 'private.get_cashea_receivable_summary(uuid, date, date)', 'EXECUTE'),
   'anon no puede ejecutar private.get_cashea_receivable_summary'
 );
 
@@ -99,6 +99,36 @@ SELECT results_eq(
   $$ SELECT * FROM public.get_cashea_receivable_summary('3e000000-0000-0000-0000-000000000001') $$,
   $$ VALUES (45.75::numeric, 32.94::numeric, 2, '2026-02-27'::date) $$,
   'El empleado lee el saldo, el neto esperado, la cantidad y la venta Pendiente más antigua de su negocio'
+);
+
+SELECT results_eq(
+  $$ SELECT * FROM public.get_cashea_receivable_summary('3e000000-0000-0000-0000-000000000001', '2026-03-01', null) $$,
+  $$ VALUES (25.50::numeric, 18.36::numeric, 1, '2026-03-05'::date) $$,
+  'Filtrar con p_from solo incluye pendientes desde esa fecha y actualiza la más antigua'
+);
+
+SELECT results_eq(
+  $$ SELECT * FROM public.get_cashea_receivable_summary('3e000000-0000-0000-0000-000000000001', null, '2026-02-28') $$,
+  $$ VALUES (20.25::numeric, 14.58::numeric, 1, '2026-02-27'::date) $$,
+  'Filtrar con p_to solo incluye pendientes hasta esa fecha'
+);
+
+SELECT results_eq(
+  $$ SELECT * FROM public.get_cashea_receivable_summary('3e000000-0000-0000-0000-000000000001', '2026-03-05', '2026-03-05') $$,
+  $$ VALUES (25.50::numeric, 18.36::numeric, 1, '2026-03-05'::date) $$,
+  'Filtrar una sola fecha incluye solo las pendientes de ese día'
+);
+
+SELECT results_eq(
+  $$ SELECT * FROM public.get_cashea_receivable_summary('3e000000-0000-0000-0000-000000000001', '2026-02-27', '2026-03-05') $$,
+  $$ VALUES (45.75::numeric, 32.94::numeric, 2, '2026-02-27'::date) $$,
+  'Los límites p_from y p_to son inclusivos'
+);
+
+SELECT results_eq(
+  $$ SELECT * FROM public.get_cashea_receivable_summary('3e000000-0000-0000-0000-000000000001', '2026-03-06', '2026-03-10') $$,
+  $$ VALUES (0::numeric, 0::numeric, 0, null::date) $$,
+  'Un rango sin pendientes devuelve ceros y fecha null aunque existan pendientes fuera del rango'
 );
 
 SELECT throws_ok(

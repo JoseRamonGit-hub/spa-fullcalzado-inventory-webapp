@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { Business, CasheaOrderInput, User } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
@@ -92,17 +92,6 @@ function createWrapper() {
 }
 
 describe("ConfirmSaleDialog", () => {
-  beforeAll(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class ResizeObserver {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-  });
-
   beforeEach(() => {
     useAuthStore.setState({ user });
     useBusinessStore.setState({ userId: USER_ID, activeBusinessId: BUSINESS_ID });

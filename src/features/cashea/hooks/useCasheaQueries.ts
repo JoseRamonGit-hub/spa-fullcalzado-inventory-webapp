@@ -2,7 +2,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { casheaService } from "@/services/casheaService";
 import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter } from "@/types";
-import { formatDateForBackend } from "@/utils/formatters";
+import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 import { casheaStatusFilters, resolveCasheaOrdersFilter, type CasheaStatusFilter } from "../cashea-receivables";
 
 export const casheaKeys = {
@@ -19,6 +19,10 @@ export const casheaKeys = {
     [...casheaKeys.orders(businessId), "counts", filters] as const,
   collectionStatus: (businessId: string | null, range?: CalendarDateRange) =>
     [...casheaKeys.business(businessId), "collection-status", { from: range?.from, to: range?.to }] as const,
+  receivableSummary: (businessId: string | null, range?: CalendarDateRange) => {
+    const { from, to } = normalizeCalendarDateRange(range);
+    return [...casheaKeys.business(businessId), "receivable-summary", { from, to }] as const;
+  },
   saleTotal: (businessId: string | null, saleId: string) =>
     [...casheaKeys.business(businessId), "sale-total", saleId] as const,
   deposit: (businessId: string | null, depositId: string) =>
@@ -56,7 +60,6 @@ export function useCasheaOrdersForCashClose(date?: string, closedAt?: string) {
   });
 }
 
-/** Órdenes de cada pestaña de estado, cada una con el periodo que aplicaría al elegirla. */
 export function useCasheaOrderCounts(range: CalendarDateRange, enabled = true) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
   const filters = Object.fromEntries(
@@ -76,6 +79,20 @@ export function useCasheaCollectionStatus(range?: CalendarDateRange) {
   return useQuery({
     queryKey: casheaKeys.collectionStatus(businessId, range),
     queryFn: businessId ? () => casheaService.getCollectionStatus(businessId, range) : skipToken,
+  });
+}
+
+export function useCasheaReceivableSummary(range?: CalendarDateRange, enabled = true) {
+  const businessId = useBusinessStore((state) => state.activeBusinessId);
+  const normalized = normalizeCalendarDateRange(range);
+
+  return useQuery({
+    queryKey: casheaKeys.receivableSummary(businessId, normalized),
+    queryFn: businessId
+      ? ({ signal }) => casheaService.getReceivableSummary(businessId, normalized, signal)
+      : skipToken,
+    enabled,
+    staleTime: 30_000,
   });
 }
 
