@@ -10,7 +10,7 @@ import type {
   ProductStockAlertType,
   UpdateProductCatalogPayload,
 } from "@/types/index";
-import { normalizeCalendarDateRange } from "@/utils/formatters";
+import { getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 
 const ALL_MATCHING_PRODUCTS_LIMIT = 2_147_483_647;
 
@@ -20,8 +20,9 @@ export const productsService = {
     range?: CalendarDateRange,
     stockStatus?: ProductStockAlertType,
   ): Promise<InventoryProduct[]> => {
-    const { from, to } = normalizeCalendarDateRange(range);
-    const singleDate = from && to && from === to ? from : undefined;
+    const normalized = normalizeCalendarDateRange(range);
+    const { from, to } = normalized;
+    const singleDate = getSingleCalendarDate(normalized);
 
     if (stockStatus) {
       const { data, error } = await supabase.rpc("get_product_stock_alerts", {

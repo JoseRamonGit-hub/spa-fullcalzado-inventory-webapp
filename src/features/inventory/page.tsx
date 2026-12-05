@@ -10,6 +10,7 @@ import { ToggleStatusModal } from "./components/toggle-status-modal";
 import { MobileActionDrawer } from "./components/mobile-action-drawer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { CalendarDateRange, Product } from "@/types";
+import { getSingleCalendarDate } from "@/utils/formatters";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
 import { Route } from "@/routes/_app/inventory";
@@ -21,7 +22,7 @@ export function InventoryPage() {
   const { from, to, status } = Route.useSearch();
   const effectiveRange: CalendarDateRange = status ? {} : { from, to };
   const hasDateFilter = Boolean(effectiveRange.from || effectiveRange.to);
-  const isSingleDay = Boolean(effectiveRange.from && effectiveRange.to && effectiveRange.from === effectiveRange.to);
+  const isSingleDay = Boolean(getSingleCalendarDate(effectiveRange));
   const navigate = useNavigate({ from: "/inventory" });
   const stockStatusFilterRef = useRef<HTMLSelectElement>(null);
 

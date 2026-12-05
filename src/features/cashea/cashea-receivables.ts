@@ -1,5 +1,5 @@
 import type { CalendarDateRange, CasheaOrder, CasheaOrderStatus, CasheaOrdersFilter, CasheaVoidReason } from "@/types";
-import { formatDateForBackend, formatInteger, isCalendarDate } from "@/utils/formatters";
+import { formatDateForBackend, formatInteger, isCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 import { normalizeSearchValue } from "@/utils/search";
 
 export const casheaStatusFilters = ["pending", "collected", "voided", "all"] as const;
@@ -61,10 +61,7 @@ export function resolveCasheaOrdersFilter(
 ): CasheaOrdersFilter {
   const statusFilter = search.status ?? DEFAULT_CASHEA_STATUS_FILTER;
   const status = statusFilter === "all" ? null : statusFilter;
-  let from = isCalendarDate(search.from) ? search.from : undefined;
-  let to = isCalendarDate(search.to) ? search.to : undefined;
-
-  if (from && to && from > to) [from, to] = [to, from];
+  const { from, to } = normalizeCalendarDateRange(search);
 
   if (from || to) return { status, from, to };
   if (status === "pending") return { status };

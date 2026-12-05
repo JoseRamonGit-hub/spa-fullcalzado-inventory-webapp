@@ -4,6 +4,8 @@
  * across the application, localized to Venezuela (es-VE, America/Caracas).
  */
 
+import type { CalendarDateRange } from "@/types";
+
 // ============================================================================
 // Constants & Configuration
 // ============================================================================
@@ -168,13 +170,18 @@ export function parseCalendarDate(value: string | undefined): Date | undefined {
 }
 
 /** Normalizes a calendar date range, discarding invalid values and ordering from <= to. */
-export function normalizeCalendarDateRange(range?: { from?: string; to?: string }): { from?: string; to?: string } {
+export function normalizeCalendarDateRange(range?: CalendarDateRange): CalendarDateRange {
   let from = isCalendarDate(range?.from) ? range.from : undefined;
   let to = isCalendarDate(range?.to) ? range.to : undefined;
 
   if (from && to && from > to) [from, to] = [to, from];
 
   return { from, to };
+}
+
+/** Returns the calendar date when a range represents a single day (`from === to`). */
+export function getSingleCalendarDate(range?: CalendarDateRange): string | undefined {
+  return range?.from && range.to && range.from === range.to ? range.from : undefined;
 }
 
 /** Counts inclusive calendar days between two YYYY-MM-DD dates. */

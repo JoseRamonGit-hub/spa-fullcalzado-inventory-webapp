@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import type { CalendarDateRange, ProcessReturnPayload, Return, ReturnWithRelations } from "@/types/index";
 import type { Json } from "@/types/supabase";
-import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
+import { formatDateForBackend, getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 import { readAllPages } from "./readAllPages";
 
 const RETURN_WITH_RELATIONS_SELECT =
@@ -39,7 +39,7 @@ export const returnsService = {
     if (normalized.from || normalized.to) {
       if (normalized.from) query = query.gte("date", normalized.from);
       if (normalized.to) query = query.lte("date", normalized.to);
-      if (closedAt && normalized.from && normalized.from === normalized.to) {
+      if (closedAt && getSingleCalendarDate(normalized)) {
         query = query.lte("created_at", closedAt);
       }
       return readAllPages(query.order("id"));

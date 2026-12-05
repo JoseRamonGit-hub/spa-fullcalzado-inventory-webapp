@@ -13,7 +13,7 @@ import { useDialogTarget } from "@/hooks/use-dialog-target";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { AttachCasheaOrderDialog } from "@/features/cashea/components/attach-cashea-order-dialog";
 import type { CalendarDateRange } from "@/types";
-import { formatDateForBackend } from "@/utils/formatters";
+import { formatDateForBackend, getSingleCalendarDate } from "@/utils/formatters";
 import type { TransactionsTableMeta } from "./columns";
 import { canAttachCasheaOrder, groupSaleRows } from "./sales-display";
 
@@ -23,7 +23,7 @@ export function TransactionsPage() {
   const navigate = useNavigate({ from: "/transactions" });
   const range: CalendarDateRange = { from, to };
   const hasRange = Boolean(from || to);
-  const isSingleDay = Boolean(from && to && from === to);
+  const isSingleDay = Boolean(getSingleCalendarDate(range));
 
   const setRange = (nextRange: CalendarDateRange) => {
     navigate({ search: (prev) => ({ ...prev, from: nextRange.from, to: nextRange.to }) });
