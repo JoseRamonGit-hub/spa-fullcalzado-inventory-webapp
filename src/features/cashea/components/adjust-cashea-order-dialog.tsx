@@ -24,17 +24,7 @@ type AdjustCasheaOrderDialogProps = {
 
 export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustCasheaOrderDialogProps) {
   const { data: saleTotalUsd = null, isPending: isSaleTotalPending } = useCasheaSaleTotal(order.sale_id);
-  const orderForm = useConfirmableCasheaOrderForm(
-    saleTotalUsd,
-    toCasheaOrderDraft(order),
-    order.coupon_usd
-      ? {
-          amountUsd: order.coupon_usd,
-          planUsd: order.total_usd - order.coupon_usd,
-          initialAmountUsd: order.initial_coupon_usd,
-        }
-      : null,
-  );
+  const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, toCasheaOrderDraft(order));
   const adjustMutation = useAdjustCasheaOrder();
   const { note, noteField } = useCasheaNoteField({
     requiredMessage: "Escribe una nota para el ajuste",
@@ -90,7 +80,7 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
         </div>
       </section>
 
-      <CasheaOrderFormCard showLogo={false} orderForm={orderForm} disabled={adjustMutation.isPending} />
+      <CasheaOrderFormCard showLogo={false} editableCoupon orderForm={orderForm} disabled={adjustMutation.isPending} />
 
       {noteField}
     </ModalConfirmDialog>

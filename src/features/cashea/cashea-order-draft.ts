@@ -7,6 +7,7 @@ export type CasheaOrderDraft = {
   totalUsd: string;
   paidTodayUsd: string;
   financedUsd: string;
+  couponUsd?: string;
   initialCouponUsd?: string;
 };
 
@@ -18,6 +19,7 @@ export const EMPTY_CASHEA_ORDER_DRAFT: CasheaOrderDraft = {
   totalUsd: "",
   paidTodayUsd: "",
   financedUsd: "",
+  couponUsd: "",
   initialCouponUsd: "",
 };
 
@@ -30,7 +32,8 @@ export function toCasheaOrderDraft(order: CasheaOrderInput): CasheaOrderDraft {
     totalUsd: formatDraftAmount(order.total_usd),
     paidTodayUsd: formatDraftAmount(order.paid_today_usd),
     financedUsd: formatDraftAmount(order.financed_usd),
-    initialCouponUsd: (order.initial_coupon_usd ?? 0) > 0 ? formatDraftAmount(order.initial_coupon_usd ?? 0) : "",
+    couponUsd: order.coupon_usd ? formatDraftAmount(order.coupon_usd) : "",
+    initialCouponUsd: order.coupon_usd ? formatDraftAmount(order.initial_coupon_usd ?? 0) : "",
   };
 }
 
@@ -50,7 +53,7 @@ export type CasheaOrderEvaluation = {
   fieldErrors: Partial<Record<CasheaOrderDraftField, string>>;
   /** Total de la orden interpretado, cuando es un monto válido. */
   orderTotalUsd: number | null;
-  /** Inicial + Monto financiado, cuando ambos son válidos. */
+  /** Suma de la Inicial, el cupón en inicial y el Monto financiado, cuando son válidos. */
   sumUsd: number | null;
   /** Suma menos el total de la orden, cuando los tres montos son válidos. */
   sumDifferenceUsd: number | null;
@@ -72,10 +75,11 @@ export const DRAFT_MESSAGES = {
   tooManyDecimals: "Máximo dos decimales",
   mustBePositive: "Debe ser mayor a 0",
   mustNotBeNegative: "No puede ser negativa",
-  initialCouponMustNotBeNegative: "No puede ser negativo",
+  couponMustNotBeNegative: "No puede ser negativo",
+  couponExceedsTotal: "No puede superar el total de la orden",
   initialCouponExceedsCoupon: "No puede superar el cupón",
   financedExceedsSale: "No puede superar el total de la venta",
-  receivableExceedsSale: "Monto financiado + cupón inicial supera el total de la venta",
+  receivableExceedsSale: "Con el cupón, supera el total de la venta",
   sumMismatch: "Inicial + Monto financiado no cuadra con el total",
   sumWithCouponMismatch: "Inicial + Cupón inicial + Monto financiado no cuadra con el total",
 } as const;
@@ -131,11 +135,7 @@ export function calculateFinancedUsd(totalUsd: string, paidTodayUsd: string, ini
  * Aplica las reglas de REQ-001 a los datos que escribe el cajero. La RPC repite estas reglas:
  * el formulario no es la autoridad.
  */
-export function evaluateCasheaOrderDraft(
-  draft: CasheaOrderDraft,
-  saleTotalUsd: number | null,
-  couponUsd: number | null = null,
-): CasheaOrderEvaluation {
+export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: number | null): CasheaOrderEvaluation {
   const fieldErrors: CasheaOrderEvaluation["fieldErrors"] = {};
 
   const orderNumberError = validateText(draft.orderNumber);
@@ -147,8 +147,11 @@ export function evaluateCasheaOrderDraft(
   const total = parseAmount(draft.totalUsd);
   const paidToday = parseAmount(draft.paidTodayUsd);
   const financed = parseAmount(draft.financedUsd);
+  const rawCoupon = (draft.couponUsd ?? "").trim();
+  const coupon = rawCoupon === "" ? { cents: 0 } : parseAmount(rawCoupon);
   const rawInitialCoupon = (draft.initialCouponUsd ?? "").trim();
-  const initialCoupon = rawInitialCoupon === "" ? { cents: 0 } : parseAmount(rawInitialCoupon);
+  const hasCoupon = "cents" in coupon && coupon.cents > 0;
+  const initialCoupon = rawInitialCoupon === "" && !hasCoupon ? { cents: 0 } : parseAmount(rawInitialCoupon);
 
   if ("error" in total) fieldErrors.totalUsd = total.error;
   else if (total.cents <= 0) fieldErrors.totalUsd = DRAFT_MESSAGES.mustBePositive;
@@ -156,10 +159,14 @@ export function evaluateCasheaOrderDraft(
   if ("error" in paidToday) fieldErrors.paidTodayUsd = paidToday.error;
   else if (paidToday.cents < 0) fieldErrors.paidTodayUsd = DRAFT_MESSAGES.mustNotBeNegative;
 
-  const couponCents = couponUsd == null ? null : toCents(couponUsd);
+  if ("error" in coupon) fieldErrors.couponUsd = coupon.error;
+  else if (coupon.cents < 0) fieldErrors.couponUsd = DRAFT_MESSAGES.couponMustNotBeNegative;
+  else if (hasCoupon && "cents" in total && coupon.cents > total.cents)
+    fieldErrors.couponUsd = DRAFT_MESSAGES.couponExceedsTotal;
+
   if ("error" in initialCoupon) fieldErrors.initialCouponUsd = initialCoupon.error;
-  else if (initialCoupon.cents < 0) fieldErrors.initialCouponUsd = DRAFT_MESSAGES.initialCouponMustNotBeNegative;
-  else if (couponCents !== null && initialCoupon.cents > couponCents)
+  else if (initialCoupon.cents < 0) fieldErrors.initialCouponUsd = DRAFT_MESSAGES.couponMustNotBeNegative;
+  else if ("cents" in coupon && initialCoupon.cents > coupon.cents)
     fieldErrors.initialCouponUsd = DRAFT_MESSAGES.initialCouponExceedsCoupon;
 
   const initialCouponCents = "cents" in initialCoupon ? initialCoupon.cents : null;
@@ -187,14 +194,22 @@ export function evaluateCasheaOrderDraft(
 
   const isValid = Object.keys(fieldErrors).length === 0 && sumError === null;
   const order =
-    isValid && "cents" in total && "cents" in paidToday && "cents" in financed && initialCouponCents !== null
+    isValid &&
+    "cents" in total &&
+    "cents" in paidToday &&
+    "cents" in financed &&
+    "cents" in coupon &&
+    initialCouponCents !== null
       ? {
           order_number: draft.orderNumber.trim(),
           invoice_number: draft.invoiceNumber.trim(),
           total_usd: fromCents(total.cents),
           paid_today_usd: fromCents(paidToday.cents),
           financed_usd: fromCents(financed.cents),
-          ...(initialCouponCents > 0 && { initial_coupon_usd: fromCents(initialCouponCents) }),
+          ...(coupon.cents > 0 && {
+            coupon_usd: fromCents(coupon.cents),
+            initial_coupon_usd: fromCents(initialCouponCents),
+          }),
         }
       : null;
 

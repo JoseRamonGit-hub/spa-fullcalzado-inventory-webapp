@@ -101,6 +101,9 @@ export function ConfirmSaleDialog({
 
           <dl>
             <CasheaAmountRow emphasized label="Inicial" value={formatCurrencyUSD(casheaOrder.paid_today_usd)} />
+            {casheaOrder.initial_coupon_usd != null && casheaOrder.initial_coupon_usd > 0 && (
+              <CasheaAmountRow label="Cupón en inicial" value={formatCurrencyUSD(casheaOrder.initial_coupon_usd)} />
+            )}
             <CasheaAmountRow label="Monto financiado" value={formatCurrencyUSD(casheaOrder.financed_usd)} />
             <CasheaAmountRow
               label="Total de la orden"

@@ -19,7 +19,7 @@ export function PasteCasheaSummaryButton({ orderForm, disabled = false }: PasteC
       if (filled === 0) {
         toast.error("No se reconocieron datos. Copia el resumen de la orden en Cashea y vuelve a pegarlo.");
       } else {
-        toast.success(`Datos pegados: ${filled} de 5 campos. Revisa la orden.`);
+        toast.success("Datos pegados. Revisa la orden.");
       }
     } catch {
       toast.error(CLIPBOARD_ERROR_MESSAGE);

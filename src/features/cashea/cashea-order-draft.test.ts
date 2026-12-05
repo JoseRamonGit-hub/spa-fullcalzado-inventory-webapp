@@ -134,11 +134,11 @@ describe("evaluateCasheaOrderDraft", () => {
         invoiceNumber: "0029",
         totalUsd: "89.00",
         paidTodayUsd: "31.60",
+        couponUsd: "10.00",
         initialCouponUsd: "4.00",
         financedUsd: "53.40",
       },
       89,
-      10,
     );
 
     expect(evaluation.fieldErrors).toEqual({});
@@ -149,25 +149,38 @@ describe("evaluateCasheaOrderDraft", () => {
       total_usd: 89,
       paid_today_usd: 31.6,
       financed_usd: 53.4,
+      coupon_usd: 10,
       initial_coupon_usd: 4,
     });
   });
 
   it("rechaza un cupón inicial mayor al cupón de la orden o que haga superar la venta", () => {
     const exceedsCoupon = evaluateCasheaOrderDraft(
-      { ...VALID_DRAFT, totalUsd: "89", paidTodayUsd: "31.60", initialCouponUsd: "12", financedUsd: "45.40" },
+      {
+        ...VALID_DRAFT,
+        totalUsd: "89",
+        paidTodayUsd: "31.60",
+        couponUsd: "10",
+        initialCouponUsd: "12",
+        financedUsd: "45.40",
+      },
       89,
-      10,
     );
     expect(exceedsCoupon.fieldErrors.initialCouponUsd).toBe("No puede superar el cupón");
     expect(exceedsCoupon.order).toBeNull();
 
     const exceedsSale = evaluateCasheaOrderDraft(
-      { ...VALID_DRAFT, totalUsd: "89", paidTodayUsd: "31.60", initialCouponUsd: "4", financedUsd: "53.40" },
+      {
+        ...VALID_DRAFT,
+        totalUsd: "89",
+        paidTodayUsd: "31.60",
+        couponUsd: "10",
+        initialCouponUsd: "4",
+        financedUsd: "53.40",
+      },
       55,
-      10,
     );
-    expect(exceedsSale.fieldErrors.financedUsd).toBe("Monto financiado + cupón inicial supera el total de la venta");
+    expect(exceedsSale.fieldErrors.financedUsd).toBe("Con el cupón, supera el total de la venta");
     expect(exceedsSale.order).toBeNull();
   });
 });

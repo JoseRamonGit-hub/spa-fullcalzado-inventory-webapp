@@ -162,6 +162,13 @@ describe("ConfirmSaleDialog", () => {
       expect(screen.getByRole("button", { name: "Registrar venta" })).toBeEnabled();
     });
 
+    it("desglosa el cupón en inicial que completa el total de la orden", () => {
+      renderCasheaDialog({ order: { ...casheaOrder, coupon_usd: 10, initial_coupon_usd: 4, financed_usd: 46 } });
+
+      const coupon = screen.getByText("Cupón en inicial").closest("div");
+      expect(within(coupon!).getByText(formatCurrencyUSD(4))).toBeInTheDocument();
+    });
+
     it("exige confirmar la advertencia cuando el total de la orden difiere del total de la venta", () => {
       renderCasheaDialog({
         casheaSaleTotalMismatch: true,
