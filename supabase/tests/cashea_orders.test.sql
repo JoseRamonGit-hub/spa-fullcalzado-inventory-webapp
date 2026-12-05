@@ -6,7 +6,7 @@
 
 BEGIN;
 
-SELECT plan(41);
+SELECT plan(42);
 SELECT set_config('app.suppress_log_entry', 'true', true);
 
 INSERT INTO public.products (id, business_id, code, description, stock, price_usd, active)
@@ -103,6 +103,18 @@ SELECT set_config(
 SELECT is(
   (SELECT coupon_usd FROM public.cashea_orders WHERE sale_id = current_setting('test.cashea_sale_id')::uuid),
   10::numeric, 'La venta conserva el importe del cupón'
+);
+
+SELECT is(
+  (
+    SELECT o.created_at = s.created_at AND o.attached_at IS NULL
+    FROM public.cashea_orders o
+    JOIN public.sales s ON s.business_id = o.business_id AND s.id = o.sale_id
+    WHERE o.business_id = '10000000-0000-0000-0000-000000000001'
+      AND o.sale_id = current_setting('test.cashea_sale_id')::uuid
+  ),
+  true,
+  'Una Venta Cashea creada en el momento comparte el created_at de la venta y deja attached_at en null'
 );
 
 SELECT results_eq(

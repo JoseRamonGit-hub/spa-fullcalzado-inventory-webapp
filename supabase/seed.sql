@@ -1348,15 +1348,17 @@ BEGIN
   WHERE created_at = now()
     AND id NOT IN (SELECT id FROM seed_preexisting_now_rows WHERE table_name = 'inventory_movements');
 
-  -- La orden conserva la fecha de su Venta: al asociarla a una venta de otro
-  -- día, sale_date no es el día de la asociación.
+  -- La orden conserva la fecha y hora de su Venta: al asociarla después,
+  -- created_at y sale_date siguen siendo los de la venta y attached_at marca
+  -- cuándo se asoció.
   UPDATE public.cashea_orders o
-  SET created_at = v_at, sale_date = s.date
+  SET created_at = s.created_at, sale_date = s.date
   FROM public.sales s
   WHERE o.created_at = now()
     AND s.business_id = o.business_id
     AND s.id = o.sale_id;
 
+  UPDATE public.cashea_orders SET attached_at = v_at WHERE attached_at = now();
   UPDATE public.cashea_orders SET voided_at = v_at WHERE voided_at = now();
   UPDATE public.cashea_orders SET collected_at = v_at WHERE collected_at = now();
   UPDATE public.cashea_deposits SET created_at = v_at WHERE created_at = now();

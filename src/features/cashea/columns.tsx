@@ -15,6 +15,11 @@ import { CasheaOrderStatusBadge } from "./components/cashea-order-status-badge";
 
 const columnHelper = createColumnHelper<DataTableFeatures, CasheaOrder>();
 
+function compareOrderTimestamps(a: string, b: string) {
+  const diff = Date.parse(a) - Date.parse(b);
+  return Number.isNaN(diff) ? a.localeCompare(b) : diff;
+}
+
 export type CasheaTableMeta = {
   selectedOrderIds: ReadonlySet<string>;
   onSelectOrders: (orders: CasheaOrder[], selected: boolean) => void;
@@ -104,6 +109,8 @@ const dataColumns = [
   }),
   columnHelper.accessor("created_at", {
     enableSorting: true,
+    sortDescFirst: true,
+    sortFn: (rowA, rowB) => compareOrderTimestamps(rowA.original.created_at, rowB.original.created_at),
     header: ({ column }) => <DataTableColumnHeader column={column} title="Fecha y hora" />,
     cell: ({ getValue }) => (
       <span className="tabular-value text-muted-foreground text-xs">{formatDateTime(getValue()) || "—"}</span>

@@ -177,6 +177,7 @@ export function CasheaPage() {
       <DataTable
         columns={getCasheaColumns({ isAdmin })}
         data={visibleOrders}
+        initialSorting={[{ id: "created_at", desc: true }]}
         isLoading={tableQuery.isLoading}
         errorState={
           tableError

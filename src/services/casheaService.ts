@@ -63,13 +63,10 @@ export const casheaService = {
 
   getOrders: async (businessId: string, filter: CasheaOrdersFilter): Promise<CasheaOrder[]> => {
     const query = filterOrders(supabase.from("cashea_orders").select("*"), businessId, filter)
-      .order("sale_date", { ascending: false })
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
 
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
-    return data;
+    return readAllPages(query);
   },
 
   getOrdersForCashClose: async (businessId: string, date: string, closedAt?: string) => {
@@ -98,10 +95,11 @@ export const casheaService = {
       )
       .eq("business_id", businessId)
       .or(`${sales},and(${reversals.join(",")})`)
-      .order("sale_date", { ascending: false })
       .order("created_at", { ascending: false })
-      .order("id");
-    if (closedAt) query.lte("created_at", closedAt);
+      .order("id", { ascending: false });
+    if (closedAt && cutoff) {
+      query.lte("created_at", closedAt).or(`attached_at.is.null,attached_at.lte.${cutoff}`);
+    }
 
     return readAllPages(query);
   },
