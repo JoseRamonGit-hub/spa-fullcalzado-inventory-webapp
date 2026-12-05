@@ -2,22 +2,25 @@ import { MetricsSkeleton } from "@/components/ui/metrics-skeleton";
 import { cn } from "@/lib/utils";
 import type { CasheaReceivableSummary } from "@/types";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
-import { formatCasheaAgeDays, getCasheaOrderAgeDays } from "../cashea-receivables";
 
 const MISSING_VALUE = "—";
 
 type CasheaPendingSummaryProps = {
+  totalSalesUsd?: number | null;
   summary?: CasheaReceivableSummary | null;
   isPending: boolean;
   isError?: boolean;
 };
 
-export function CasheaPendingSummary({ summary, isPending, isError }: CasheaPendingSummaryProps) {
+export function CasheaPendingSummary({ totalSalesUsd, summary, isPending, isError }: CasheaPendingSummaryProps) {
   if (isPending) return <MetricsSkeleton count={4} />;
 
   const resolvedSummary = isError ? null : (summary ?? null);
-  const ageDays = resolvedSummary?.oldest_sale_date ? getCasheaOrderAgeDays(resolvedSummary.oldest_sale_date) : null;
   const metrics = [
+    {
+      label: "Ventas totales",
+      value: totalSalesUsd != null ? formatCurrencyUSD(totalSalesUsd) : MISSING_VALUE,
+    },
     {
       label: "Saldo pendiente",
       value: resolvedSummary ? formatCurrencyUSD(resolvedSummary.financed_usd) : MISSING_VALUE,
@@ -30,7 +33,6 @@ export function CasheaPendingSummary({ summary, isPending, isError }: CasheaPend
       label: "Órdenes pendientes",
       value: resolvedSummary ? formatInteger(resolvedSummary.orders_count) : MISSING_VALUE,
     },
-    { label: "La más antigua", value: ageDays == null ? MISSING_VALUE : formatCasheaAgeDays(ageDays) },
   ];
 
   return (

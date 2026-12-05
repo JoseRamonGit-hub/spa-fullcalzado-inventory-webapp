@@ -117,6 +117,16 @@ export function sumCasheaOrders(orders: readonly SummableCasheaOrder[]): CasheaO
   return { count: orders.length, financedUsd: financedCents / 100, expectedNetUsd: expectedNetCents / 100 };
 }
 
+export function sumCasheaOrdersTotalUsd(orders: readonly Pick<CasheaOrder, "total_usd">[]): number {
+  let totalCents = 0;
+
+  for (const order of orders) {
+    totalCents += Math.round(order.total_usd * 100);
+  }
+
+  return totalCents / 100;
+}
+
 export function getCasheaPendingSummary(orders: readonly SummableCasheaOrder[]): CasheaOrdersTotals {
   return sumCasheaOrders(orders.filter((order) => order.status === "pending"));
 }

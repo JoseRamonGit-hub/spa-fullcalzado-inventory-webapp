@@ -15,13 +15,7 @@ import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { casheaService } from "@/services/casheaService";
 import type { CasheaOrder, CasheaOrdersFilter } from "@/types";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import {
-  casheaStatusFilters,
-  formatCasheaAgeDays,
-  getCasheaOrderAgeDays,
-  resolveCasheaOrdersFilter,
-  type CasheaStatusFilter,
-} from "./cashea-receivables";
+import { casheaStatusFilters, resolveCasheaOrdersFilter, type CasheaStatusFilter } from "./cashea-receivables";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
 
@@ -443,6 +437,10 @@ describe("orden de la tabla Cashea", () => {
 
 describe("barra superior de saldo pendiente Cashea", () => {
   it("consulta el resumen con el rango elegido aunque la pestaña sea Cobradas", async () => {
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([
+      { ...collectedOrder, id: "10000000-0000-4000-8000-000000000021", total_usd: 80.25 },
+      { ...collectedOrder, id: "10000000-0000-4000-8000-000000000022", order_number: "6400690", total_usd: 45.75 },
+    ]);
     vi.mocked(casheaService.getReceivableSummary).mockResolvedValueOnce({
       orders_count: 3,
       financed_usd: 120.5,
@@ -458,10 +456,13 @@ describe("barra superior de saldo pendiente Cashea", () => {
       { from: "2026-11-10", to: "2026-11-15" },
       expect.any(AbortSignal),
     );
+    const labels = Array.from(summary.querySelectorAll("div > p:first-child")).map((el) => el.textContent);
+    expect(labels).toEqual(["Ventas totales", "Saldo pendiente", "Neto esperado", "Órdenes pendientes"]);
+    expect(within(summary).queryByText("La más antigua")).not.toBeInTheDocument();
+    expect(within(summary).getByText("$126.00")).toBeInTheDocument();
     expect(within(summary).getByText("$120.50")).toBeInTheDocument();
     expect(within(summary).getByText("$110.25")).toBeInTheDocument();
     expect(within(summary).getByText("3")).toBeInTheDocument();
-    expect(within(summary).getByText(formatCasheaAgeDays(getCasheaOrderAgeDays("2026-11-11")))).toBeInTheDocument();
   });
 
   it("consulta el resumen del periodo por defecto (últimos 30 días) en Cobradas sin rango explícito", async () => {
@@ -481,12 +482,19 @@ describe("barra superior de saldo pendiente Cashea", () => {
       { from: defaultCollectedFilter.from, to: undefined },
       expect.any(AbortSignal),
     );
-    expect(within(summary).getAllByText("$0.00")).toHaveLength(2);
+    expect(within(summary).getAllByText("$0.00")).toHaveLength(3);
     expect(within(summary).getByText("0")).toBeInTheDocument();
-    expect(within(summary).getByText("—")).toBeInTheDocument();
   });
 
-  it("consulta sin filtro de fechas en Pendientes cuando el periodo mostrado es Cualquier fecha", async () => {
+  it("consulta sin filtro de fechas en Pendientes cuando el periodo mostrado es Cualquier fecha y actualiza Ventas totales al filtrar", async () => {
+    const secondPending: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000023",
+      order_number: "6400999",
+      invoice_number: "1002",
+      total_usd: 75.5,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([order, secondPending]);
     vi.mocked(casheaService.getReceivableSummary).mockResolvedValueOnce({
       orders_count: 2,
       financed_usd: 60,
@@ -502,9 +510,15 @@ describe("barra superior de saldo pendiente Cashea", () => {
       { from: undefined, to: undefined },
       expect.any(AbortSignal),
     );
+    expect(within(summary).getByText("$125.50")).toBeInTheDocument();
     expect(within(summary).getByText("$60.00")).toBeInTheDocument();
     expect(within(summary).getByText("$52.00")).toBeInTheDocument();
     expect(within(summary).getByText("2")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar por número de orden o de factura" }), {
+      target: { value: "6400999" },
+    });
+    expect(await within(summary).findByText("$75.50")).toBeInTheDocument();
   });
 
   it("calcula el resumen desde las órdenes del cierre de caja en modo cashClose sin llamar a la RPC", async () => {
@@ -513,6 +527,7 @@ describe("barra superior de saldo pendiente Cashea", () => {
       id: "10000000-0000-4000-8000-000000000002",
       order_number: "6400686",
       sale_date: "2026-11-10",
+      total_usd: 70,
       financed_usd: 45,
       expected_net_usd: 40,
     };
@@ -521,6 +536,7 @@ describe("barra superior de saldo pendiente Cashea", () => {
       ...collectedOrder,
       id: "10000000-0000-4000-8000-000000000003",
       order_number: "6400687",
+      total_usd: 60,
       sale: emptySale,
     };
     vi.mocked(casheaService.getOrdersForCashClose).mockResolvedValueOnce([
@@ -533,9 +549,9 @@ describe("barra superior de saldo pendiente Cashea", () => {
 
     const summary = await screen.findByRole("region", { name: "Saldo pendiente Cashea" });
     expect(casheaService.getReceivableSummary).not.toHaveBeenCalled();
+    expect(within(summary).getByText("$180.00")).toBeInTheDocument();
     expect(within(summary).getByText("$75.00")).toBeInTheDocument();
     expect(within(summary).getByText("$65.00")).toBeInTheDocument();
     expect(within(summary).getByText("2")).toBeInTheDocument();
-    expect(within(summary).getByText(formatCasheaAgeDays(getCasheaOrderAgeDays("2026-11-10")))).toBeInTheDocument();
   });
 });

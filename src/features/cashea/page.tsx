@@ -27,6 +27,7 @@ import {
   DEFAULT_CASHEA_STATUS_FILTER,
   resolveCasheaOrdersFilter,
   searchCasheaOrders,
+  sumCasheaOrdersTotalUsd,
   summarizePendingCasheaOrders,
   type CasheaStatusFilter,
 } from "./cashea-receivables";
@@ -91,6 +92,7 @@ export function CasheaPage() {
   const [searchInput, setSearchInput] = useState("");
   const deferredSearch = useDeferredValue(searchInput);
   const visibleOrders = onlyOrder ? (sheetOrder ? [sheetOrder] : []) : searchCasheaOrders(orders ?? [], deferredSearch);
+  const totalSalesUsd = tableQuery.isPending || tableError ? null : sumCasheaOrdersTotalUsd(visibleOrders);
 
   const isAdmin = useAuthStore((state) => state.user?.role === "admin");
   const adjustDialog = useDialogTarget<CasheaOrder>();
@@ -170,8 +172,9 @@ export function CasheaPage() {
         onRangeChange={setRange}
       />
       <CasheaPendingSummary
+        totalSalesUsd={totalSalesUsd}
         summary={pendingSummary}
-        isPending={isPendingSummaryLoading}
+        isPending={isPendingSummaryLoading || tableQuery.isPending}
         isError={isPendingSummaryError}
       />
       <DataTable
