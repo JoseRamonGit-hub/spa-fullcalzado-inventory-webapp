@@ -16,6 +16,7 @@ import {
   casheaStatusFilterLabels,
   casheaStatusFilters,
   getCasheaDefaultPeriodLabel,
+  isCasheaStatusFilter,
   type CasheaStatusFilter,
 } from "../cashea-constants";
 
@@ -82,7 +83,9 @@ export function Topbar({
             variant="outline"
             size="sm"
             value={status}
-            onValueChange={(value) => value && onStatusChange(value as CasheaStatusFilter)}
+            onValueChange={(value) => {
+              if (isCasheaStatusFilter(value)) onStatusChange(value);
+            }}
             aria-label="Estado de la cuenta por cobrar"
             className="bg-card grid w-full min-w-0 grid-cols-2 md:flex md:w-auto"
           >

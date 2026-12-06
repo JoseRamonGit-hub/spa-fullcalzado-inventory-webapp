@@ -360,7 +360,7 @@ SELECT set_config(
 SELECT is(
   (SELECT expected_net_usd FROM public.cashea_deposits WHERE id = current_setting('test.multirate_deposit_id')::uuid),
   113.18::numeric(12,2),
-  'El depósito agrega el Neto esperado por lote en cada grupo de tasas sin deriva de redondeo'
+  'El depósito agrega el Neto esperado agrupado por tasas sin deriva de redondeo'
 );
 
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);

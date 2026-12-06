@@ -9,8 +9,8 @@ import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import { roundCents } from "@/utils/money";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "./cashea-filters";
+import { getCasheaOrderPlanUsd } from "./cashea-receivables";
 import { CasheaOrderNumber, CasheaOrderStatusBadge } from "./components/cashea-order-primitives";
 
 export type CasheaTableMeta = {
@@ -54,7 +54,7 @@ function amountColumn(key: "total_usd" | "paid_today_usd" | "financed_usd" | "ex
             className="border-cashea-badge-border bg-cashea-badge text-cashea-badge-foreground rounded border px-1 text-[0.6875rem] leading-none font-bold tabular-nums"
           >
             <span className="sr-only">Total en Cashea con cupón: </span>
-            {formatCurrencyUSD(roundCents(row.original.total_usd - row.original.coupon_usd))}
+            {formatCurrencyUSD(getCasheaOrderPlanUsd(row.original))}
           </span>
           {amount}
         </span>
@@ -167,18 +167,22 @@ const actionsColumn = columnHelper.display({
   },
 });
 
+const EMPLOYEE_CASHEA_COLUMNS = columnHelper.columns([...dataColumns, statusColumn, ageColumn]);
+
+const ADMIN_CASHEA_COLUMNS = columnHelper.columns([
+  selectColumn,
+  ...dataColumns,
+  statusColumn,
+  ageColumn,
+  actionsColumn,
+]);
+
 type CasheaColumnsOptions = {
   isAdmin: boolean;
 };
 
 export function getCasheaColumns({ isAdmin }: CasheaColumnsOptions) {
-  return columnHelper.columns([
-    ...(isAdmin ? [selectColumn] : []),
-    ...dataColumns,
-    statusColumn,
-    ageColumn,
-    ...(isAdmin ? [actionsColumn] : []),
-  ]);
+  return isAdmin ? ADMIN_CASHEA_COLUMNS : EMPLOYEE_CASHEA_COLUMNS;
 }
 
 function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMeta }) {

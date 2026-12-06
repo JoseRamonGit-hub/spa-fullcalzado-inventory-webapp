@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getSalesSummary } from "./sales-display";
+import { canAttachCasheaOrder, getSalesSummary } from "./sales-display";
 
 describe("getSalesSummary", () => {
   it("calcula facturación, créditos y total neto para el mismo período", () => {
@@ -49,5 +49,61 @@ describe("getSalesSummary", () => {
     expect(summary.salesCount).toBe(2);
     expect(summary.units).toBe(5);
     expect(summary.grossUsd).toBe(135);
+  });
+
+  it("aplica Por cobrar Cashea y Cashea anulado por devolución sobre el Total producido", () => {
+    const summary = getSalesSummary(
+      [{ sale_id: "sale-1", return_id: null, quantity: 1, price_usd: 200, price_ves: 16_000 }],
+      [{ credit_usd: 100, credit_ves: 8_000 }],
+      {
+        casheaReceivableUsd: 40,
+        casheaReceivableVes: 3_200,
+        casheaVoidedReturnUsd: 60,
+        casheaVoidedReturnVes: 4_800,
+      },
+    );
+
+    expect(summary.grossUsd).toBe(200);
+    expect(summary.netUsd).toBe(120);
+    expect(summary.netVes).toBe(9_600);
+  });
+});
+
+describe("canAttachCasheaOrder", () => {
+  const today = "2026-11-24";
+  const baseSale = {
+    sale_id: "sale-1",
+    return_id: null,
+    date: today,
+    sales: { cashea_orders: [] },
+  };
+
+  it("permite asociar al empleado solo ventas de hoy y al administrador cualquier fecha", () => {
+    expect(canAttachCasheaOrder(baseSale, { isAdmin: false, today })).toBe(true);
+    expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { isAdmin: false, today })).toBe(false);
+    expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { isAdmin: true, today })).toBe(true);
+  });
+
+  it("rechaza renglones heredados, cambios y ventas con orden vigente, pero permite reasociar si la anterior fue anulada", () => {
+    expect(canAttachCasheaOrder({ ...baseSale, sale_id: null }, { isAdmin: true, today })).toBe(false);
+    expect(canAttachCasheaOrder({ ...baseSale, return_id: "ret-1" }, { isAdmin: true, today })).toBe(false);
+    expect(
+      canAttachCasheaOrder(
+        {
+          ...baseSale,
+          sales: { cashea_orders: [{ id: "ord-1", order_number: "6400685", status: "pending" }] },
+        },
+        { isAdmin: true, today },
+      ),
+    ).toBe(false);
+    expect(
+      canAttachCasheaOrder(
+        {
+          ...baseSale,
+          sales: { cashea_orders: [{ id: "ord-1", order_number: "6400685", status: "voided" }] },
+        },
+        { isAdmin: false, today },
+      ),
+    ).toBe(true);
   });
 });

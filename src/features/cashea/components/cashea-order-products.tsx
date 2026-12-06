@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { useSaleLines } from "@/features/transactions/hooks/useTransactionQueries";
 import type { TransactionWithRelations } from "@/types";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
-import { roundCents } from "@/utils/money";
+import { fromCents, toCents } from "@/utils/money";
 
 type SaleProductLine = Pick<TransactionWithRelations, "id" | "quantity" | "products"> & {
   price_usd?: number;
@@ -22,7 +22,7 @@ export function CasheaOrderProducts({
   showLineTotals = false,
 }: CasheaOrderProductsProps) {
   const query = useSaleLines(saleId, { enabled: isOpen && preloadedLines === undefined });
-  const lines = preloadedLines ?? query.data;
+  const lines: readonly SaleProductLine[] | undefined = preloadedLines ?? query.data;
 
   return (
     <section>
@@ -32,9 +32,7 @@ export function CasheaOrderProducts({
       </h3>
       {lines?.length ? (
         <ul aria-label="Productos" className="bg-card text-xs">
-          {lines.map((line) => {
-            const { id, products, quantity } = line;
-            const linePriceUsd = "price_usd" in line ? line.price_usd : undefined;
+          {lines.map(({ id, products, quantity, price_usd: linePriceUsd }) => {
             return (
               <li
                 key={id}
@@ -49,7 +47,7 @@ export function CasheaOrderProducts({
                 </p>
                 <span className="data-value shrink-0 text-right">
                   {showLineTotals && linePriceUsd !== undefined ? (
-                    formatCurrencyUSD(roundCents(linePriceUsd * quantity))
+                    formatCurrencyUSD(fromCents(toCents(linePriceUsd) * quantity))
                   ) : (
                     <>
                       <span className="sr-only">Cantidad: </span>

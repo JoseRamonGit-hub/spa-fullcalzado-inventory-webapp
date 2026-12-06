@@ -17,6 +17,8 @@ import { CasheaOrderNumber } from "./cashea-order-primitives";
 
 const VOID_ERROR_MESSAGE = "No se pudo anular la Orden Cashea. Revisa la conexión e intenta de nuevo.";
 
+const VOID_FORM_DEFAULTS: { reason: CasheaVoidReason | ""; note: string } = { reason: "", note: "" };
+
 const reasonOptions = [
   {
     value: "customer_return",
@@ -36,7 +38,7 @@ type VoidCasheaOrderDialogProps = {
 export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }: VoidCasheaOrderDialogProps) {
   const voidMutation = useVoidCasheaOrder();
   const form = useAppForm({
-    defaultValues: { reason: "" as CasheaVoidReason | "", note: "" },
+    defaultValues: VOID_FORM_DEFAULTS,
     onSubmit: voidOrder,
   });
   const { reason, note } = useStore(form.store, (state) => state.values);

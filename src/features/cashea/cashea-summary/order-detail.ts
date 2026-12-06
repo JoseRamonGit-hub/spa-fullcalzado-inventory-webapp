@@ -1,4 +1,5 @@
 import { fromCents, toCents } from "@/utils/money";
+import { calculateInitialCouponUsd } from "../cashea-order-draft";
 import { readInvoiceNumber, readPanelAmount, type CasheaParseResult } from "./values";
 
 const ORDER_HEADING = /^detalle de orden\s*#\s*(\d+)$/i;
@@ -29,19 +30,6 @@ export function readOrderDetail(lines: readonly string[]): CasheaParseResult | n
     financedUsd: null,
     invoiceNumber: invoiceStart === -1 ? null : readSaleInvoice(saleInfo),
   };
-}
-
-export function calculateInitialCouponUsd(
-  planUsd: number | null,
-  paidTodayUsd: number | null,
-  couponUsd: number | null,
-): number | null {
-  if (planUsd === null || paidTodayUsd === null || couponUsd === null || couponUsd <= 0) return null;
-  const planCents = toCents(planUsd);
-  const paidCents = toCents(paidTodayUsd);
-  const couponCents = toCents(couponUsd);
-  if (planCents <= 0 || paidCents <= 0) return 0;
-  return fromCents(Math.min(couponCents, Math.round((couponCents * paidCents) / planCents)));
 }
 
 function readCoupon(lines: readonly string[]): number | null {

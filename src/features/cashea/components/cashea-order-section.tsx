@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { getCasheaOrderNoticeKind } from "../cashea-order-draft";
+import { getCasheaOrderNotice } from "../cashea-order-draft";
 import type { CasheaOrderFormApi } from "../hooks/useCasheaOrderForm";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
 import { CasheaOrderFields, CasheaOrderNotices } from "./cashea-order-fields";
@@ -41,7 +41,8 @@ export function CasheaOrderSection({
   const [editingSnapshot, setEditingSnapshot] = useState<CasheaOrderFormApi["evaluation"] | null>(null);
   const noticeEvaluation = editingSnapshot ?? orderForm.evaluation;
   const hasCouponField = editableCoupon && orderForm.isCouponFieldOpen;
-  const showNoticeBanner = getCasheaOrderNoticeKind(orderForm, noticeEvaluation, hasCouponField) !== null;
+  const notice = getCasheaOrderNotice(orderForm, noticeEvaluation, hasCouponField);
+  const showNoticeBanner = notice !== null;
 
   useEffect(() => {
     if (showFields && showNoticeBanner) {
@@ -84,12 +85,11 @@ export function CasheaOrderSection({
           }}
           onBlurCapture={() => setEditingSnapshot(null)}
         >
-          {showNoticeBanner && (
+          {notice && (
             <div ref={noticeRef} className="mb-2 space-y-1">
               <CasheaOrderNotices
                 orderForm={orderForm}
-                evaluation={noticeEvaluation}
-                hasCouponField={hasCouponField}
+                notice={notice}
                 saleTotalMismatchNotice={saleTotalMismatchNotice}
               />
             </div>

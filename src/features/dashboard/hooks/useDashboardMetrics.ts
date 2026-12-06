@@ -1,7 +1,6 @@
 import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { DashboardServiceError, dashboardService } from "@/services/dashboardService";
-import { useCasheaReceivableSummary } from "@/features/cashea/hooks/useCasheaQueries";
 import type { DashboardSalesPeriodRequest, DashboardTopProductsRankMode, ProductStockAlertType } from "@/types";
 
 export const dashboardKeys = {
@@ -39,10 +38,6 @@ export function useDashboardMetrics() {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery(dashboardMetricsQueryOptions(businessId));
-}
-
-export function useDashboardCasheaReceivable() {
-  return useCasheaReceivableSummary();
 }
 
 export function useDashboardSalesPeriod(request: DashboardSalesPeriodRequest | null) {

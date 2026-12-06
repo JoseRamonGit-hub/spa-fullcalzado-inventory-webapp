@@ -13,10 +13,9 @@ import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { casheaService } from "@/services/casheaService";
-import type { CasheaOrder, CasheaOrdersFilter } from "@/types";
+import type { CasheaOrder } from "@/types";
 import { formatDateTime } from "@/utils/formatters";
-import { casheaStatusFilters, type CasheaStatusFilter } from "./cashea-constants";
-import { resolveCasheaOrdersFilter } from "./cashea-filters";
+import { resolveCasheaOrderCountFilters, resolveCasheaOrdersFilter } from "./cashea-filters";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
 
@@ -115,9 +114,7 @@ const casheaRoute = createRoute({
 });
 const routeTree = rootRoute.addChildren([appRoute.addChildren([casheaRoute])]);
 
-const emptyRangeCountFilters = Object.fromEntries(
-  casheaStatusFilters.map((status) => [status, resolveCasheaOrdersFilter({ status })]),
-) as Record<CasheaStatusFilter, CasheaOrdersFilter>;
+const emptyRangeCountFilters = resolveCasheaOrderCountFilters();
 
 let activeQueryClient: QueryClient | null = null;
 
@@ -140,13 +137,17 @@ afterEach(() => {
   });
 });
 
-async function renderCasheaEntry(initialEntry: string, seedQueryClient?: (queryClient: QueryClient) => void) {
+async function renderCasheaEntry(
+  initialEntry: string,
+  seedQueryClient?: (queryClient: QueryClient) => void,
+  role: "admin" | "employee" = "admin",
+) {
   useAuthStore.getState().setAuth({
     id: order.created_by,
     default_business_id: order.business_id,
-    email: "admin@example.com",
-    fullname: "Admin",
-    role: "admin",
+    email: role === "admin" ? "admin@example.com" : "employee@example.com",
+    fullname: role === "admin" ? "Admin" : "Empleado",
+    role,
     is_active: true,
     created_at: null,
     updated_at: null,
@@ -175,42 +176,46 @@ async function renderCasheaEntry(initialEntry: string, seedQueryClient?: (queryC
   return { router, queryClient };
 }
 
-async function renderCashea(status: CasheaOrder["status"] = "pending") {
+async function renderCashea(status: CasheaOrder["status"] = "pending", role: "admin" | "employee" = "admin") {
   const activeFilter = resolveCasheaOrdersFilter({ status });
-  const { router } = await renderCasheaEntry(`/receivables/cashea?status=${status}`, (queryClient) => {
-    queryClient.setQueryData(casheaKeys.orderList(order.business_id, activeFilter), [
-      { pending: order, collected: collectedOrder, voided: voidedOrder }[status],
-    ]);
-    queryClient.setQueryData(casheaKeys.orderCounts(order.business_id, emptyRangeCountFilters), {
-      pending: 1,
-      collected: 1,
-      voided: 0,
-      all: 2,
-    });
-    queryClient.setQueryData(
-      casheaKeys.receivableSummary(order.business_id, { from: activeFilter.from, to: activeFilter.to }),
-      {
-        orders_count: 1,
-        total_usd: 50,
-        paid_today_usd: 20,
-        financed_usd: 30,
-        initial_coupon_usd: 0,
-        service_fee_usd: 2,
-        iva_usd: 0.32,
-        islr_usd: 0.04,
-        advance_discount_usd: 1.2,
+  const { router } = await renderCasheaEntry(
+    `/receivables/cashea?status=${status}`,
+    (queryClient) => {
+      queryClient.setQueryData(casheaKeys.orderList(order.business_id, activeFilter), [
+        { pending: order, collected: collectedOrder, voided: voidedOrder }[status],
+      ]);
+      queryClient.setQueryData(casheaKeys.orderCounts(order.business_id, emptyRangeCountFilters), {
+        pending: 1,
+        collected: 1,
+        voided: 0,
+        all: 2,
+      });
+      queryClient.setQueryData(
+        casheaKeys.receivableSummary(order.business_id, { from: activeFilter.from, to: activeFilter.to }),
+        {
+          orders_count: 1,
+          total_usd: 50,
+          paid_today_usd: 20,
+          financed_usd: 30,
+          initial_coupon_usd: 0,
+          service_fee_usd: 2,
+          iva_usd: 0.32,
+          islr_usd: 0.04,
+          advance_discount_usd: 1.2,
+          expected_net_usd: 25,
+          oldest_sale_date: order.sale_date,
+        },
+      );
+      queryClient.setQueryData(casheaKeys.saleTotal(order.business_id, order.sale_id), 50);
+      queryClient.setQueryData(casheaKeys.deposit(order.business_id, "deposit-1"), {
+        deposit_date: "2026-11-20",
         expected_net_usd: 25,
-        oldest_sale_date: order.sale_date,
-      },
-    );
-    queryClient.setQueryData(casheaKeys.saleTotal(order.business_id, order.sale_id), 50);
-    queryClient.setQueryData(casheaKeys.deposit(order.business_id, "deposit-1"), {
-      deposit_date: "2026-11-20",
-      expected_net_usd: 25,
-      received_ves: 2250,
-      cashea_orders: [{ order_number: "6400685" }],
-    });
-  });
+        received_ves: 2250,
+        cashea_orders: [{ order_number: "6400685" }],
+      });
+    },
+    role,
+  );
 
   const row = screen.getByRole("row", { name: `Ver detalle de la orden Cashea ${order.order_number}` });
   return { row, router };
@@ -253,15 +258,29 @@ describe("acciones de las órdenes Cashea", () => {
     expect(await screen.findByRole("alertdialog", { name: /Cobrar orden Cashea/ })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument();
   });
+
+  it("muestra las órdenes en solo lectura para un empleado sin selección ni acciones administrativas", async () => {
+    const { row } = await renderCashea("pending", "employee");
+
+    expect(screen.queryByRole("columnheader", { name: "Acciones" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+
+    fireEvent.click(within(row).getByText(order.invoice_number));
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    expect(within(detail).queryByRole("button", { name: "Cobrar orden" })).not.toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: "Ajustar" })).not.toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: "Anular" })).not.toBeInTheDocument();
+  });
 });
 
 describe("actividad de la orden Cashea", () => {
   it("muestra la fecha de venta en la tabla y carga ajustes, asociación y reversiones en el detalle", async () => {
+    const attachedAt = "2026-11-19T18:30:00Z";
     const attachedOrder: CasheaOrder = {
       ...order,
       sale_date: "2026-11-12",
       created_at: "2026-11-12T14:00:00Z",
-      attached_at: "2026-11-19T18:30:00Z",
+      attached_at: attachedAt,
     };
     const adjustment = { id: "adj-1", created_at: "2026-11-20T10:00:00Z", note: "Corrección de factura" };
     vi.mocked(casheaService.getOrders).mockResolvedValueOnce([attachedOrder]);
@@ -285,7 +304,7 @@ describe("actividad de la orden Cashea", () => {
       name: `Ver detalle de la orden Cashea ${attachedOrder.order_number}`,
     });
     expect(within(row).getByText(formatDateTime(attachedOrder.created_at))).toBeInTheDocument();
-    expect(within(row).queryByText(formatDateTime(attachedOrder.attached_at!))).not.toBeInTheDocument();
+    expect(within(row).queryByText(formatDateTime(attachedAt))).not.toBeInTheDocument();
 
     fireEvent.click(within(row).getByText(attachedOrder.invoice_number));
 

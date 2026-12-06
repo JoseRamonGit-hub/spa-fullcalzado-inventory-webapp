@@ -3,6 +3,10 @@ import { formatCurrencyUSD } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
 import { casheaVoidReasonLabels } from "./cashea-constants";
 
+export function getCasheaOrderPlanUsd(order: Pick<CasheaOrder, "total_usd" | "coupon_usd">): number {
+  return fromCents(toCents(order.total_usd) - toCents(order.coupon_usd));
+}
+
 export function getCasheaReceivableUsd(order: { financed_usd: number; initial_coupon_usd?: number }): number {
   return fromCents(toCents(order.financed_usd) + toCents(order.initial_coupon_usd ?? 0));
 }
@@ -186,9 +190,9 @@ export function summarizePendingCasheaOrders(
   };
 }
 
-export type CasheaOrderAmountRow = { label: string; value: string; isComponent?: boolean };
+type CasheaOrderAmountRow = { label: string; value: string; isComponent?: boolean };
 
-type OrderAmounts = Pick<
+export type CasheaOrderAmounts = Pick<
   CasheaOrder,
   | "total_usd"
   | "paid_today_usd"
@@ -200,7 +204,7 @@ type OrderAmounts = Pick<
   | "islr_pct"
 >;
 
-export function getCasheaOrderAmountRows(order: OrderAmounts): CasheaOrderAmountRow[] {
+export function getCasheaOrderAmountRows(order: CasheaOrderAmounts): CasheaOrderAmountRow[] {
   const deductions = getCasheaDeductionsUsd(order);
   const breakdown: CasheaOrderAmountRow[] = [];
   if (order.iva_pct != null && order.islr_pct != null) {
@@ -229,7 +233,7 @@ export function getCasheaOrderAmountRows(order: OrderAmounts): CasheaOrderAmount
   ];
 }
 
-export type CasheaOrderHistoryEvent = {
+type CasheaOrderHistoryEvent = {
   id: string;
   label: string;
   date: string;

@@ -78,7 +78,7 @@ function SummaryBreakdownTooltip({
 }
 
 function FinancedBreakdownTooltip({ summary }: { summary: CasheaReceivableSummary }) {
-  const initialCouponUsd = summary.initial_coupon_usd ?? 0;
+  const initialCouponUsd = summary.initial_coupon_usd;
 
   return (
     <SummaryBreakdownTooltip label="Desglose del monto financiado pendiente">
@@ -98,7 +98,7 @@ function FinancedBreakdownTooltip({ summary }: { summary: CasheaReceivableSummar
 }
 
 function ExpectedNetBreakdownTooltip({ summary }: { summary: CasheaReceivableSummary }) {
-  const initialCouponUsd = summary.initial_coupon_usd ?? 0;
+  const initialCouponUsd = summary.initial_coupon_usd;
   const servicesTotalUsd = getCasheaServicesTotalUsd(summary);
   const hasTaxBreakdown = summary.iva_usd > 0 || summary.islr_usd > 0;
 

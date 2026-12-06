@@ -1,8 +1,19 @@
-import type { CasheaOrderStatus, CasheaVoidReason } from "@/types";
+import type { CasheaOrderStatus, CasheaStatusFilter, CasheaVoidReason } from "@/types";
 
-export const casheaStatusFilters = ["pending", "collected", "voided", "all"] as const;
+export type { CasheaStatusFilter };
 
-export type CasheaStatusFilter = (typeof casheaStatusFilters)[number];
+export const casheaStatusFilters = [
+  "pending",
+  "collected",
+  "voided",
+  "all",
+] as const satisfies readonly CasheaStatusFilter[];
+
+const casheaStatusFilterSet: ReadonlySet<string> = new Set(casheaStatusFilters);
+
+export function isCasheaStatusFilter(value: string): value is CasheaStatusFilter {
+  return casheaStatusFilterSet.has(value);
+}
 
 export const DEFAULT_CASHEA_STATUS_FILTER: CasheaStatusFilter = "pending";
 

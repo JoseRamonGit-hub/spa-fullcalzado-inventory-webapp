@@ -159,7 +159,7 @@ SELECT throws_ok(
 SELECT results_eq(
   $$ SELECT * FROM public.get_cashea_receivable_summary('3f000000-0000-0000-0000-000000000001') $$,
   $$ VALUES (45.75::numeric, 30.82::numeric, 2, '2026-03-02'::date, 0::numeric, 90.75::numeric, 45::numeric, 9.08::numeric, 1.45::numeric, 0.18::numeric, 4.58::numeric) $$,
-  'get_cashea_receivable_summary suma pendientes y calcula el desglose por lote'
+  'get_cashea_receivable_summary suma pendientes y calcula el desglose agrupado por tasas'
 );
 
 SELECT results_eq(
@@ -232,7 +232,7 @@ SELECT is_empty(
 SELECT results_eq(
   $$ SELECT * FROM public.get_cashea_receivable_summary('3f000000-0000-0000-0000-000000000001', '2026-11-23', '2026-11-28') $$,
   $$ VALUES (64.60::numeric, 60.68::numeric, 2, '2026-11-25'::date, 4.00::numeric, 117::numeric, 48.40::numeric, 4.68::numeric, 0.75::numeric, 0.09::numeric, 2.58::numeric) $$,
-  'El resumen separa el cupón inicial y calcula el neto esperado por lote sin deriva de redondeo'
+  'El resumen separa el cupón inicial y calcula el neto esperado agrupado por tasas sin deriva de redondeo'
 );
 
 SELECT results_eq(

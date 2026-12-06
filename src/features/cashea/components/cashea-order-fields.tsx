@@ -4,8 +4,7 @@ import { Lock, LockOpen, Plus, X } from "lucide-react";
 import { InputGroupButton } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
-import { roundCents } from "@/utils/money";
-import { getCasheaOrderNoticeKind } from "../cashea-order-draft";
+import { getCasheaOrderNotice, type CasheaOrderNotice } from "../cashea-order-draft";
 import type { CasheaOrderFormApi } from "../hooks/useCasheaOrderForm";
 import { CasheaCouponBadge } from "./cashea-order-primitives";
 
@@ -198,66 +197,65 @@ export function CasheaOrderFields({ orderForm, disabled = false, editableCoupon 
 
 type CasheaOrderNoticesProps = {
   orderForm: CasheaOrderFormApi;
-  evaluation?: CasheaOrderFormApi["evaluation"];
+  notice?: CasheaOrderNotice | null;
   hasCouponField?: boolean;
   saleTotalMismatchNotice?: ReactNode;
 };
 
 export function CasheaOrderNotices({
   orderForm,
-  evaluation = orderForm.evaluation,
+  notice,
   hasCouponField = false,
   saleTotalMismatchNotice,
 }: CasheaOrderNoticesProps) {
-  const noticeKind = getCasheaOrderNoticeKind(orderForm, evaluation, hasCouponField);
-  if (!noticeKind) return null;
+  const resolvedNotice =
+    notice !== undefined ? notice : getCasheaOrderNotice(orderForm, orderForm.evaluation, hasCouponField);
+  if (!resolvedNotice) return null;
 
-  if (noticeKind === "hidden-coupon-error" && orderForm.couponUsd !== null) {
-    return (
-      <p
-        role="alert"
-        className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
-      >
-        <strong className="text-destructive font-semibold">
-          El cupón ({formatCurrencyUSD(orderForm.couponUsd)}) supera el total de la orden.
-        </strong>{" "}
-        Corrige el total o vuelve a pegar el resumen.
-      </p>
-    );
+  switch (resolvedNotice.kind) {
+    case "hidden-coupon-error":
+      return (
+        <p
+          role="alert"
+          className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
+        >
+          <strong className="text-destructive font-semibold">
+            El cupón ({formatCurrencyUSD(resolvedNotice.couponUsd)}) supera el total de la orden.
+          </strong>{" "}
+          Corrige el total o vuelve a pegar el resumen.
+        </p>
+      );
+
+    case "sum-error":
+      return (
+        <p
+          role="alert"
+          className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
+        >
+          <strong className="text-destructive font-semibold">
+            {resolvedNotice.differenceUsd < 0 ? "Faltan" : "Sobran"}{" "}
+            {formatCurrencyUSD(Math.abs(resolvedNotice.differenceUsd))}.
+          </strong>{" "}
+          {resolvedNotice.hasCoupon
+            ? "La inicial y el monto financiado no cuadran con el total de la orden y su cupón."
+            : "La inicial y el monto financiado deben sumar el total de la orden."}
+        </p>
+      );
+
+    case "sale-total-mismatch":
+      if (saleTotalMismatchNotice) return <>{saleTotalMismatchNotice}</>;
+
+      return (
+        <p
+          role="status"
+          className="bg-warning/8 border-warning/50 text-warning-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
+        >
+          <strong className="font-semibold">
+            La orden es {formatCurrencyUSD(resolvedNotice.differenceUsd)}{" "}
+            {resolvedNotice.orderTotalUsd < resolvedNotice.saleTotalUsd ? "menor" : "mayor"} que la venta.
+          </strong>{" "}
+          Confirma la diferencia al registrar.
+        </p>
+      );
   }
-
-  if (noticeKind === "sum-error" && evaluation.sumDifferenceUsd !== null) {
-    return (
-      <p
-        role="alert"
-        className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
-      >
-        <strong className="text-destructive font-semibold">
-          {evaluation.sumDifferenceUsd < 0 ? "Faltan" : "Sobran"}{" "}
-          {formatCurrencyUSD(Math.abs(evaluation.sumDifferenceUsd))}.
-        </strong>{" "}
-        {orderForm.couponUsd !== null
-          ? "La inicial y el monto financiado no cuadran con el total de la orden y su cupón."
-          : "La inicial y el monto financiado deben sumar el total de la orden."}
-      </p>
-    );
-  }
-
-  if (saleTotalMismatchNotice) return <>{saleTotalMismatchNotice}</>;
-
-  if (evaluation.orderTotalUsd === null || orderForm.saleTotalUsd === null) return null;
-  const differenceUsd = roundCents(Math.abs(evaluation.orderTotalUsd - orderForm.saleTotalUsd));
-
-  return (
-    <p
-      role="status"
-      className="bg-warning/8 border-warning/50 text-warning-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
-    >
-      <strong className="font-semibold">
-        La orden es {formatCurrencyUSD(differenceUsd)}{" "}
-        {evaluation.orderTotalUsd < orderForm.saleTotalUsd ? "menor" : "mayor"} que la venta.
-      </strong>{" "}
-      Confirma la diferencia al registrar.
-    </p>
-  );
 }

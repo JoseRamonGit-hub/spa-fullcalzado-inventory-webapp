@@ -32,6 +32,8 @@ export type CasheaCashCloseOrder = CasheaOrder & {
   } | null;
 };
 export type CasheaOrderStatus = Database["public"]["Enums"]["cashea_order_status"];
+export type CasheaStatusFilter = CasheaOrderStatus | "all";
+export type CasheaOrderStatusCounts = Record<CasheaStatusFilter, number>;
 export type CasheaVoidReason = Database["public"]["Enums"]["cashea_void_reason"];
 export type CasheaCollectionStatus = Database["public"]["Functions"]["get_cashea_collection_status"]["Returns"][number];
 export type CasheaReceivableSummary = Omit<

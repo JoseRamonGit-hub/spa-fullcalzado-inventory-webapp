@@ -5,6 +5,7 @@ import { fromCents } from "@/utils/money";
 import { draftFieldOptions } from "@/utils/form-validators";
 import {
   calculateFinancedUsd,
+  calculateInitialCouponFromDraft,
   EMPTY_CASHEA_ORDER_DRAFT,
   evaluateCasheaOrderDraft,
   formatDraftAmount,
@@ -12,12 +13,11 @@ import {
   type CasheaOrderDraft,
   type CasheaOrderDraftField,
 } from "../cashea-order-draft";
-import { calculateInitialCouponUsd } from "../cashea-summary/order-detail";
 import { parseCasheaSummary } from "../parse-cashea-summary";
 
 const FINANCED_INPUT_FIELDS = new Set<CasheaOrderDraftField>(["totalUsd", "paidTodayUsd", "couponUsd"]);
 
-export type UseCasheaOrderFormOptions = {
+type UseCasheaOrderFormOptions = {
   initialDraft?: CasheaOrderDraft;
   resetOnOrderNumberChange?: boolean;
   onSubmit?: () => void | Promise<void>;
@@ -125,15 +125,15 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
       current.invoiceNumber.trim() &&
       summary.invoiceNumber !== current.invoiceNumber.trim();
     if (differentOrder || differentInvoiceOnly) startNewOrder(summary.orderNumber ?? "");
-    const recognized = {
-      orderNumber: summary.orderNumber,
-      invoiceNumber: summary.invoiceNumber,
-      totalUsd: formatAmount(summary.totalUsd),
-      paidTodayUsd: formatAmount(summary.paidTodayUsd),
-      financedUsd: formatAmount(summary.financedUsd),
-    };
+    const recognized: readonly (readonly [CasheaOrderDraftField, string | null])[] = [
+      ["orderNumber", summary.orderNumber],
+      ["invoiceNumber", summary.invoiceNumber],
+      ["totalUsd", formatAmount(summary.totalUsd)],
+      ["paidTodayUsd", formatAmount(summary.paidTodayUsd)],
+      ["financedUsd", formatAmount(summary.financedUsd)],
+    ];
     let filled = 0;
-    for (const [name, value] of Object.entries(recognized) as [CasheaOrderDraftField, string | null][]) {
+    for (const [name, value] of recognized) {
       if (value === null) continue;
       form.setFieldValue(name, value, { dontRunListeners: true });
       filled++;
@@ -182,19 +182,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
 }
 
 const formatAmount = (usd: number | null) => (usd === null ? null : formatDraftAmount(usd));
-
-function calculateInitialCouponFromDraft({ couponUsd, paidTodayUsd, totalUsd }: CasheaOrderDraft) {
-  const coupon = parseAmount(couponUsd);
-  const paid = parseAmount(paidTodayUsd);
-  const total = parseAmount(totalUsd);
-  if (!("cents" in coupon) || !("cents" in paid) || !("cents" in total)) return null;
-
-  return calculateInitialCouponUsd(
-    fromCents(total.cents - coupon.cents),
-    fromCents(paid.cents),
-    fromCents(coupon.cents),
-  );
-}
 
 export type CasheaOrderFormApi = ReturnType<typeof useCasheaOrderForm>;
 

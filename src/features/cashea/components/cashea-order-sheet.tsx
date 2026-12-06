@@ -15,9 +15,8 @@ import {
 import { cn } from "@/lib/utils";
 import type { CasheaOrder, CasheaOrderDetail } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import { roundCents } from "@/utils/money";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "../cashea-filters";
-import { getCasheaOrderHistoryEvents } from "../cashea-receivables";
+import { getCasheaOrderHistoryEvents, getCasheaOrderPlanUsd } from "../cashea-receivables";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
 import { CasheaOrderAmountList } from "./cashea-order-amount-list";
 import { CasheaCouponBadge, CasheaOrderNumber, CasheaOrderStatusBadge } from "./cashea-order-primitives";
@@ -118,7 +117,7 @@ export function CasheaOrderSheet({
                       <span>
                         Total en Cashea con descuento:{" "}
                         <span className="text-foreground font-semibold tabular-nums">
-                          {formatCurrencyUSD(roundCents(order.total_usd - order.coupon_usd))}
+                          {formatCurrencyUSD(getCasheaOrderPlanUsd(order))}
                         </span>
                       </span>
                       <CasheaCouponBadge amount={order.coupon_usd} />

@@ -1,20 +1,9 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import type { CasheaOrder } from "@/types";
-import { getCasheaOrderAmountRows } from "../cashea-receivables";
+import { getCasheaOrderAmountRows, type CasheaOrderAmounts } from "../cashea-receivables";
 
 type CasheaOrderAmountListProps = {
-  order: Pick<
-    CasheaOrder,
-    | "total_usd"
-    | "paid_today_usd"
-    | "financed_usd"
-    | "initial_coupon_usd"
-    | "expected_net_usd"
-    | "advance_discount_usd"
-    | "iva_pct"
-    | "islr_pct"
-  >;
+  order: CasheaOrderAmounts;
   variant?: "sheet" | "compact";
   footer?: ReactNode;
 };

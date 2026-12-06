@@ -3,8 +3,8 @@ import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { casheaService } from "@/services/casheaService";
 import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter } from "@/types";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
-import { casheaStatusFilters, type CasheaStatusFilter } from "../cashea-constants";
-import { resolveCasheaOrdersFilter } from "../cashea-filters";
+import type { CasheaStatusFilter } from "../cashea-constants";
+import { resolveCasheaOrderCountFilters } from "../cashea-filters";
 
 export const casheaKeys = {
   all: ["cashea"] as const,
@@ -67,9 +67,7 @@ export function useCasheaOrdersForCashClose(date?: string, closedAt?: string) {
 
 export function useCasheaOrderCounts(range: CalendarDateRange, enabled = true) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
-  const filters = Object.fromEntries(
-    casheaStatusFilters.map((status) => [status, resolveCasheaOrdersFilter({ ...range, status })]),
-  ) as Record<CasheaStatusFilter, CasheaOrdersFilter>;
+  const filters = resolveCasheaOrderCountFilters(range);
 
   return useQuery({
     queryKey: casheaKeys.orderCounts(businessId, filters),

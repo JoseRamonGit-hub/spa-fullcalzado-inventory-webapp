@@ -31,7 +31,7 @@ function makeOrder(
   };
 }
 
-describe("sumCasheaOrders (cálculo por lote y cupón inicial)", () => {
+describe("sumCasheaOrders (cálculo agrupado por tasas y cupón inicial)", () => {
   it("reproduce al centavo el Reporte Semanal de Cashea ($457.78) sumando ambas sucursales", () => {
     const fullCalzado: SummableCasheaOrder[] = [
       makeOrder(89, 53.4, 4, 51.2),

@@ -148,12 +148,17 @@ export function getSingleCalendarDate(range?: CalendarDateRange): string | undef
   return range?.from && range.to && range.from === range.to ? range.from : undefined;
 }
 
-export function getCalendarRangeDays(from: string, to: string): number {
-  if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) return 0;
+export function getCalendarDateDiffDays(from: string, to: string): number | null {
+  if (!isCalendarDate(from) || !isCalendarDate(to)) return null;
 
   const [fy, fm, fd] = from.split("-").map(Number);
   const [ty, tm, td] = to.split("-").map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / DAY_IN_MS) + 1;
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / DAY_IN_MS);
+}
+
+export function getCalendarRangeDays(from: string, to: string): number {
+  const diffDays = getCalendarDateDiffDays(from, to);
+  return diffDays !== null && diffDays >= 0 ? diffDays + 1 : 0;
 }
 
 export function shiftCalendarDate(dateString: string, days: number): string {

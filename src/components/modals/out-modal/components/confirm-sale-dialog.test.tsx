@@ -15,7 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 const USER_ID = "user-1";
 const BUSINESS_ID = "business-1";
 
-const user = {
+const user: User = {
   id: USER_ID,
   email: "cajero@example.com",
   fullname: "Cajero",
@@ -23,16 +23,17 @@ const user = {
   is_active: true,
   default_business_id: BUSINESS_ID,
   created_at: "2026-08-08T00:00:00Z",
-} as User;
+  updated_at: null,
+};
 
-const business = {
+const business: Business = {
   id: BUSINESS_ID,
   name: "Full Calzado",
   slug: "full-calzado",
   is_active: true,
   created_at: "2026-08-08T00:00:00Z",
   updated_at: "2026-08-08T00:00:00Z",
-} as Business;
+};
 
 const saleLines: PendingSaleLine[] = [
   {
@@ -143,14 +144,17 @@ describe("ConfirmSaleDialog", () => {
       );
     }
 
+    function getAmountRow(label: string) {
+      const row = screen.getByText(label).closest("div");
+      if (!row) throw new Error(`Expected row for ${label}`);
+      return row;
+    }
+
     it("muestra inicial y por cobrar a Cashea y permite registrar sin confirmación extra cuando cuadra", () => {
       renderCasheaDialog();
 
-      const cashToday = screen.getByText("Inicial").closest("div");
-      const receivable = screen.getByText("Por cobrar a Cashea").closest("div");
-
-      expect(within(cashToday!).getByText(formatCurrencyUSD(25))).toBeInTheDocument();
-      expect(within(receivable!).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
+      expect(within(getAmountRow("Inicial")).getByText(formatCurrencyUSD(25))).toBeInTheDocument();
+      expect(within(getAmountRow("Por cobrar a Cashea")).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
       expect(screen.getByText("#6400685")).toBeInTheDocument();
       expect(screen.getByText("551-000738")).toBeInTheDocument();
       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
@@ -160,11 +164,10 @@ describe("ConfirmSaleDialog", () => {
     it("agrupa en por cobrar a Cashea la parte del cupón en inicial y muestra la insignia del cupón en el total", () => {
       renderCasheaDialog({ order: { ...casheaOrder, coupon_usd: 10, initial_coupon_usd: 4, financed_usd: 46 } });
 
-      const receivable = screen.getByText("Por cobrar a Cashea").closest("div");
-      const total = screen.getByText("Total de la orden").closest("div");
-
-      expect(within(receivable!).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
-      expect(within(total!).getByText(`Cupón ${formatCurrencyUSD(-10)}`)).toBeInTheDocument();
+      expect(within(getAmountRow("Por cobrar a Cashea")).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
+      expect(
+        within(getAmountRow("Total de la orden")).getByText(`Cupón ${formatCurrencyUSD(-10)}`),
+      ).toBeInTheDocument();
       expect(screen.queryByText(/Cupón en inicial/i)).not.toBeInTheDocument();
     });
 

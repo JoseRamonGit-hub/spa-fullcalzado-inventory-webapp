@@ -14,11 +14,13 @@ import type {
   CasheaOrderAdjustment,
   CasheaOrderDetail,
   CasheaOrderInput,
+  CasheaOrderStatusCounts,
   CasheaOrderVoid,
   CasheaOrdersFilter,
   CasheaReceivableSummary,
   CasheaSettings,
   CasheaSettingsUpdate,
+  CasheaStatusFilter,
 } from "@/types";
 
 const DEFAULT_CASHEA_SETTINGS: CasheaSettings = {
@@ -44,6 +46,20 @@ function filterOrders<TQuery extends FilterableOrdersQuery<TQuery>>(
   if (filter.from) filtered = filtered.gte("sale_date", filter.from);
   if (filter.to) filtered = filtered.lte("sale_date", filter.to);
   return filtered;
+}
+
+async function countOrders(businessId: string, filter: CasheaOrdersFilter, signal?: AbortSignal): Promise<number> {
+  let query = filterOrders(
+    supabase.from("cashea_orders").select("id", { count: "exact", head: true }),
+    businessId,
+    filter,
+  );
+  if (signal) query = query.abortSignal(signal);
+
+  const { count, error } = await query;
+
+  if (error) throw toServiceError(error);
+  return count ?? 0;
 }
 
 export const casheaService = {
@@ -117,28 +133,19 @@ export const casheaService = {
     return readAllPages(query);
   },
 
-  getOrderCounts: async <TKey extends string>(
+  getOrderCounts: async (
     businessId: string,
-    filters: Record<TKey, CasheaOrdersFilter>,
+    filters: Record<CasheaStatusFilter, CasheaOrdersFilter>,
     signal?: AbortSignal,
-  ): Promise<Record<TKey, number>> => {
-    const entries = await Promise.all(
-      (Object.entries(filters) as [TKey, CasheaOrdersFilter][]).map(async ([key, filter]) => {
-        let query = filterOrders(
-          supabase.from("cashea_orders").select("id", { count: "exact", head: true }),
-          businessId,
-          filter,
-        );
-        if (signal) query = query.abortSignal(signal);
+  ): Promise<CasheaOrderStatusCounts> => {
+    const [pending, collected, voided, all] = await Promise.all([
+      countOrders(businessId, filters.pending, signal),
+      countOrders(businessId, filters.collected, signal),
+      countOrders(businessId, filters.voided, signal),
+      countOrders(businessId, filters.all, signal),
+    ]);
 
-        const { count, error } = await query;
-
-        if (error) throw toServiceError(error);
-        return [key, count ?? 0] as const;
-      }),
-    );
-
-    return Object.fromEntries(entries) as Record<TKey, number>;
+    return { pending, collected, voided, all };
   },
 
   getCollectionStatus: async (

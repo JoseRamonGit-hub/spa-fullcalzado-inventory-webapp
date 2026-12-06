@@ -2,7 +2,7 @@ import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter } from "@/types
 import {
   formatDateForBackend,
   formatInteger,
-  isCalendarDate,
+  getCalendarDateDiffDays,
   normalizeCalendarDateRange,
   shiftCalendarDate,
 } from "@/utils/formatters";
@@ -10,16 +10,10 @@ import { normalizeSearchValue } from "@/utils/search";
 import { CASHEA_DEFAULT_PERIOD_DAYS, DEFAULT_CASHEA_STATUS_FILTER, type CasheaStatusFilter } from "./cashea-constants";
 
 const CASHEA_LATE_ORDER_DAYS = 15;
-const DAY_IN_MS = 86_400_000;
 
 type CasheaOrdersSearch = CalendarDateRange & {
   status?: CasheaStatusFilter;
 };
-
-function calendarDateToUtcTime(dateString: string) {
-  const [year, month, day] = dateString.split("-").map(Number);
-  return Date.UTC(year, month - 1, day);
-}
 
 export function resolveCasheaOrdersFilter(
   search: CasheaOrdersSearch,
@@ -35,10 +29,20 @@ export function resolveCasheaOrdersFilter(
   return { status, from: shiftCalendarDate(today, -CASHEA_DEFAULT_PERIOD_DAYS) };
 }
 
-export function getCasheaOrderAgeDays(saleDate: string, today = formatDateForBackend(new Date())): number | null {
-  if (!isCalendarDate(saleDate) || !isCalendarDate(today)) return null;
+export function resolveCasheaOrderCountFilters(
+  range: CalendarDateRange = {},
+  today = formatDateForBackend(new Date()),
+): Record<CasheaStatusFilter, CasheaOrdersFilter> {
+  return {
+    pending: resolveCasheaOrdersFilter({ ...range, status: "pending" }, today),
+    collected: resolveCasheaOrdersFilter({ ...range, status: "collected" }, today),
+    voided: resolveCasheaOrdersFilter({ ...range, status: "voided" }, today),
+    all: resolveCasheaOrdersFilter({ ...range, status: "all" }, today),
+  };
+}
 
-  return Math.round((calendarDateToUtcTime(today) - calendarDateToUtcTime(saleDate)) / DAY_IN_MS);
+export function getCasheaOrderAgeDays(saleDate: string, today = formatDateForBackend(new Date())): number | null {
+  return getCalendarDateDiffDays(saleDate, today);
 }
 
 export function formatCasheaAgeDays(days: number | null) {

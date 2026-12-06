@@ -1,6 +1,5 @@
 import type { CasheaOrderInput } from "@/types";
 import { fromCents, parseDecimalAmount, toCents, type ParsedDecimalAmount } from "@/utils/money";
-import { getCasheaReceivableUsd } from "./cashea-receivables";
 
 export type CasheaOrderDraft = {
   orderNumber: string;
@@ -97,6 +96,36 @@ function validateText(rawValue: string): string | null {
   return null;
 }
 
+export function calculateInitialCouponUsd(
+  planUsd: number | null,
+  paidTodayUsd: number | null,
+  couponUsd: number | null,
+): number | null {
+  if (planUsd === null || paidTodayUsd === null || couponUsd === null || couponUsd <= 0) return null;
+  const planCents = toCents(planUsd);
+  const paidCents = toCents(paidTodayUsd);
+  const couponCents = toCents(couponUsd);
+  if (planCents <= 0 || paidCents <= 0) return 0;
+  return fromCents(Math.min(couponCents, Math.round((couponCents * paidCents) / planCents)));
+}
+
+export function calculateInitialCouponFromDraft({
+  couponUsd,
+  paidTodayUsd,
+  totalUsd,
+}: CasheaOrderDraft): number | null {
+  const coupon = parseAmount(couponUsd);
+  const paid = parseAmount(paidTodayUsd);
+  const total = parseAmount(totalUsd);
+  if (!("cents" in coupon) || !("cents" in paid) || !("cents" in total)) return null;
+
+  return calculateInitialCouponUsd(
+    fromCents(total.cents - coupon.cents),
+    fromCents(paid.cents),
+    fromCents(coupon.cents),
+  );
+}
+
 export function calculateRemainingFinancedUsd(
   totalUsd: number | null,
   paidTodayUsd: number | null,
@@ -166,15 +195,7 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
   const saleTotalCents = saleTotalUsd === null ? null : toCents(saleTotalUsd);
   if ("error" in financed) fieldErrors.financedUsd = financed.error;
   else if (financed.cents <= 0) fieldErrors.financedUsd = DRAFT_MESSAGES.mustBePositive;
-  else if (
-    saleTotalCents !== null &&
-    toCents(
-      getCasheaReceivableUsd({
-        financed_usd: fromCents(financed.cents),
-        initial_coupon_usd: fromCents(initialCouponCents ?? 0),
-      }),
-    ) > saleTotalCents
-  ) {
+  else if (saleTotalCents !== null && financed.cents + (initialCouponCents ?? 0) > saleTotalCents) {
     fieldErrors.financedUsd =
       (initialCouponCents ?? 0) > 0 ? DRAFT_MESSAGES.receivableExceedsSale : DRAFT_MESSAGES.financedExceedsSale;
   }
@@ -226,22 +247,30 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
   };
 }
 
-export type CasheaOrderNoticeKind = "hidden-coupon-error" | "sum-error" | "sale-total-mismatch" | null;
+export type CasheaOrderNotice =
+  | { kind: "hidden-coupon-error"; couponUsd: number }
+  | { kind: "sum-error"; differenceUsd: number; hasCoupon: boolean }
+  | { kind: "sale-total-mismatch"; orderTotalUsd: number; saleTotalUsd: number; differenceUsd: number };
 
-export function getCasheaOrderNoticeKind(
+export function getCasheaOrderNotice(
   context: { couponUsd: number | null; saleTotalUsd: number | null },
   evaluation: CasheaOrderEvaluation,
   hasCouponField: boolean,
-): CasheaOrderNoticeKind {
+): CasheaOrderNotice | null {
   const { fieldErrors, sumError, sumDifferenceUsd, saleTotalMismatch, orderTotalUsd } = evaluation;
   if (!hasCouponField && fieldErrors.couponUsd && context.couponUsd !== null) {
-    return "hidden-coupon-error";
+    return { kind: "hidden-coupon-error", couponUsd: context.couponUsd };
   }
   if (sumError && sumDifferenceUsd !== null) {
-    return "sum-error";
+    return { kind: "sum-error", differenceUsd: sumDifferenceUsd, hasCoupon: context.couponUsd !== null };
   }
   if (saleTotalMismatch && orderTotalUsd !== null && context.saleTotalUsd !== null) {
-    return "sale-total-mismatch";
+    return {
+      kind: "sale-total-mismatch",
+      orderTotalUsd,
+      saleTotalUsd: context.saleTotalUsd,
+      differenceUsd: fromCents(Math.abs(toCents(orderTotalUsd) - toCents(context.saleTotalUsd))),
+    };
   }
   return null;
 }
