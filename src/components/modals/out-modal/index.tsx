@@ -40,7 +40,6 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
   const isCasheaIncomplete = isCasheaPayment && casheaOrder === null;
   const canOpenConfirmDialog = pendingSaleLines.length > 0 && exchangeRate.isReady && !isCasheaIncomplete;
 
-  // Los datos Cashea se limpian junto con los Renglones pendientes.
   const clearSale = () => {
     clearPendingSaleLines();
     setIsCasheaPayment(false);

@@ -1,12 +1,3 @@
--- Refactorización integral del módulo Cashea:
---   1. Helpers DRY en esquema private (desglose de deducciones, agregación por grupo de tasas,
---      tasas del negocio, validación tipada sin round-trip JSONB, tope contra venta y guards).
---   2. Endurecimiento de concurrencia (orden determinista de locks), precisión numérica,
---      constraints nombrados, comentarios de columnas y limpieza de privilegios.
---   3. Optimización de índices y reemplazo de NOT IN por NOT EXISTS en get_cash_close_summary.
-
--- ─── 1. Helpers de fecha operativa y guards de acceso ────────────────────────
-
 create or replace function private.business_today()
 returns date
 language sql
@@ -55,8 +46,6 @@ begin
   end if;
 end;
 $$;
-
--- ─── 2. Tasas canónicas y desglose de deducciones Cashea ─────────────────────
 
 create or replace function private.get_cashea_rates(p_business_id uuid)
 returns table (
@@ -124,7 +113,6 @@ as $$
   ) taxes
 $$;
 
--- Se recrea con prefijos p_ unificados delegando en private.cashea_deduction_breakdown.
 drop function private.cashea_expected_net(numeric, numeric, numeric, numeric, numeric, numeric, numeric);
 
 create function private.cashea_expected_net(
@@ -154,8 +142,6 @@ as $$
   ) b
 $$;
 
--- Agregación compartida por combinación de tasas para órdenes pendientes.
--- cashea_orders_tax_rates_check garantiza que toda orden pending tiene iva_pct e islr_pct NOT NULL.
 create or replace function private.cashea_pending_rate_groups(
   p_business_id uuid,
   p_from date default null,
@@ -223,8 +209,6 @@ as $$
     g.initial_coupon_usd
   ) b
 $$;
-
--- ─── 3. Validaciones tipadas de Órdenes Cashea ───────────────────────────────
 
 create or replace function private.validate_cashea_order_values(
   p_order_number text,
@@ -376,8 +360,6 @@ begin
 end;
 $$;
 
--- ─── 4. Esquema: tipos, constraints nombrados, comentarios e índices ─────────
-
 do $$
 declare
   v_constraint record;
@@ -446,25 +428,17 @@ comment on column public.cashea_orders.initial_coupon_usd is
 comment on column public.cashea_orders.advance_fee_pct is
   'Porcentaje de descuento sobre el Monto financiado (nombre histórico advance_fee_pct conservado por compatibilidad).';
 
--- Índices:
--- 1) Depósitos listados cronológicamente por negocio.
 create index if not exists cashea_deposits_business_date_created_idx
   on public.cashea_deposits (business_id, deposit_date desc, created_at desc);
 
--- 2) (business_id, status, sale_date) cubre tanto filtros solo por estado como filtros
---    combinados por estado + rango de sale_date (get_cashea_receivable_summary, getOrders, getOrderCounts),
---    haciendo redundante cashea_orders_business_status_idx.
 create index if not exists cashea_orders_business_status_sale_date_idx
   on public.cashea_orders (business_id, status, sale_date);
 
 drop index if exists public.cashea_orders_business_status_idx;
 
--- 3) Índice parcial para devoluciones anuladas por fecha Caracas en get_cash_close_summary.
 create index if not exists cashea_orders_business_voided_return_date_idx
   on public.cashea_orders (business_id, ((voided_at at time zone 'America/Caracas')::date))
   where status = 'voided' and void_reason = 'customer_return';
-
--- ─── 5. Trigger de historial de reversiones con SECURITY DEFINER ─────────────
 
 create or replace function private.remember_cashea_order_deposit()
 returns trigger
@@ -478,8 +452,6 @@ begin
   return null;
 end;
 $$;
-
--- ─── 6. RPCs de escritura y lectura refactorizadas ───────────────────────────
 
 create or replace function private.insert_cashea_order(
   p_business_id uuid,
@@ -535,7 +507,6 @@ begin
 
   perform private.validate_cashea_receivable_cap(v_financed_usd, v_initial_coupon_usd, v_sale_total_usd);
 
-  -- Serializa la captura de tasas con un cambio que reaplique comisiones a pendientes.
   perform 1 from public.businesses where id = p_business_id for share;
 
   select * into v_rates from private.get_cashea_rates(p_business_id);
@@ -607,8 +578,6 @@ begin
 end;
 $$;
 
--- Evita doble verificación de permisos y doble validación de p_cashea:
--- create_sale valida acceso de escritura y stock; insert_cashea_order valida p_cashea y atomicidad.
 create or replace function private.create_cashea_sale(
   p_business_id uuid,
   p_items jsonb,
@@ -966,7 +935,6 @@ begin
     raise exception 'La fecha del depósito no puede ser futura';
   end if;
 
-  -- Coordina con update_cashea_settings (FOR NO KEY UPDATE sobre businesses) usando el mismo orden de locks.
   perform 1 from public.businesses where id = p_business_id for share;
 
   with locked_orders as materialized (
@@ -996,7 +964,6 @@ begin
     raise exception 'Una de las Órdenes Cashea está anulada';
   end if;
 
-  -- Todas las órdenes están bloqueadas FOR UPDATE y garantizadas como pending (iva_pct/islr_pct NOT NULL).
   select coalesce(sum(g.expected_net_usd), 0)
   into v_expected_net_usd
   from private.cashea_pending_rate_groups(p_business_id, p_order_ids => p_order_ids) g;
@@ -1066,7 +1033,6 @@ begin
     raise exception 'La nota de la reversión es requerida';
   end if;
 
-  -- Serializa la lectura de app_settings (para órdenes históricas sin impuestos) con update_cashea_settings.
   perform 1 from public.businesses where id = p_business_id for share;
 
   select d.reverted_at
@@ -1086,8 +1052,6 @@ begin
 
   select * into v_rates from private.get_cashea_rates(p_business_id);
 
-  -- Un único UPDATE: reabre las órdenes y, solo en órdenes históricas sin tasas fiscales,
-  -- separa el cupón inicial inferido y adopta las tasas vigentes del negocio.
   with target_orders as (
     select
       o.id,
@@ -1494,8 +1458,6 @@ begin
 end;
 $$;
 
--- ─── 7. Privilegios consistentes sobre helpers privados ──────────────────────
-
 revoke all on function private.business_today()
   from public, anon, authenticated, service_role;
 revoke all on function private.require_business_read_access(uuid)
@@ -1521,6 +1483,5 @@ revoke all on function private.validate_cashea_receivable_cap(numeric, numeric, 
 revoke all on function private.remember_cashea_order_deposit()
   from public, anon, authenticated, service_role;
 
--- service_role conserva EXECUTE en cashea_advance_discount (columna generada en inserts de servicio/seed).
 grant execute on function private.cashea_advance_discount(numeric, numeric)
   to service_role;

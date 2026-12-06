@@ -113,7 +113,6 @@ export function CasheaSettingsSection() {
     );
   }
 
-  // La clave vuelve a bloquear y a llenar el formulario con lo guardado o al cambiar de negocio.
   return (
     <CasheaSettingsForm
       key={[businessId, ...FEE_ROWS.map(({ name }) => settings[name])].join(":")}

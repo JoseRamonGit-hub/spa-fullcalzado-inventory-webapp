@@ -12,7 +12,6 @@ const LABEL = "Pegar resumen";
 const CLIPBOARD_ERROR_MESSAGE = "No se pudo leer el portapapeles. Permite el acceso o escribe los datos a mano.";
 
 export function PasteCasheaSummaryButton({ orderForm, disabled = false }: PasteCasheaSummaryButtonProps) {
-  // El texto del portapapeles solo se analiza: no se guarda en ningún estado.
   async function pasteSummary() {
     try {
       const filled = orderForm.fillFromSummary(await navigator.clipboard.readText());

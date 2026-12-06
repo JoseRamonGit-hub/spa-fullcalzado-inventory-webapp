@@ -15,10 +15,6 @@ type CasheaTotalMismatchNoticeProps = {
   className?: string;
 };
 
-/**
- * Aviso y confirmación compartidos cuando el total de la Orden Cashea difiere del total de la Venta.
- * Usado en `CasheaOrderFormCard` (asociar/ajustar) y en `ConfirmSaleDialog` (venta nueva).
- */
 export function CasheaTotalMismatchNotice({
   orderTotalUsd,
   saleTotalUsd,

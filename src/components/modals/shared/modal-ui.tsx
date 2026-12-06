@@ -29,7 +29,6 @@ type ModalConfirmDialogProps = {
   contentClassName?: string;
   confirmDisabled?: boolean;
   variant?: "default" | "danger";
-  /** Envuelve el contenido y el pie en `<form>` para soportar envío estándar con Enter. */
   asForm?: boolean;
   children: ReactNode;
 };

@@ -11,7 +11,6 @@ type SaleProductLine = Pick<TransactionWithRelations, "id" | "quantity" | "produ
 type CasheaOrderProductsProps = {
   saleId: string;
   isOpen: boolean;
-  /** Si el llamador ya cargó los renglones (ej. `AttachCasheaOrderDialog`), evita volver a consultarlos. */
   preloadedLines?: readonly SaleProductLine[];
   showLineTotals?: boolean;
 };

@@ -1,9 +1,3 @@
--- ============================================================================
--- TEST SUITE: cashea_schema_and_sales
--- Esquema, privilegios, restricciones y creación atómica de Ventas Cashea.
--- Desacoplada de los negocios de seed.sql mediante negocios sintéticos propios.
--- ============================================================================
-
 BEGIN;
 
 SELECT plan(50);
@@ -33,8 +27,6 @@ VALUES
   ('39000000-0000-0000-0000-000000000004', '39000000-0000-0000-0000-0000000000a1', 'CASHEA-04', 'Producto sin existencia suficiente', 1, 50, true);
 
 SELECT set_config('app.suppress_log_entry', 'false', true);
-
--- ─── Esquema y privilegios (7) ──────────────────────────────────────────────
 
 SELECT results_eq(
   $$
@@ -94,8 +86,6 @@ SELECT results_eq(
   $$ VALUES (3.56::numeric, 0.57::numeric, 0.07::numeric, 2.14::numeric, 51.20::numeric) $$,
   'cashea_deduction_breakdown calcula servicios, IVA, ISLR, adelanto y neto esperado con cupón inicial'
 );
-
--- ─── Empleado registra una Venta Cashea (4) ─────────────────────────────────
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
@@ -171,8 +161,6 @@ SELECT results_eq(
   'La Venta Cashea descuenta el inventario y registra sus Renglones'
 );
 
--- ─── Unicidad del número de orden (3) ───────────────────────────────────────
-
 SELECT throws_ok(
   $$
     SELECT public.create_cashea_sale(
@@ -226,8 +214,6 @@ SELECT lives_ok(
   $$,
   'El número de una orden anulada puede volver a usarse'
 );
-
--- ─── Reglas de validación de create_cashea_sale (19) ────────────────────────
 
 SELECT throws_ok(
   $$
@@ -510,8 +496,6 @@ SELECT throws_ok(
   'Se rechaza un monto que no cabe en numeric(12,2)'
 );
 
--- ─── Atomicidad y aislamiento entre negocios (6) ────────────────────────────
-
 SELECT throws_ok(
   $$
     SELECT public.create_cashea_sale(
@@ -586,8 +570,6 @@ SELECT throws_ok(
   'Producto inexistente o perteneciente a otro negocio',
   'Una Venta Cashea no puede usar Productos de otro negocio'
 );
-
--- ─── Restricciones de tablas (11) ───────────────────────────────────────────
 
 RESET ROLE;
 

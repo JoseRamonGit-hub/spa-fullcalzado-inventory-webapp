@@ -1,8 +1,3 @@
--- ============================================================================
--- TEST SUITE: billed_operations_cash_closes
--- Requires the deterministic local seed.
--- ============================================================================
-
 BEGIN;
 
 SELECT plan(13);
@@ -102,7 +97,6 @@ VALUES
 
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
--- El seed puede tener un cierre en la fecha de la fila histórica de esta prueba.
 DELETE FROM public.cash_closes
 WHERE business_id = '10000000-0000-0000-0000-000000000001'
   AND date = (now() AT TIME ZONE 'America/Caracas')::date - 10;
@@ -263,7 +257,6 @@ SELECT results_eq(
   'Actualizar conserva el responsable y la fecha del cierre anterior'
 );
 
--- Corregir total_usd/total_ves sin modificar closed_at no dispara archive_cash_close_version.
 RESET ROLE;
 
 SELECT set_config(

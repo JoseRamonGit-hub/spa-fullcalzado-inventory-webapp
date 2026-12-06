@@ -16,7 +16,6 @@ export function readInvoiceNumber(value: string): string | null {
   return /^[\p{L}\d-]*\d[\p{L}\d-]*$/u.test(value) ? value : null;
 }
 
-/** Lee montos del panel con punto o coma decimal y separadores de miles. */
 export function readPanelAmount(value: string, { allowZero = false } = {}): number | null {
   const match = /^(?:\$\s*)?(\d+(?:[.,]\d+)*)$/.exec(value);
   if (!match) return null;

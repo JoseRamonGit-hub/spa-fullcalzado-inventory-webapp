@@ -21,7 +21,6 @@ const reasonOptions = [
   {
     value: "customer_return",
     label: casheaVoidReasonLabels.customer_return,
-    // Anular la orden no reintegra la mercancía: eso lo hace la Devolución.
     hint: "Registra la devolución en Devoluciones.",
   },
   { value: "registration_error", label: casheaVoidReasonLabels.registration_error },

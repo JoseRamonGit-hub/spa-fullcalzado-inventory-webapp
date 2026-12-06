@@ -24,7 +24,6 @@ function useCasheaMutation<TVariables, TData>(
     ...activeBusinessMutationOptions(mutationFn),
     onSuccess: (_, variables, { businessId }) => {
       if (scope === "order-lifecycle") {
-        // Asociar, ajustar o anular una orden impacta ventas, cierres/días sin cerrar y métricas diarias.
         queryClient.invalidateQueries({ queryKey: transactionKeys.business(businessId) });
         queryClient.invalidateQueries({ queryKey: cashCloseKeys.summaries(businessId) });
         queryClient.invalidateQueries({ queryKey: cashCloseKeys.unclosed(businessId) });
@@ -34,12 +33,10 @@ function useCasheaMutation<TVariables, TData>(
       }
 
       if (scope === "deposit") {
-        // Cobrar o revertir un depósito no altera ventas ni cierres; solo cuentas por cobrar (incluyendo tarjeta del dashboard).
         queryClient.invalidateQueries({ queryKey: casheaKeys.business(businessId) });
         return;
       }
 
-      // Actualizar tasas solo afecta settings y, si se reaplica a pendientes, órdenes y resumen por cobrar.
       const settingsUpdate = variables as unknown as CasheaSettingsUpdate;
       if (settingsUpdate.applyToPending) {
         queryClient.invalidateQueries({ queryKey: casheaKeys.business(businessId) });

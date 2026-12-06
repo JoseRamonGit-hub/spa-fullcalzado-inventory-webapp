@@ -3,7 +3,6 @@ import { formatCurrencyUSD } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
 import { casheaVoidReasonLabels } from "./cashea-constants";
 
-/** Importe que Cashea adeuda a la tienda: Monto financiado más cupón de cuota inicial. */
 export function getCasheaReceivableUsd(order: { financed_usd: number; initial_coupon_usd?: number }): number {
   return fromCents(toCents(order.financed_usd) + toCents(order.initial_coupon_usd ?? 0));
 }
@@ -18,11 +17,6 @@ export function formatCasheaDeductionUsd(amount: number): string {
   return formatCurrencyUSD(-amount || 0);
 }
 
-/**
- * Total de servicios tecnológicos con impuestos (servicios prestados + IVA − ISLR retenido).
- * Cuando se dispone de los componentes fiscales se calcula directamente; si solo se dispone de
- * deducciones totales y descuento de adelanto de una orden con tasas fiscales, es su diferencia exacta.
- */
 export function getCasheaServicesTotalUsd(
   source:
     | { service_fee_usd: number; iva_usd: number; islr_usd: number }
@@ -34,7 +28,6 @@ export function getCasheaServicesTotalUsd(
   return fromCents(toCents(source.deductionsUsd) - toCents(source.advanceDiscountUsd));
 }
 
-/** Redondeo estándar al centavo (half-away-from-zero), idéntico a `round(numeric, 2)` en PostgreSQL. */
 function roundPctCents(baseCents: number, pct: number): number {
   const basisPoints = Math.round(pct * 100);
   const numerator = baseCents * basisPoints;

@@ -21,7 +21,6 @@ import type {
   CasheaSettingsUpdate,
 } from "@/types";
 
-/** Valores canónicos de fallback alineados con `private.get_cashea_rates` en Postgres. */
 const DEFAULT_CASHEA_SETTINGS: CasheaSettings = {
   serviceFeePct: 4,
   advanceFeePct: 4,

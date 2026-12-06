@@ -1,9 +1,3 @@
--- ============================================================================
--- TEST SUITE: cashea_order_lifecycle
--- Ciclo de vida de la Orden Cashea: attach_cashea_order, adjust_cashea_order
--- y void_cashea_order. Totalmente aislada con negocios sintéticos y helpers pg_temp.
--- ============================================================================
-
 BEGIN;
 
 SELECT plan(38);
@@ -61,7 +55,6 @@ VALUES
   ('3b000000-0000-0000-0000-000000000002', '3b000000-0000-0000-0000-0000000000a1', 'LIFE-02', 'Producto Ciclo 2', 20, 30, true),
   ('3b000000-0000-0000-0000-000000000003', '3b000000-0000-0000-0000-0000000000a2', 'LIFE-03', 'Producto Ciclo B', 20, 50, true);
 
--- Venta de ayer en negocio A con cierre guardado y created_at exacto.
 INSERT INTO public.sales (id, business_id, user_id, date, time, created_at)
 VALUES (
   '3b000000-0000-0000-0000-000000000101', '3b000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-000000000002',
@@ -77,14 +70,12 @@ VALUES
 INSERT INTO public.cash_closes (business_id, date, total_usd, total_ves, exchange_rate, closed_by)
 VALUES ('3b000000-0000-0000-0000-0000000000a1', current_setting('test.today')::date - 1, 80, 6800, 85, 'a0000000-0000-0000-0000-000000000001');
 
--- Venta de hoy en negocio B.
 INSERT INTO public.sales (id, business_id, user_id, date)
 VALUES ('3b000000-0000-0000-0000-000000000201', '3b000000-0000-0000-0000-0000000000a2', 'a0000000-0000-0000-0000-000000000004', current_setting('test.today')::date);
 
 INSERT INTO public.transactions (business_id, sale_id, product_id, quantity, price_usd, price_ves, exchange_rate, user_id)
 VALUES ('3b000000-0000-0000-0000-0000000000a2', '3b000000-0000-0000-0000-000000000201', '3b000000-0000-0000-0000-000000000003', 1, 50, 4500, 90, 'a0000000-0000-0000-0000-000000000004');
 
--- Ventas y órdenes para probar adjust y void en negocio A (tasas actuales distintas a las copiadas 4%/4%).
 INSERT INTO public.sales (id, business_id, user_id, date)
 VALUES
   ('3b000000-0000-0000-0000-000000000111', '3b000000-0000-0000-0000-0000000000a1', 'a0000000-0000-0000-0000-000000000002', current_setting('test.today')::date - 1),
@@ -110,16 +101,12 @@ WHERE business_id = '3b000000-0000-0000-0000-0000000000a1'
 GRANT SELECT ON closed_day TO authenticated;
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
--- ─── Permisos anon (1) ──────────────────────────────────────────────────────
-
 SELECT ok(
   NOT has_function_privilege('anon', 'public.attach_cashea_order(uuid,uuid,jsonb)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.adjust_cashea_order(uuid,uuid,text,text,numeric,numeric,numeric,text,numeric,numeric)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.void_cashea_order(uuid,uuid,public.cashea_void_reason,text)', 'EXECUTE'),
   'anon no puede ejecutar attach, adjust ni void de Cashea'
 );
-
--- ─── attach_cashea_order (14) ───────────────────────────────────────────────
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
@@ -236,7 +223,6 @@ SELECT throws_ok(
   'El empleado no asocia en un negocio sin acceso'
 );
 
--- Smoke test de validación de entrada en attach (detalle cubierto en cashea_schema_and_sales).
 SELECT throws_ok(
   $$
     SELECT public.attach_cashea_order(
@@ -249,7 +235,6 @@ SELECT throws_ok(
   'attach_cashea_order aplica las validaciones de Orden Cashea y tope contra la venta'
 );
 
--- Reasociar tras anular (con el mismo número de orden).
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 SELECT public.void_cashea_order(
   '3b000000-0000-0000-0000-0000000000a1',
@@ -327,9 +312,6 @@ SELECT throws_ok(
   'Una venta inexistente se rechaza'
 );
 
--- ─── adjust_cashea_order (15) ───────────────────────────────────────────────
-
--- Cambiamos tasas actuales del negocio a 10%/10% sin tocar pendientes para comprobar que adjust conserva las tasas copiadas.
 SELECT public.update_cashea_settings('3b000000-0000-0000-0000-0000000000a1', 10, 10, false);
 
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
@@ -392,7 +374,6 @@ SELECT results_eq(
   'El ajuste deja la auditoría con valores anteriores y nuevos, nota, usuario y fecha'
 );
 
--- Smoke test de validate_cashea_order_values desde adjust_cashea_order.
 SELECT throws_ok(
   $$
     SELECT public.adjust_cashea_order(
@@ -506,8 +487,6 @@ SELECT results_eq(
   $$ VALUES (89::numeric, 31.60::numeric, 53.40::numeric, 10::numeric, 4::numeric, 2.14::numeric, 51.20::numeric) $$,
   'El cupón en cuota inicial no paga 4% de adelanto y se reembolsa íntegro en el Neto esperado'
 );
-
--- ─── void_cashea_order (8) ──────────────────────────────────────────────────
 
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
 

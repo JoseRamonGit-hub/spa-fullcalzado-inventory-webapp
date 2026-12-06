@@ -5,13 +5,8 @@ import { calculateRemainingFinancedUsd } from "./cashea-order-draft";
 
 export type { CasheaParseResult } from "./cashea-summary/values";
 
-/** Cada lector devuelve null si su formato no coincide. Los formatos con estructura van antes del resumen por etiquetas. */
 const structuredFormats: ReadonlyArray<(lines: readonly string[]) => CasheaParseResult | null> = [readOrderDetail];
 
-/**
- * Lee los cinco campos de una Orden Cashea. Los campos que el formato no permite reconocer quedan en null.
- * La validación de los montos y la confirmación de la orden se hacen en el formulario.
- */
 export function parseCasheaSummary(text: string, { deriveFinanced = true } = {}): CasheaParseResult {
   const lines = text
     .normalize("NFC")

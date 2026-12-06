@@ -19,7 +19,6 @@ type CasheaOrderAmountListProps = {
   footer?: ReactNode;
 };
 
-/** Bloque compartido del desglose monetario de una Orden Cashea (detalle lateral y diálogo de depósito). */
 export function CasheaOrderAmountList({ order, variant = "sheet", footer }: CasheaOrderAmountListProps) {
   const rows = getCasheaOrderAmountRows(order);
   const isSheet = variant === "sheet";

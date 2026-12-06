@@ -2,7 +2,6 @@ import type { CasheaOrderInput } from "@/types";
 import { fromCents, parseDecimalAmount, toCents, type ParsedDecimalAmount } from "@/utils/money";
 import { getCasheaReceivableUsd } from "./cashea-receivables";
 
-/** Los datos de una Orden Cashea tal como los escribe el cajero. */
 export type CasheaOrderDraft = {
   orderNumber: string;
   invoiceNumber: string;
@@ -53,21 +52,15 @@ export function isSameCasheaOrder(order: CasheaOrderInput, other: CasheaOrderInp
 
 type CasheaOrderEvaluation = {
   fieldErrors: Partial<Record<CasheaOrderDraftField, string>>;
-  /** Total de la orden interpretado, cuando es un monto válido. */
   orderTotalUsd: number | null;
-  /** Suma de la Inicial, el cupón de cuota inicial y el Monto financiado, cuando son válidos. */
   sumUsd: number | null;
-  /** Suma menos el total de la orden, cuando los tres montos son válidos. */
   sumDifferenceUsd: number | null;
   sumError: string | null;
-  /** El total de la orden difiere del total de la venta: el cajero debe confirmarlo, pero no bloquea. */
   saleTotalMismatch: boolean;
-  /** La Orden Cashea lista para la RPC; `null` mientras haya algún error. */
   order: CasheaOrderInput | null;
 };
 
 const MAX_TEXT_LENGTH = 40;
-/** Tolerancia de $0.01, expresada en centavos. */
 const TOLERANCE_CENTS = 1;
 
 export const DRAFT_MESSAGES = {
@@ -104,10 +97,6 @@ function validateText(rawValue: string): string | null {
   return null;
 }
 
-/**
- * Diferencia financiada en dólares (total − inicial − cupón de cuota inicial) trabajando en centavos.
- * Devuelve `null` si el resultado no cumple el mínimo requerido (`allowZero`).
- */
 export function calculateRemainingFinancedUsd(
   totalUsd: number | null,
   paidTodayUsd: number | null,
@@ -121,10 +110,6 @@ export function calculateRemainingFinancedUsd(
   return financedCents >= minimumCents ? fromCents(financedCents) : null;
 }
 
-/**
- * Monto financiado que corresponde a un total de la orden, una Inicial y un cupón en cuota inicial:
- * la diferencia, con dos decimales. `null` mientras alguno no sea un monto válido o el resultado sea negativo.
- */
 export function calculateFinancedUsd(totalUsd: string, paidTodayUsd: string, initialCouponUsd = ""): string | null {
   const total = parseAmount(totalUsd);
   const paidToday = parseAmount(paidTodayUsd);
@@ -143,10 +128,6 @@ export function calculateFinancedUsd(totalUsd: string, paidTodayUsd: string, ini
   return remaining === null ? null : formatDraftAmount(remaining);
 }
 
-/**
- * Aplica las reglas de REQ-001 a los datos que escribe el cajero. La RPC repite estas reglas:
- * el formulario no es la autoridad.
- */
 export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: number | null): CasheaOrderEvaluation {
   const fieldErrors: CasheaOrderEvaluation["fieldErrors"] = {};
 

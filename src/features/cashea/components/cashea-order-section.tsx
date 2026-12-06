@@ -16,7 +16,6 @@ type CasheaOrderSectionProps = {
   action?: ReactNode;
   showFields?: boolean;
   disabled?: boolean;
-  /** Ver `CasheaOrderFields`. */
   editableCoupon?: boolean;
 };
 
@@ -77,7 +76,6 @@ export function CasheaOrderSection({
         <div
           className="pt-3"
           onFocusCapture={(event) => {
-            // Congela la banda de avisos solo mientras se escribe en un input, no al pulsar botones o casillas internas.
             if (isEditableTextInput(event.target)) {
               setEditingSnapshot(orderForm.evaluation);
             } else {

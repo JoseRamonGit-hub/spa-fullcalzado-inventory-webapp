@@ -24,7 +24,6 @@ import { useGenerateCashClose } from "./hooks/useCashCloseMutations";
 import { useCashCloses, useCashCloseSummary, useUnclosedCashCloseDays } from "./hooks/useCashCloseQueries";
 
 const OPEN_ROW_CLASS_NAME = "bg-primary/8 hover:bg-primary/10 shadow-[inset_2px_0_0_var(--color-primary)]";
-/** Un día con ventas sin cierre es la excepción que el dueño busca: se ve al recorrer las fechas. */
 const UNCLOSED_ROW_CLASS_NAME = "bg-warning/10 hover:bg-warning/15 shadow-[inset_2px_0_0_var(--color-warning)]";
 
 export function CashClosesPage() {

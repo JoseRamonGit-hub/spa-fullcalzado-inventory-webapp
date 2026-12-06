@@ -15,27 +15,14 @@ import {
 import { calculateInitialCouponUsd } from "../cashea-summary/order-detail";
 import { parseCasheaSummary } from "../parse-cashea-summary";
 
-/** Campos de los que se derivan el cupón de cuota inicial y el Monto financiado. */
 const FINANCED_INPUT_FIELDS = new Set<CasheaOrderDraftField>(["totalUsd", "paidTodayUsd", "couponUsd"]);
 
 export type UseCasheaOrderFormOptions = {
   initialDraft?: CasheaOrderDraft;
-  /**
-   * Al cambiar el N° de orden en creación/pegado se reinicia el borrador para evitar mezclar órdenes.
-   * En edición (`AdjustCasheaOrderDialog`) se desactiva para permitir corregir errores tipográficos sin borrar los demás campos.
-   */
   resetOnOrderNumberChange?: boolean;
   onSubmit?: () => void | Promise<void>;
 };
 
-/**
- * Formulario de los datos de una Orden Cashea, validado con las reglas de REQ-001 contra el total de la venta.
- * Cada campo se valida por separado: su error aparece al escribir en él o al salir de él, sin tocar los demás.
- * Lo usan «Registrar Venta» y los diálogos que capturan una Orden Cashea; `evaluation.order` dice si se puede confirmar.
- *
- * El cupón lo trae el resumen pegado o, donde se permite, el campo «Cupón aplicado». La parte del cupón que cubre la
- * inicial nunca la escribe el cajero: se calcula a partir del cupón, el total de la orden y la Inicial.
- */
 export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCasheaOrderFormOptions = {}) {
   const { initialDraft = EMPTY_CASHEA_ORDER_DRAFT, resetOnOrderNumberChange = true, onSubmit } = options;
 
@@ -73,7 +60,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     setOriginalOrderNumber(form.state.values.orderNumber.trim());
   }
 
-  /** Props de `form.AppField` para un campo: su validador y la validación al salir de él. */
   const fieldOptions = <TName extends CasheaOrderDraftField>(name: TName) => {
     const baseOptions = draftFieldOptions(
       name,
@@ -107,7 +93,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     };
   };
 
-  // El Monto financiado se actualiza cuando cambia el Total de la orden, la Inicial o el cupón.
   function fillFinancedUsd() {
     const { totalUsd, paidTodayUsd, initialCouponUsd } = form.state.values;
     const financedUsd = calculateFinancedUsd(totalUsd, paidTodayUsd, initialCouponUsd);
@@ -129,12 +114,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     fillFinancedUsd();
   }
 
-  /**
-   * Rellena los campos que reconoce en el resumen pegado del panel de Cashea; los demás conservan lo que el cajero
-   * escribió. Calcula la parte del cupón en la inicial con los datos de la misma orden y respeta el Monto financiado que
-   * trae el resumen.
-   * El cajero revisa y confirma los datos. El texto solo se analiza, no se guarda.
-   */
   function fillFromSummary(text: string) {
     const summary = parseCasheaSummary(text, { deriveFinanced: false });
     const current = form.state.values;
@@ -181,7 +160,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     return filled;
   }
 
-  // El tope del Monto financiado depende del total de la venta, que cambia al agregar o quitar Renglones.
   useEffect(() => {
     if (form.getFieldMeta("financedUsd")?.isTouched) void form.validateField("financedUsd", "change");
   }, [form, saleTotalUsd]);
@@ -191,7 +169,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
   return {
     form,
     note: draft.note.trim(),
-    /** Cupón de la orden, cuando es un monto válido mayor a cero. */
     couponUsd: "cents" in coupon && coupon.cents > 0 ? fromCents(coupon.cents) : null,
     isCouponFieldOpen: draft.isCouponFieldOpen,
     openCouponField: () => form.setFieldValue("isCouponFieldOpen", true),
@@ -206,7 +183,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
 
 const formatAmount = (usd: number | null) => (usd === null ? null : formatDraftAmount(usd));
 
-/** Parte del cupón que cubre la inicial: el plan del cliente es el total de la orden menos el cupón. */
 function calculateInitialCouponFromDraft({ couponUsd, paidTodayUsd, totalUsd }: CasheaOrderDraft) {
   const coupon = parseAmount(couponUsd);
   const paid = parseAmount(paidTodayUsd);
@@ -220,7 +196,6 @@ function calculateInitialCouponFromDraft({ couponUsd, paidTodayUsd, totalUsd }: 
   );
 }
 
-/** Lo que devuelve `useCasheaOrderForm`; se entrega completo a `CasheaOrderFields`. */
 export type CasheaOrderFormApi = ReturnType<typeof useCasheaOrderForm>;
 
 export function useConfirmableCasheaOrderForm(saleTotalUsd: number | null, options?: UseCasheaOrderFormOptions) {

@@ -46,7 +46,6 @@ const COUPON_DETAIL = [
 
 const readClipboardText = vi.fn<() => Promise<string>>();
 
-/** Simula copiar `text` en el panel de Cashea y pulsar «Pegar resumen». */
 async function pasteSummary(text: string) {
   readClipboardText.mockResolvedValueOnce(text);
   await act(async () => {

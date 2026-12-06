@@ -1,10 +1,3 @@
--- ============================================================================
--- TEST SUITE: cashea_reporting_and_cash_close
--- Reportes Cashea (get_cashea_collection_status, get_cashea_receivable_summary)
--- e integración con el cierre de caja (get_cash_close_summary, generate_daily_cash_close).
--- Totalmente aislada con negocios sintéticos propios y helpers pg_temp.
--- ============================================================================
-
 BEGIN;
 
 SELECT plan(35);
@@ -69,8 +62,6 @@ VALUES
   ('a0000000-0000-0000-0000-000000000002', '3f000000-0000-0000-0000-000000000003'),
   ('a0000000-0000-0000-0000-000000000004', '3a000000-0000-0000-0000-000000000001');
 
--- ─── Fixtures de reportes (negocios 3f...1 y 3f...2) ────────────────────────
-
 INSERT INTO public.sales (id, business_id, user_id, date)
 SELECT
   ('3f000000-0000-0000-0000-0000000001' || lpad(n::text, 2, '0'))::uuid,
@@ -89,8 +80,6 @@ SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000204', '3f000000-00
 SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000205', '3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000105', '2026-03-04', 80, 'IND-WED-COL', 'F-605', 40, 20, 20, 0, 0, 10, 10, 16, 2, 'collected', '3f000000-0000-0000-0000-000000000401');
 SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000206', '3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000106', '2026-03-04', 80, 'IND-WED-PEND', 'F-606', 50.50, 25, 25.50, 0, 0, 10, 10, 16, 2);
 SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000209', '3f000000-0000-0000-0000-000000000002', '3f000000-0000-0000-0000-000000000109', '2026-01-15', 80, 'IND-OTHER', 'F-609', 100, 0, 100, 0, 0, 10, 10, 16, 2);
-
--- ─── Fixtures de cierre de caja (negocio 3a...1) ────────────────────────────
 
 INSERT INTO public.exchange_rates (business_id, rate, source, updated_by)
 VALUES ('3a000000-0000-0000-0000-000000000001', 88.25, 'manual', 'a0000000-0000-0000-0000-000000000001');
@@ -121,8 +110,6 @@ GRANT SELECT ON historical_closes TO authenticated;
 
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
--- ─── Permisos anon (1) ──────────────────────────────────────────────────────
-
 SELECT ok(
   NOT has_function_privilege('anon', 'public.get_cashea_collection_status(uuid,date,date)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'private.get_cashea_collection_status(uuid,date,date)', 'EXECUTE')
@@ -130,8 +117,6 @@ SELECT ok(
     AND NOT has_function_privilege('anon', 'private.get_cashea_receivable_summary(uuid,date,date)', 'EXECUTE'),
   'anon no puede ejecutar los reportes de Cashea'
 );
-
--- ─── get_cashea_collection_status (10) ──────────────────────────────────────
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
@@ -171,8 +156,6 @@ SELECT throws_ok(
   'Un negocio inactivo se rechaza en get_cashea_collection_status'
 );
 
--- ─── get_cashea_receivable_summary (10) ─────────────────────────────────────
-
 SELECT results_eq(
   $$ SELECT * FROM public.get_cashea_receivable_summary('3f000000-0000-0000-0000-000000000001') $$,
   $$ VALUES (45.75::numeric, 30.82::numeric, 2, '2026-03-02'::date, 0::numeric, 90.75::numeric, 45::numeric, 9.08::numeric, 1.45::numeric, 0.18::numeric, 4.58::numeric) $$,
@@ -209,7 +192,6 @@ SELECT throws_ok(
   'Un negocio inactivo se rechaza en get_cashea_receivable_summary'
 );
 
--- Transiciones en collection_status y prueba con múltiples grupos de tasas + cupón inicial.
 RESET ROLE;
 
 UPDATE public.cashea_orders
@@ -222,10 +204,7 @@ SET status = 'voided', voided_at = now(), voided_by = 'a0000000-0000-0000-0000-0
 WHERE id = '3f000000-0000-0000-0000-000000000206';
 
 SELECT set_config('app.suppress_log_entry', 'true', true);
--- Dos órdenes del grupo 4/4/16/2 (una con cupón inicial $4) más una orden del grupo 5/3/16/2:
--- Grupo A (4/4/16/2): total=$117, paid=$48.40, financed=$64.60, init_coupon=$4 => svc=$4.68, iva=$0.75, islr=$0.09, adv=$2.58, net=$60.68
--- Grupo B (5/3/16/2): total=$100, paid=$40.00, financed=$60.00, init_coupon=$0 => svc=$5.00, iva=$0.80, islr=$0.10, adv=$1.80, net=$52.50
--- Total esperado: financed=$124.60, net=$113.18, count=3, oldest=2026-11-25, init_coupon=$4, total=$217, paid=$88.40, svc=$9.68, iva=$1.55, islr=$0.19, adv=$4.38
+
 INSERT INTO public.sales (id, business_id, user_id, date)
 VALUES
   ('3f000000-0000-0000-0000-000000000110', '3f000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', '2026-11-25'),
@@ -275,8 +254,6 @@ SELECT results_eq(
   $$ VALUES (100::numeric, 78.60::numeric, 1, '2026-01-15'::date, 0::numeric, 100::numeric, 0::numeric, 10.00::numeric, 1.60::numeric, 0.20::numeric, 10.00::numeric) $$,
   'El otro negocio solo suma su propia orden en receivable_summary'
 );
-
--- ─── Cierre de caja con Cashea (16) ─────────────────────────────────────────
 
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000004', true);
 
@@ -377,7 +354,6 @@ SELECT results_eq(
   'El día de la anulación por devolución suma al Total producido el Cashea anulado por devolución con la tasa de la venta'
 );
 
--- Cupón en cuota inicial en cierre de caja.
 SELECT public.create_cashea_sale(
   '3a000000-0000-0000-0000-000000000001',
   '[{"product_id":"3a000000-0000-0000-0000-000000000011","quantity":1,"price_usd":89,"price_ves":3560}]'::jsonb,
@@ -391,7 +367,6 @@ SELECT results_eq(
   'El cierre de caja incluye el cupón en cuota inicial dentro del Por cobrar Cashea'
 );
 
--- Recargo/ajuste en orden Cashea respecto al precio en inventario.
 SELECT public.create_cashea_sale(
   '3a000000-0000-0000-0000-000000000001',
   '[{"product_id":"3a000000-0000-0000-0000-000000000011","quantity":1,"price_usd":89,"price_ves":3560}]'::jsonb,

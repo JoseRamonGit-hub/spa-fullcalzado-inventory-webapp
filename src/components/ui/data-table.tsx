@@ -272,7 +272,6 @@ export function DataTable<TData extends RowData>({
                         getRowClassName?.(row, index),
                       )}
                       onClick={(event) => {
-                        // React propagates clicks from portals even when they render outside the row.
                         if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
                         if (isNestedInteractiveTarget(event.target, event.currentTarget)) return;
                         if (renderSubRow || (getSubRows && row.getCanExpand())) row.toggleExpanded();

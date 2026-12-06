@@ -13,7 +13,6 @@ export function CasheaHorizontalLogo({ className }: { className?: string }) {
       className={cn("relative inline-block aspect-[1107/275] h-6 shrink-0", className)}
     >
       <img src={casheaHorizontalLogo} alt="" className="size-full" />
-      {/* El texto del logo es negro; en oscuro se repinta con el foreground para que se lea, sin tocar el ícono amarillo. */}
       <span
         aria-hidden="true"
         className="bg-foreground absolute inset-0 hidden [clip-path:inset(0_0_0_26%)] dark:block"
@@ -35,7 +34,6 @@ export function CasheaLogoIcon({ className }: { className?: string }) {
 }
 
 type CasheaBadgedLogoProps = {
-  /** Icono de la acción o estado en el distintivo sobre la esquina del logo. */
   badgeIcon?: ReactNode;
   badgeClassName?: string;
   logoClassName?: string;
@@ -44,7 +42,6 @@ type CasheaBadgedLogoProps = {
 export function CasheaBadgedLogo({ badgeIcon, badgeClassName, logoClassName }: CasheaBadgedLogoProps) {
   return (
     <span className="relative shrink-0">
-      {/* Solo sombra: un aro o filo sobre el amarillo lo ensucia y lo hace ver como pegatina. */}
       <CasheaLogoIcon className={cn("size-10 rounded-lg shadow-sm", logoClassName)} />
       {badgeIcon && (
         <span

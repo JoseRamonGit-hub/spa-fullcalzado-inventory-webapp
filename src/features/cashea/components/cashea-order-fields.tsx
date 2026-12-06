@@ -10,18 +10,11 @@ import type { CasheaOrderFormApi } from "../hooks/useCasheaOrderForm";
 import { CasheaCouponBadge } from "./cashea-order-primitives";
 
 type CasheaOrderFieldsProps = {
-  /** Lo que devuelve `useCasheaOrderForm`; su dueño lo limpia con `orderForm.form.reset()`. */
   orderForm: CasheaOrderFormApi;
   disabled?: boolean;
-  /**
-   * Permite escribir el cupón en «Cupón aplicado»: el campo aparece si la orden ya tiene cupón y, si no, se agrega a
-   * demanda desde el Total de la orden. Sin esta opción el cupón solo llega con el resumen pegado y se muestra junto
-   * al total, sin campos que rellenar.
-   */
   editableCoupon?: boolean;
 };
 
-// Misma altura (32 px) que los campos de «Agregar producto» en el mismo modal.
 const TEXT_INPUT_PROPS = { compact: true, autoComplete: "off", className: "h-8 text-sm" } as const;
 
 const AMOUNT_INPUT_PROPS = {
@@ -34,12 +27,10 @@ const AMOUNT_INPUT_PROPS = {
   className: "text-sm tabular-nums",
 } as const;
 
-/** Los campos editables de una Orden Cashea. */
 export function CasheaOrderFields({ orderForm, disabled = false, editableCoupon = false }: CasheaOrderFieldsProps) {
   const { form, fieldOptions, couponUsd } = orderForm;
   const couponBadgeId = useId();
   const financedInputRef = useRef<HTMLInputElement>(null);
-  // Al agregar o quitar el cupón, el foco pasa al control que aparece en lugar del que se pulsa.
   const pendingCouponFocus = useRef<"field" | "add-button" | null>(null);
   const focusWhenMounted = (target: "field" | "add-button") => (element: HTMLElement | null) => {
     if (element && pendingCouponFocus.current === target) {

@@ -168,7 +168,6 @@ const actionsColumn = columnHelper.display({
 });
 
 type CasheaColumnsOptions = {
-  /** Casillas para Registrar depósito y columna de acciones. */
   isAdmin: boolean;
 };
 

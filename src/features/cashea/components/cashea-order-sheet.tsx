@@ -40,7 +40,6 @@ type CasheaOrderSheetProps = {
   order: CasheaOrderDetail | null;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void | Promise<void>;
-  /** Sin acciones, el detalle es solo de consulta. */
   actions?: CasheaOrderActions;
   activityState?: ActivityLoadState;
   unavailable?: { message: string; onRetry?: () => void; isRetrying: boolean };
@@ -60,7 +59,6 @@ export function CasheaOrderSheet({
 }: CasheaOrderSheetProps) {
   const returnFocus = useRef<HTMLElement | null>(null);
 
-  // Cierra el detalle antes de abrir el diálogo de la acción: nunca dos capas modales a la vez.
   const closeThen = (action: (order: CasheaOrder) => void) => async (target: CasheaOrder) => {
     returnFocus.current = null;
     await onOpenChange(false);

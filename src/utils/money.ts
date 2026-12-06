@@ -1,7 +1,3 @@
-/**
- * Utilidades de aritmética monetaria en centavos para evitar derivas de coma flotante.
- */
-
 export function toCents(amount: number): number {
   return Math.round(amount * 100);
 }
@@ -28,7 +24,6 @@ const DEFAULT_DECIMAL_MESSAGES: Required<ParseDecimalAmountMessages> = {
   tooManyDecimals: "Máximo dos decimales",
 };
 
-/** Interpreta un importe decimal con punto o coma y hasta dos decimales, trabajando en centavos. */
 export function parseDecimalAmount(rawValue: string, messages: ParseDecimalAmountMessages = {}): ParsedDecimalAmount {
   const { required, invalid, tooManyDecimals } = { ...DEFAULT_DECIMAL_MESSAGES, ...messages };
   const value = rawValue.trim();

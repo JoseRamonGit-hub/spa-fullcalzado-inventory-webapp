@@ -1,9 +1,3 @@
--- ============================================================================
--- TEST SUITE: cashea_deposits_and_settings
--- Depósitos Cashea (register/revert), configuración de tasas (update_cashea_settings)
--- y cálculo por lote con múltiples grupos de tasas.
--- ============================================================================
-
 BEGIN;
 
 SELECT plan(55);
@@ -57,7 +51,6 @@ CREATE FUNCTION pg_temp.insert_order(
   );
 $$;
 
--- Negocios aislados: 1 y 2 para depósitos; 3 y 4 para configuración de tasas.
 INSERT INTO public.businesses (id, name, slug)
 VALUES
   ('3d000000-0000-0000-0000-000000000001', 'Prueba depósito Cashea', 'prueba-deposito-cashea'),
@@ -76,7 +69,6 @@ VALUES ('3e000000-0000-0000-0000-000000000001', 10, 10);
 INSERT INTO public.products (id, business_id, code, description, stock, price_usd, active)
 VALUES ('3d000000-0000-0000-0000-000000000011', '3d000000-0000-0000-0000-000000000001', 'DEP-01', 'Producto depósito', 50, 185.60, true);
 
--- Ventas para depósitos.
 INSERT INTO public.sales (id, business_id, user_id, date)
 VALUES
   ('3d000000-0000-0000-0000-000000000101', '3d000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', current_setting('test.today')::date - 1),
@@ -104,17 +96,13 @@ SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000305', '3d000000-00
 SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000311', '3d000000-0000-0000-0000-000000000002', '3d000000-0000-0000-0000-000000000111', current_setting('test.today')::date, 'DEP-OTHER', 'F-411', 50, 20, 30);
 SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000303', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000103', current_setting('test.today')::date, 'DEP-VOIDED', 'F-403', 50, 20, 30, 0, 0, 4, 4, NULL, NULL, 'voided', NULL, 'registration_error', 'No era Cashea', 26.80);
 SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000304', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000104', current_setting('test.today')::date, 'DEP-COLLECTED', 'F-404', 89, 31.60, 57.40, 10, 0, 4, 4, NULL, NULL, 'collected', '3d000000-0000-0000-0000-000000000401', NULL, NULL, 51.54);
--- Lote con dos grupos de tasas distintos:
--- Grupo A (4/4/16/2): $89 (financiado $53.40, cupón inicial $4) + $28 (financiado $11.20) => neto de lote $60.68
--- Grupo B (5/3/16/2): $100 (financiado $60, sin cupón) => svc=$5.00, iva=$0.80, islr=$0.10, adv=$1.80 => neto $52.50
--- Total esperado multi-grupo = $113.18
+
 SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000306', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000106', current_setting('test.today')::date, 'DEP-COUPON', 'F-406', 89, 31.60, 53.40, 10, 4, 4, 4, 16, 2);
 SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000307', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000107', current_setting('test.today')::date, 'DEP-ROUND', 'F-407', 28, 16.80, 11.20, 0, 0, 4, 4, 16, 2);
 SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000308', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000108', current_setting('test.today')::date, 'DEP-RATEB', 'F-408', 100, 40, 60, 0, 0, 5, 3, 16, 2);
--- Orden de neto muy pequeño ($0.04) para probar protección contra overflow en implied_rate numeric(12,4).
+
 SELECT pg_temp.insert_order('3d000000-0000-0000-0000-000000000309', '3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000109', current_setting('test.today')::date, 'DEP-TINY', 'F-409', 100, 95, 5, 0, 0, 4, 4, 16, 2);
 
--- Ventas y órdenes para update_cashea_settings (usando fecha Caracas).
 INSERT INTO public.sales (id, business_id, user_id, date)
 VALUES
   ('3e000000-0000-0000-0000-000000000101', '3e000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002', current_setting('test.today')::date - 3),
@@ -134,8 +122,6 @@ SELECT pg_temp.insert_order('3e000000-0000-0000-0000-000000000205', '3e000000-00
 
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
--- ─── Permisos y fórmula de referencia (3) ───────────────────────────────────
-
 SELECT ok(
   NOT has_function_privilege('anon', 'public.register_cashea_deposit(uuid,uuid[],numeric,date,numeric,text)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'private.register_cashea_deposit(uuid,uuid[],numeric,date,numeric,text)', 'EXECUTE')
@@ -149,8 +135,6 @@ SELECT is(private.cashea_expected_net(1137.80, 497.82, 4, 4, 16, 2), 426.03,
   'Los importes del reporte semanal reproducen el desembolso de Cashea');
 SELECT is(private.cashea_expected_net(937, 517.20, 4, 4, 16, 2), 453.78,
   'El ejemplo descuenta 42.73 de servicios con impuestos y 20.69 de adelanto');
-
--- ─── update_cashea_settings (19) ────────────────────────────────────────────
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
@@ -255,8 +239,6 @@ SELECT results_eq(
   'Las tasas editadas se copian a la orden y el ISLR reduce la comisión'
 );
 
--- ─── register_cashea_deposit & revert_cashea_deposit (33) ───────────────────
-
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
 
 SELECT throws_ok(
@@ -335,7 +317,6 @@ SELECT results_eq(
   'Cobrar no cambia los importes del cierre del día'
 );
 
--- Neto negativo: sin implied_rate.
 SELECT set_config(
   'test.negative_deposit_id',
   public.register_cashea_deposit(
@@ -351,7 +332,6 @@ SELECT results_eq(
   'Con Neto esperado <= 0 el depósito se registra sin Tasa implícita'
 );
 
--- Overflow en implied_rate (received_ves / 0.24 >= 10^8) se guarda como NULL sin fallar.
 SELECT set_config(
   'test.overflow_deposit_id',
   public.register_cashea_deposit(
@@ -367,7 +347,6 @@ SELECT results_eq(
   'Si la Tasa implícita excede numeric(12,4) queda en NULL sin provocar overflow'
 );
 
--- Depósito agrupado con múltiples grupos de tasas distintos + cupón inicial.
 SELECT set_config(
   'test.multirate_deposit_id',
   public.register_cashea_deposit(
@@ -384,7 +363,6 @@ SELECT is(
   'El depósito agrega el Neto esperado por lote en cada grupo de tasas sin deriva de redondeo'
 );
 
--- Reversión de depósitos.
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
 
 SELECT throws_ok(
@@ -451,7 +429,6 @@ SELECT results_eq(
   'Revertir no cambia los importes del cierre del día'
 );
 
--- Reversión de orden histórica (iva_pct IS NULL) con cupón legado.
 SELECT public.revert_cashea_deposit('3d000000-0000-0000-0000-000000000001', '3d000000-0000-0000-0000-000000000401', 'Reabrir cobro histórico');
 
 SELECT results_eq(
@@ -478,7 +455,6 @@ SELECT is(
   'El nuevo depósito del cobro histórico reembolsa el cupón inicial sin comisión de adelanto'
 );
 
--- Lectura y aislamiento de depósitos e historial de reversiones.
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
 
 SELECT ok(
