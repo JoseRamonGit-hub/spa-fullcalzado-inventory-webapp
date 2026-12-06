@@ -1,11 +1,6 @@
--- ============================================================================
--- TEST SUITE: billed_operations_cash_closes
--- Requires the deterministic local seed.
--- ============================================================================
-
 BEGIN;
 
-SELECT plan(12);
+SELECT plan(13);
 
 DELETE FROM public.inventory_movements
 WHERE business_id IN (
@@ -102,7 +97,6 @@ VALUES
 
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
--- El seed puede tener un cierre en la fecha de la fila histórica de esta prueba.
 DELETE FROM public.cash_closes
 WHERE business_id = '10000000-0000-0000-0000-000000000001'
   AND date = (now() AT TIME ZONE 'America/Caracas')::date - 10;
@@ -261,6 +255,35 @@ SELECT results_eq(
        AND date = (now() AT TIME ZONE 'America/Caracas')::date $$,
   $$ VALUES ('a0000000-0000-0000-0000-000000000001'::uuid, now()) $$,
   'Actualizar conserva el responsable y la fecha del cierre anterior'
+);
+
+RESET ROLE;
+
+SELECT set_config(
+  'test.prev_versions_before',
+  (
+    SELECT count(*)::text
+    FROM public.cash_close_previous_versions
+    WHERE business_id = '10000000-0000-0000-0000-000000000001'
+      AND date = (now() AT TIME ZONE 'America/Caracas')::date
+  ),
+  true
+);
+
+UPDATE public.cash_closes
+SET total_usd = total_usd + 1, total_ves = total_ves + 40
+WHERE business_id = '10000000-0000-0000-0000-000000000001'
+  AND date = (now() AT TIME ZONE 'America/Caracas')::date;
+
+SELECT is(
+  (
+    SELECT count(*)::text
+    FROM public.cash_close_previous_versions
+    WHERE business_id = '10000000-0000-0000-0000-000000000001'
+      AND date = (now() AT TIME ZONE 'America/Caracas')::date
+  ),
+  current_setting('test.prev_versions_before'),
+  'Corregir total_usd y total_ves sin cambiar closed_at no registra movimientos en cash_close_previous_versions'
 );
 
 SELECT * FROM finish();

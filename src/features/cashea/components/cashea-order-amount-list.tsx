@@ -1,0 +1,32 @@
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { getCasheaOrderAmountRows, type CasheaOrderAmounts } from "../cashea-receivables";
+
+type CasheaOrderAmountListProps = {
+  order: CasheaOrderAmounts;
+  variant?: "sheet" | "compact";
+  footer?: ReactNode;
+};
+
+export function CasheaOrderAmountList({ order, variant = "sheet", footer }: CasheaOrderAmountListProps) {
+  const rows = getCasheaOrderAmountRows(order);
+  const isSheet = variant === "sheet";
+
+  return (
+    <dl className={isSheet ? "bg-card" : undefined}>
+      {rows.map(({ label, value, isComponent }) => (
+        <div
+          key={label}
+          className={cn(
+            "flex items-center justify-between gap-3 text-xs",
+            isSheet ? "border-border/40 min-h-8 border-b px-4 @sm:px-6" : "items-baseline py-1",
+          )}
+        >
+          <dt className={cn("text-muted-foreground", isComponent && "pl-3")}>{label}</dt>
+          <dd className={cn("data-value", isSheet && "text-end")}>{value}</dd>
+        </div>
+      ))}
+      {footer}
+    </dl>
+  );
+}

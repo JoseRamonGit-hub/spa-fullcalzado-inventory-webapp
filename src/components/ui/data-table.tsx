@@ -67,7 +67,7 @@ type DataTableProps<TData extends RowData> = {
   emptyMessage?: string;
   onRowClick?: (row: TData) => void;
   getRowAriaLabel?: (row: TData) => string;
-  meta?: Record<string, unknown>;
+  meta?: object;
   isLoading?: boolean;
   getRowId?: (originalRow: TData, index: number) => string;
   getSubRows?: (row: TData) => TData[] | undefined;
@@ -158,7 +158,7 @@ export function DataTable<TData extends RowData>({
       table.firstPage();
     },
     ...(renderSubRow || getSubRows ? { onExpandedChange: handleExpandedChange } : {}),
-    meta,
+    meta: meta as Record<string, unknown> | undefined,
     getRowId,
   });
 
@@ -272,7 +272,6 @@ export function DataTable<TData extends RowData>({
                         getRowClassName?.(row, index),
                       )}
                       onClick={(event) => {
-                        // React propagates clicks from portals even when they render outside the row.
                         if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
                         if (isNestedInteractiveTarget(event.target, event.currentTarget)) return;
                         if (renderSubRow || (getSubRows && row.getCanExpand())) row.toggleExpanded();

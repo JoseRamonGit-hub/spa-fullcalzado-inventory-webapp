@@ -1,3 +1,4 @@
+import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
 import type {
   CashClose,
   CashCloseSummary,
@@ -8,6 +9,8 @@ import type {
   Return,
   Transaction,
 } from "@/types";
+import { shiftCalendarDate } from "@/utils/formatters";
+import { roundCents } from "@/utils/money";
 
 export type Money = { usd: number; ves: number };
 
@@ -16,7 +19,6 @@ export function formatLedgerAmount(value: number, format: (amount: number) => st
   return sign + format(Math.abs(value));
 }
 
-/** Lo que hace falta para cuadrar un día: del Total facturado al Total producido. */
 export type CashCloseFigures = {
   billedOperations: number;
   units: number;
@@ -55,7 +57,6 @@ export type LedgerLine = {
   details?: LedgerDetail[];
 };
 
-const roundCents = (value: number) => Math.round(value * 100) / 100;
 const toVes = (usd: number, exchangeRate: number) =>
   Math.round((Math.round(usd * 100) * Math.round(exchangeRate * 10_000)) / 10_000) / 100;
 const CASHEA_VOIDED_RETURN_HELP =
@@ -76,15 +77,10 @@ export function getSummaryFigures(summary: CashCloseSummary): CashCloseFigures {
   };
 }
 
-/** Operaciones facturadas de un cierre; los cierres anteriores al conteo exacto solo guardan renglones. */
 export function getCashCloseBilledOperations(cashClose: CashClose) {
   return cashClose.total_billed_operations ?? cashClose.total_transactions;
 }
 
-/**
- * Un cierre guarda el Total producido y cada ajuste, pero no el Total facturado: se reconstruye deshaciendo la misma
- * cuenta que hace el resumen (facturado − devoluciones − por cobrar Cashea + Cashea anulado = producido).
- */
 export function getCashCloseFigures(cashClose: CashClose): CashCloseFigures {
   const returnsCredit = { usd: cashClose.total_returns_usd, ves: cashClose.total_returns_ves };
   const casheaReceivable = { usd: cashClose.cashea_receivable_usd ?? 0, ves: cashClose.cashea_receivable_ves ?? 0 };
@@ -126,7 +122,7 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     sales.add(order.sale_id);
     breakdown.count++;
     const initialUsd = roundCents(order.paid_today_usd);
-    const orderReceivableUsd = roundCents(order.financed_usd + (order.initial_coupon_usd ?? 0));
+    const orderReceivableUsd = getCasheaReceivableUsd(order);
     breakdown.initial.usd += initialUsd;
     breakdown.initial.ves += toVes(initialUsd, order.exchange_rate);
     financed.usd += orderReceivableUsd;
@@ -136,7 +132,6 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     }
   }
 
-  // El desglose debe reconciliar con el financiamiento del cuadre, incluso para cierres guardados.
   if (!isZero(subtract(financed, receivable))) return undefined;
   breakdown.initial.usd = roundCents(breakdown.initial.usd);
   breakdown.initial.ves = roundCents(breakdown.initial.ves);
@@ -150,7 +145,6 @@ export function getExchangeBreakdown(
 ): ExchangeBreakdown | undefined {
   const exchanges = { count: 0, units: 0, delivered: { ...zero }, credit: { ...zero } };
   if (figures.returnsCount === 0 && isZero(figures.returnsCredit)) return exchanges;
-  // Los movimientos deben respaldar el cierre guardado antes de desglosar sus cifras.
   if (!records || records.length !== figures.returnsCount) return undefined;
   const totalCredit = { ...zero };
   for (const record of records) {
@@ -252,7 +246,6 @@ type HistoryRowBase = {
   cashea?: CasheaCollectionStatus;
 };
 
-/** Una fila del historial: un cierre, o un día con ventas que nadie cerró. Las dos se leen con la misma cuenta. */
 export type CashCloseHistoryRow =
   | (HistoryRowBase & { kind: "closed"; cashClose: CashCloseWithRelations })
   | (HistoryRowBase & { kind: "unclosed" });
@@ -287,20 +280,10 @@ export function buildCashCloseHistory({ cashCloses, unclosedDays, casheaStatuses
   return rows.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function shiftDateKey(dateKey: string, days: number) {
-  const date = new Date(`${dateKey}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 export type CashCloseDayState<T extends CashClose = CashClose> =
-  /** Hoy, todavía sin cierre. `skippedDays`: días con ventas sin cerrar desde el último cierre. */
   | { kind: "open"; lastClose?: T; isLastCloseYesterday: boolean; skippedDays: number }
-  /** El cierre guardado coincide con lo que se ve. */
   | { kind: "closed"; cashClose: T }
-  /** Hoy se cerró, pero después hubo operaciones: el cierre guardado ya no cuadra con el día. */
   | { kind: "outdated"; cashClose: T; deltaUsd: number; deltaVes: number }
-  /** Un día pasado que nadie cerró; sin ventas, no cerrarlo no es un olvido. */
   | { kind: "unclosed"; hadSales: boolean };
 
 type DayStateInput<T extends CashClose> = {
@@ -309,7 +292,6 @@ type DayStateInput<T extends CashClose> = {
   figures: CashCloseFigures;
   cashClose?: T;
   lastClose?: T;
-  /** Días anteriores a hoy con ventas y sin cierre. */
   unclosedDates: string[];
 };
 
@@ -339,12 +321,11 @@ export function getCashCloseDayState<T extends CashClose>({
     return {
       kind: "open",
       lastClose,
-      isLastCloseYesterday: lastClose?.date === shiftDateKey(todayKey, -1),
+      isLastCloseYesterday: lastClose?.date === shiftCalendarDate(todayKey, -1),
       skippedDays: unclosedDates.filter((date) => !lastClose || date > lastClose.date).length,
     };
   }
 
-  // Solo el día de hoy puede volver a cerrarse; un día pasado se muestra tal como quedó.
   if (isToday && isCashCloseOutdated(cashClose, figures)) {
     return {
       kind: "outdated",

@@ -21,14 +21,17 @@ vi.mock("@/services/transactionsService", () => ({
 const { transactionsService } = await import("@/services/transactionsService");
 const mockCreateSale = vi.mocked(transactionsService.createSale);
 
-const mockUser = {
+const BUSINESS_ID = "business-1";
+const mockUser: User = {
   id: "user-123",
   email: "test@test.com",
   fullname: "Test",
   role: "admin",
+  is_active: true,
+  default_business_id: BUSINESS_ID,
   created_at: "",
-} as User;
-const BUSINESS_ID = "business-1";
+  updated_at: null,
+};
 
 function makeSaleLine(overrides: Partial<PendingSaleLine> = {}): PendingSaleLine {
   return {

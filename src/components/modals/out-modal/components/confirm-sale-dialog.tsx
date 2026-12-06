@@ -1,18 +1,17 @@
-import { CasheaCouponBadge } from "@/features/cashea/components/cashea-coupon-badge";
-import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
 import { useState, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
-import casheaLogo from "@/assets/cashea_logos/cashea_logo_512x512.webp";
-import { formatCurrencyUSD } from "@/utils/formatters";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
-import type { PendingSaleLine } from "../types";
-import type { CasheaOrderInput } from "@/types";
-import { getSaleSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
 import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import { SaleSummaryCard } from "@/components/modals/shared/sale-summary";
+import { getSaleSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
+import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
+import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
+import { CasheaCouponBadge, CasheaOrderNumber } from "@/features/cashea/components/cashea-order-primitives";
+import { CasheaTotalMismatchNotice } from "@/features/cashea/components/cashea-total-mismatch-notice";
+import { cn } from "@/lib/utils";
+import type { CasheaOrderInput } from "@/types";
+import { formatCurrencyUSD } from "@/utils/formatters";
+import type { PendingSaleLine } from "../types";
 
 type ConfirmSaleDialogProps = {
   isOpen: boolean;
@@ -48,10 +47,7 @@ export function ConfirmSaleDialog({
 
   const hasOrderTotalMismatch = casheaOrder !== null && casheaSaleTotalMismatch;
   const isOrderTotalPending = hasOrderTotalMismatch && !isOrderTotalConfirmed;
-  const orderTotalDifferenceUsd = casheaOrder ? Math.abs(casheaOrder.total_usd - totalAmountUsd) : 0;
-  const casheaReceivableUsd = casheaOrder
-    ? (Math.round(casheaOrder.financed_usd * 100) + Math.round((casheaOrder.initial_coupon_usd ?? 0) * 100)) / 100
-    : 0;
+  const casheaReceivableUsd = casheaOrder ? getCasheaReceivableUsd(casheaOrder) : 0;
 
   return (
     <ModalConfirmDialog
@@ -91,7 +87,7 @@ export function ConfirmSaleDialog({
       {casheaOrder && (
         <section aria-labelledby="confirm-sale-cashea" className="bg-card overflow-hidden rounded-md border">
           <header className="bg-muted/70 flex items-center gap-2 border-b px-3 py-2">
-            <img src={casheaLogo} alt="" aria-hidden="true" className="size-5 shrink-0 rounded-md" />
+            <CasheaLogoIcon className="size-5 shrink-0" />
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 [overflow-wrap:anywhere]">
               <h3 id="confirm-sale-cashea" className="text-sm font-normal">
                 Pago con Cashea
@@ -119,27 +115,14 @@ export function ConfirmSaleDialog({
           </dl>
 
           {hasOrderTotalMismatch && (
-            <div className="border-warning/40 bg-warning/10 flex flex-col gap-2 border-t px-3 py-2">
-              <p className="text-warning-foreground dark:text-warning flex gap-2 text-xs leading-snug">
-                <TriangleAlert className="text-warning mt-px size-4 shrink-0" aria-hidden="true" />
-                <span>
-                  El total de la orden (<strong>{formatCurrencyUSD(casheaOrder.total_usd)}</strong>) difiere del total
-                  de la venta (<strong>{formatCurrencyUSD(totalAmountUsd)}</strong>) por{" "}
-                  <strong>{formatCurrencyUSD(orderTotalDifferenceUsd)}</strong>. Verifícalo en el panel de Cashea antes
-                  de registrar.
-                </span>
-              </p>
-              <div className="flex items-center gap-2 pl-6">
-                <Checkbox
-                  id="cashea-order-total-confirmation"
-                  checked={isOrderTotalConfirmed}
-                  onCheckedChange={(checked) => setIsOrderTotalConfirmed(checked === true)}
-                />
-                <Label htmlFor="cashea-order-total-confirmation" className="text-xs font-medium">
-                  Confirmo el total de la Orden Cashea
-                </Label>
-              </div>
-            </div>
+            <CasheaTotalMismatchNotice
+              orderTotalUsd={casheaOrder.total_usd}
+              saleTotalUsd={totalAmountUsd}
+              confirmed={isOrderTotalConfirmed}
+              onConfirmedChange={setIsOrderTotalConfirmed}
+              disabled={isSubmissionPending}
+              className="border-warning/40 rounded-none border-t"
+            />
           )}
         </section>
       )}

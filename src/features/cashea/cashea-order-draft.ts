@@ -1,14 +1,14 @@
 import type { CasheaOrderInput } from "@/types";
+import { fromCents, parseDecimalAmount, toCents, type ParsedDecimalAmount } from "@/utils/money";
 
-/** Los datos de una Orden Cashea tal como los escribe el cajero. */
 export type CasheaOrderDraft = {
   orderNumber: string;
   invoiceNumber: string;
   totalUsd: string;
   paidTodayUsd: string;
   financedUsd: string;
-  couponUsd?: string;
-  initialCouponUsd?: string;
+  couponUsd: string;
+  initialCouponUsd: string;
 };
 
 export type CasheaOrderDraftField = keyof CasheaOrderDraft;
@@ -49,23 +49,17 @@ export function isSameCasheaOrder(order: CasheaOrderInput, other: CasheaOrderInp
   );
 }
 
-export type CasheaOrderEvaluation = {
+type CasheaOrderEvaluation = {
   fieldErrors: Partial<Record<CasheaOrderDraftField, string>>;
-  /** Total de la orden interpretado, cuando es un monto válido. */
   orderTotalUsd: number | null;
-  /** Suma de la Inicial, el cupón en inicial y el Monto financiado, cuando son válidos. */
   sumUsd: number | null;
-  /** Suma menos el total de la orden, cuando los tres montos son válidos. */
   sumDifferenceUsd: number | null;
   sumError: string | null;
-  /** El total de la orden difiere del total de la venta: el cajero debe confirmarlo, pero no bloquea. */
   saleTotalMismatch: boolean;
-  /** La Orden Cashea lista para la RPC; `null` mientras haya algún error. */
   order: CasheaOrderInput | null;
 };
 
 const MAX_TEXT_LENGTH = 40;
-/** Tolerancia de $0.01, expresada en centavos. */
 const TOLERANCE_CENTS = 1;
 
 export const DRAFT_MESSAGES = {
@@ -81,24 +75,18 @@ export const DRAFT_MESSAGES = {
   financedExceedsSale: "No puede superar el total de la venta",
   receivableExceedsSale: "Con el cupón, supera el total de la venta",
   sumMismatch: "Inicial + Monto financiado no cuadra con el total",
-  sumWithCouponMismatch: "Inicial + Cupón inicial + Monto financiado no cuadra con el total",
+  sumWithCouponMismatch: "Inicial + Cupón de cuota inicial + Monto financiado no cuadra con el total",
 } as const;
 
-type ParsedAmount = { cents: number } | { error: string };
-
-/** Interpreta un monto en dólares con punto o coma decimal; trabaja en centavos para evitar errores de coma flotante. */
-export function parseAmount(rawValue: string, invalidMessage: string = DRAFT_MESSAGES.invalidAmount): ParsedAmount {
-  const value = rawValue.trim();
-  if (value === "") return { error: DRAFT_MESSAGES.required };
-
-  const match = /^(-?)(\d+)(?:[.,](\d+))?$/.exec(value);
-  if (!match) return { error: invalidMessage };
-
-  const [, sign, integerPart, decimalPart = ""] = match;
-  if (decimalPart.length > 2) return { error: DRAFT_MESSAGES.tooManyDecimals };
-
-  const cents = Number(integerPart) * 100 + Number(decimalPart.padEnd(2, "0"));
-  return { cents: sign === "-" ? -cents : cents };
+export function parseAmount(
+  rawValue: string,
+  invalidMessage: string = DRAFT_MESSAGES.invalidAmount,
+): ParsedDecimalAmount {
+  return parseDecimalAmount(rawValue, {
+    required: DRAFT_MESSAGES.required,
+    invalid: invalidMessage,
+    tooManyDecimals: DRAFT_MESSAGES.tooManyDecimals,
+  });
 }
 
 function validateText(rawValue: string): string | null {
@@ -108,33 +96,67 @@ function validateText(rawValue: string): string | null {
   return null;
 }
 
-const toCents = (usd: number) => Math.round(usd * 100);
-const fromCents = (cents: number) => cents / 100;
+export function calculateInitialCouponUsd(
+  planUsd: number | null,
+  paidTodayUsd: number | null,
+  couponUsd: number | null,
+): number | null {
+  if (planUsd === null || paidTodayUsd === null || couponUsd === null || couponUsd <= 0) return null;
+  const planCents = toCents(planUsd);
+  const paidCents = toCents(paidTodayUsd);
+  const couponCents = toCents(couponUsd);
+  if (planCents <= 0 || paidCents <= 0) return 0;
+  return fromCents(Math.min(couponCents, Math.round((couponCents * paidCents) / planCents)));
+}
 
-/**
- * Monto financiado que corresponde a un total de la orden, una Inicial y un cupón en cuota inicial: la diferencia, con dos decimales.
- * `null` mientras alguno no sea un monto válido o el resultado sea negativo.
- */
+export function calculateInitialCouponFromDraft({
+  couponUsd,
+  paidTodayUsd,
+  totalUsd,
+}: CasheaOrderDraft): number | null {
+  const coupon = parseAmount(couponUsd);
+  const paid = parseAmount(paidTodayUsd);
+  const total = parseAmount(totalUsd);
+  if (!("cents" in coupon) || !("cents" in paid) || !("cents" in total)) return null;
+
+  return calculateInitialCouponUsd(
+    fromCents(total.cents - coupon.cents),
+    fromCents(paid.cents),
+    fromCents(coupon.cents),
+  );
+}
+
+export function calculateRemainingFinancedUsd(
+  totalUsd: number | null,
+  paidTodayUsd: number | null,
+  initialCouponUsd = 0,
+  { allowZero = false } = {},
+): number | null {
+  if (totalUsd === null || paidTodayUsd === null || paidTodayUsd < 0 || initialCouponUsd < 0) return null;
+
+  const financedCents = toCents(totalUsd) - toCents(paidTodayUsd) - toCents(initialCouponUsd);
+  const minimumCents = allowZero ? 0 : 1;
+  return financedCents >= minimumCents ? fromCents(financedCents) : null;
+}
+
 export function calculateFinancedUsd(totalUsd: string, paidTodayUsd: string, initialCouponUsd = ""): string | null {
   const total = parseAmount(totalUsd);
   const paidToday = parseAmount(paidTodayUsd);
-  if (!("cents" in total) || !("cents" in paidToday) || paidToday.cents < 0) return null;
+  if (!("cents" in total) || !("cents" in paidToday)) return null;
 
-  let initialCouponCents = 0;
+  let initialCoupon = 0;
   if (initialCouponUsd.trim() !== "") {
-    const initialCoupon = parseAmount(initialCouponUsd);
-    if (!("cents" in initialCoupon) || initialCoupon.cents < 0) return null;
-    initialCouponCents = initialCoupon.cents;
+    const parsed = parseAmount(initialCouponUsd);
+    if (!("cents" in parsed)) return null;
+    initialCoupon = fromCents(parsed.cents);
   }
 
-  const financedCents = total.cents - paidToday.cents - initialCouponCents;
-  return financedCents < 0 ? null : fromCents(financedCents).toFixed(2);
+  const remaining = calculateRemainingFinancedUsd(fromCents(total.cents), fromCents(paidToday.cents), initialCoupon, {
+    allowZero: true,
+  });
+  return remaining === null ? null : formatDraftAmount(remaining);
 }
 
-/**
- * Aplica las reglas de REQ-001 a los datos que escribe el cajero. La RPC repite estas reglas:
- * el formulario no es la autoridad.
- */
 export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: number | null): CasheaOrderEvaluation {
   const fieldErrors: CasheaOrderEvaluation["fieldErrors"] = {};
 
@@ -147,9 +169,9 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
   const total = parseAmount(draft.totalUsd);
   const paidToday = parseAmount(draft.paidTodayUsd);
   const financed = parseAmount(draft.financedUsd);
-  const rawCoupon = (draft.couponUsd ?? "").trim();
+  const rawCoupon = draft.couponUsd.trim();
   const coupon = rawCoupon === "" ? { cents: 0 } : parseAmount(rawCoupon);
-  const rawInitialCoupon = (draft.initialCouponUsd ?? "").trim();
+  const rawInitialCoupon = draft.initialCouponUsd.trim();
   const hasCoupon = "cents" in coupon && coupon.cents > 0;
   const initialCoupon = rawInitialCoupon === "" && !hasCoupon ? { cents: 0 } : parseAmount(rawInitialCoupon);
 
@@ -173,9 +195,10 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
   const saleTotalCents = saleTotalUsd === null ? null : toCents(saleTotalUsd);
   if ("error" in financed) fieldErrors.financedUsd = financed.error;
   else if (financed.cents <= 0) fieldErrors.financedUsd = DRAFT_MESSAGES.mustBePositive;
-  else if (saleTotalCents !== null && financed.cents + (initialCouponCents ?? 0) > saleTotalCents)
+  else if (saleTotalCents !== null && financed.cents + (initialCouponCents ?? 0) > saleTotalCents) {
     fieldErrors.financedUsd =
       (initialCouponCents ?? 0) > 0 ? DRAFT_MESSAGES.receivableExceedsSale : DRAFT_MESSAGES.financedExceedsSale;
+  }
 
   const sumCents =
     "cents" in paidToday && "cents" in financed && initialCouponCents !== null
@@ -222,4 +245,32 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
     saleTotalMismatch,
     order,
   };
+}
+
+export type CasheaOrderNotice =
+  | { kind: "hidden-coupon-error"; couponUsd: number }
+  | { kind: "sum-error"; differenceUsd: number; hasCoupon: boolean }
+  | { kind: "sale-total-mismatch"; orderTotalUsd: number; saleTotalUsd: number; differenceUsd: number };
+
+export function getCasheaOrderNotice(
+  context: { couponUsd: number | null; saleTotalUsd: number | null },
+  evaluation: CasheaOrderEvaluation,
+  hasCouponField: boolean,
+): CasheaOrderNotice | null {
+  const { fieldErrors, sumError, sumDifferenceUsd, saleTotalMismatch, orderTotalUsd } = evaluation;
+  if (!hasCouponField && fieldErrors.couponUsd && context.couponUsd !== null) {
+    return { kind: "hidden-coupon-error", couponUsd: context.couponUsd };
+  }
+  if (sumError && sumDifferenceUsd !== null) {
+    return { kind: "sum-error", differenceUsd: sumDifferenceUsd, hasCoupon: context.couponUsd !== null };
+  }
+  if (saleTotalMismatch && orderTotalUsd !== null && context.saleTotalUsd !== null) {
+    return {
+      kind: "sale-total-mismatch",
+      orderTotalUsd,
+      saleTotalUsd: context.saleTotalUsd,
+      differenceUsd: fromCents(Math.abs(toCents(orderTotalUsd) - toCents(context.saleTotalUsd))),
+    };
+  }
+  return null;
 }

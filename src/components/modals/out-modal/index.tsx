@@ -11,8 +11,8 @@ import { ConfirmSaleDialog } from "./components/confirm-sale-dialog";
 import { useModalKeyboardShortcuts } from "@/components/modals/shared/use-modal-keyboard-shortcuts";
 import { PendingSaleLinesPanel } from "./components/pending-sale-lines-panel";
 import { SalesSummaryBlock } from "./components/sales-summary-block";
+import { useCasheaOrderForm } from "@/features/cashea/hooks/useCasheaOrderForm";
 import { CasheaPaymentSection } from "./components/cashea-payment-section";
-import { useCasheaPayment } from "./hooks/use-cashea-payment";
 
 type OutModalProps = {
   isOpen: boolean;
@@ -34,14 +34,16 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
     totalAmountVes,
   } = usePendingSaleLines();
 
-  const casheaPayment = useCasheaPayment(pendingSaleLines.length ? totalAmountUsd : null);
-  const { casheaOrder, isCasheaIncomplete } = casheaPayment;
+  const [isCasheaPayment, setIsCasheaPayment] = useState(false);
+  const casheaOrderForm = useCasheaOrderForm(pendingSaleLines.length ? totalAmountUsd : null);
+  const casheaOrder = isCasheaPayment ? casheaOrderForm.evaluation.order : null;
+  const isCasheaIncomplete = isCasheaPayment && casheaOrder === null;
   const canOpenConfirmDialog = pendingSaleLines.length > 0 && exchangeRate.isReady && !isCasheaIncomplete;
 
-  // Los datos Cashea se limpian junto con los Renglones pendientes.
   const clearSale = () => {
     clearPendingSaleLines();
-    casheaPayment.clearCasheaPayment();
+    setIsCasheaPayment(false);
+    casheaOrderForm.form.reset();
   };
 
   const handleSubmissionSuccess = () => {
@@ -117,9 +119,9 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
           </div>
 
           <CasheaPaymentSection
-            isCasheaPayment={casheaPayment.isCasheaPayment}
-            onCasheaPaymentChange={casheaPayment.setIsCasheaPayment}
-            orderForm={casheaPayment.orderForm}
+            isCasheaPayment={isCasheaPayment}
+            onCasheaPaymentChange={setIsCasheaPayment}
+            orderForm={casheaOrderForm}
             disabled={isSubmissionPending}
           />
         </section>
@@ -133,7 +135,7 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
         totalAmountUsd={totalAmountUsd}
         totalAmountVes={totalAmountVes}
         casheaOrder={casheaOrder}
-        casheaSaleTotalMismatch={casheaPayment.orderForm.evaluation.saleTotalMismatch}
+        casheaSaleTotalMismatch={casheaOrderForm.evaluation.saleTotalMismatch}
         isSubmissionPending={isSubmissionPending}
         onConfirmSubmit={submitSale}
       />

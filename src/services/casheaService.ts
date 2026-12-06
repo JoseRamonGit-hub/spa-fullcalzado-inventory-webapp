@@ -1,9 +1,11 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./readAllPages";
-import { formatDateForBackend, normalizeCalendarDateRange, TIMEZONE_CCS } from "@/utils/formatters";
+import { nextCalendarDate, normalizeCalendarDateRange, TIMEZONE_CCS } from "@/utils/formatters";
+import { fromCents, toCents } from "@/utils/money";
 import type {
   CalendarDateRange,
+  CasheaCashCloseOrder,
   CasheaCollectionStatus,
   CasheaDepositInput,
   CasheaDepositReversal,
@@ -12,14 +14,21 @@ import type {
   CasheaOrderAdjustment,
   CasheaOrderDetail,
   CasheaOrderInput,
+  CasheaOrderStatusCounts,
   CasheaOrderVoid,
   CasheaOrdersFilter,
   CasheaReceivableSummary,
   CasheaSettings,
   CasheaSettingsUpdate,
+  CasheaStatusFilter,
 } from "@/types";
 
-const DEFAULT_CASHEA_SETTINGS: CasheaSettings = { serviceFeePct: 4, advanceFeePct: 4, ivaPct: 16, islrPct: 2 };
+const DEFAULT_CASHEA_SETTINGS: CasheaSettings = {
+  serviceFeePct: 4,
+  advanceFeePct: 4,
+  ivaPct: 16,
+  islrPct: 2,
+};
 
 type FilterableOrdersQuery<TQuery> = {
   eq: (column: "business_id" | "status", value: string) => TQuery;
@@ -39,9 +48,23 @@ function filterOrders<TQuery extends FilterableOrdersQuery<TQuery>>(
   return filtered;
 }
 
+async function countOrders(businessId: string, filter: CasheaOrdersFilter, signal?: AbortSignal): Promise<number> {
+  let query = filterOrders(
+    supabase.from("cashea_orders").select("id", { count: "exact", head: true }),
+    businessId,
+    filter,
+  );
+  if (signal) query = query.abortSignal(signal);
+
+  const { count, error } = await query;
+
+  if (error) throw toServiceError(error);
+  return count ?? 0;
+}
+
 export const casheaService = {
-  getOrder: async (businessId: string, orderId: string, signal: AbortSignal): Promise<CasheaOrderDetail | null> => {
-    const { data, error } = await supabase
+  getOrder: async (businessId: string, orderId: string, signal?: AbortSignal): Promise<CasheaOrderDetail | null> => {
+    let query = supabase
       .from("cashea_orders")
       .select(
         `*,
@@ -51,9 +74,10 @@ export const casheaService = {
         )`,
       )
       .eq("business_id", businessId)
-      .eq("id", orderId)
-      .abortSignal(signal)
-      .maybeSingle();
+      .eq("id", orderId);
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query.maybeSingle();
 
     if (error) throw toServiceError(error);
     if (!data) return null;
@@ -61,19 +85,23 @@ export const casheaService = {
     return { ...order, activity: { adjustments, depositReversals } };
   },
 
-  getOrders: async (businessId: string, filter: CasheaOrdersFilter): Promise<CasheaOrder[]> => {
-    const query = filterOrders(supabase.from("cashea_orders").select("*"), businessId, filter)
+  getOrders: async (businessId: string, filter: CasheaOrdersFilter, signal?: AbortSignal): Promise<CasheaOrder[]> => {
+    let query = filterOrders(supabase.from("cashea_orders").select("*"), businessId, filter)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
+    if (signal) query = query.abortSignal(signal);
 
     return readAllPages(query);
   },
 
-  getOrdersForCashClose: async (businessId: string, date: string, closedAt?: string) => {
-    const nextDay = new Date(`${date}T12:00:00Z`);
-    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  getOrdersForCashClose: async (
+    businessId: string,
+    date: string,
+    closedAt?: string,
+    signal?: AbortSignal,
+  ): Promise<CasheaCashCloseOrder[]> => {
     const dayStart = JSON.stringify(`${date} 00:00:00 ${TIMEZONE_CCS}`);
-    const dayEnd = JSON.stringify(`${formatDateForBackend(nextDay)} 00:00:00 ${TIMEZONE_CCS}`);
+    const dayEnd = JSON.stringify(`${nextCalendarDate(date)} 00:00:00 ${TIMEZONE_CCS}`);
     const cutoff = closedAt ? JSON.stringify(closedAt) : undefined;
     const saleStatuses = ["status.neq.voided", `and(void_reason.eq.customer_return,voided_at.gte.${dayEnd})`];
     if (cutoff) saleStatuses.push(`voided_at.gt.${cutoff}`);
@@ -88,7 +116,7 @@ export const casheaService = {
     ];
     if (cutoff) reversals.push(`voided_at.lte.${cutoff}`);
 
-    const query = supabase
+    let query = supabase
       .from("cashea_orders")
       .select(
         "*, sale:sales!cashea_orders_business_sale_fkey(transactions!transactions_business_sale_fkey(quantity, total_usd, total_ves))",
@@ -98,36 +126,42 @@ export const casheaService = {
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
     if (closedAt && cutoff) {
-      query.lte("created_at", closedAt).or(`attached_at.is.null,attached_at.lte.${cutoff}`);
+      query = query.lte("created_at", closedAt).or(`attached_at.is.null,attached_at.lte.${cutoff}`);
     }
+    if (signal) query = query.abortSignal(signal);
 
     return readAllPages(query);
   },
 
-  getOrderCounts: async <TKey extends string>(
+  getOrderCounts: async (
     businessId: string,
-    filters: Record<TKey, CasheaOrdersFilter>,
-  ): Promise<Record<TKey, number>> => {
-    const entries = await Promise.all(
-      (Object.entries(filters) as [TKey, CasheaOrdersFilter][]).map(async ([key, filter]) => {
-        const query = supabase.from("cashea_orders").select("id", { count: "exact", head: true });
-        const { count, error } = await filterOrders(query, businessId, filter);
+    filters: Record<CasheaStatusFilter, CasheaOrdersFilter>,
+    signal?: AbortSignal,
+  ): Promise<CasheaOrderStatusCounts> => {
+    const [pending, collected, voided, all] = await Promise.all([
+      countOrders(businessId, filters.pending, signal),
+      countOrders(businessId, filters.collected, signal),
+      countOrders(businessId, filters.voided, signal),
+      countOrders(businessId, filters.all, signal),
+    ]);
 
-        if (error) throw toServiceError(error);
-        return [key, count ?? 0] as const;
-      }),
-    );
-
-    return Object.fromEntries(entries) as Record<TKey, number>;
+    return { pending, collected, voided, all };
   },
 
-  getCollectionStatus: async (businessId: string, range?: CalendarDateRange): Promise<CasheaCollectionStatus[]> => {
+  getCollectionStatus: async (
+    businessId: string,
+    range?: CalendarDateRange,
+    signal?: AbortSignal,
+  ): Promise<CasheaCollectionStatus[]> => {
     const { from, to } = normalizeCalendarDateRange(range);
-    const { data, error } = await supabase.rpc("get_cashea_collection_status", {
+    let query = supabase.rpc("get_cashea_collection_status", {
       p_business_id: businessId,
       p_from: from,
       p_to: to,
     });
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query;
 
     if (error) throw toServiceError(error);
     return data;
@@ -152,15 +186,14 @@ export const casheaService = {
     return data;
   },
 
-  getSaleTotalUsd: async (businessId: string, saleId: string): Promise<number> => {
-    const { data, error } = await supabase
-      .from("transactions")
-      .select("total_usd")
-      .eq("business_id", businessId)
-      .eq("sale_id", saleId);
+  getSaleTotalUsd: async (businessId: string, saleId: string, signal?: AbortSignal): Promise<number> => {
+    let query = supabase.from("transactions").select("total_usd").eq("business_id", businessId).eq("sale_id", saleId);
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query;
 
     if (error) throw toServiceError(error);
-    return data.reduce((totalCents, line) => totalCents + Math.round((line.total_usd ?? 0) * 100), 0) / 100;
+    return fromCents(data.reduce((totalCents, line) => totalCents + toCents(line.total_usd ?? 0), 0));
   },
 
   attachOrder: async (businessId: string, saleId: string, order: CasheaOrderInput): Promise<string> => {
@@ -202,13 +235,15 @@ export const casheaService = {
     if (error) throw toServiceError(error);
   },
 
-  getDeposit: async (businessId: string, depositId: string): Promise<CasheaDepositWithOrders> => {
-    const { data, error } = await supabase
+  getDeposit: async (businessId: string, depositId: string, signal?: AbortSignal): Promise<CasheaDepositWithOrders> => {
+    let query = supabase
       .from("cashea_deposits")
       .select("*, cashea_orders(order_number)")
       .eq("business_id", businessId)
-      .eq("id", depositId)
-      .single();
+      .eq("id", depositId);
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query.single();
 
     if (error) throw toServiceError(error);
     return data;
@@ -238,12 +273,14 @@ export const casheaService = {
     if (error) throw toServiceError(error);
   },
 
-  getSettings: async (businessId: string): Promise<CasheaSettings> => {
-    const { data, error } = await supabase
+  getSettings: async (businessId: string, signal?: AbortSignal): Promise<CasheaSettings> => {
+    let query = supabase
       .from("app_settings")
       .select("cashea_service_fee_pct, cashea_advance_fee_pct, cashea_iva_pct, cashea_islr_pct")
-      .eq("business_id", businessId)
-      .maybeSingle();
+      .eq("business_id", businessId);
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query.maybeSingle();
 
     if (error) throw toServiceError(error);
     if (!data) return DEFAULT_CASHEA_SETTINGS;

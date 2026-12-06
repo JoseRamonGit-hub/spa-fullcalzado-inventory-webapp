@@ -24,7 +24,6 @@ import { useGenerateCashClose } from "./hooks/useCashCloseMutations";
 import { useCashCloses, useCashCloseSummary, useUnclosedCashCloseDays } from "./hooks/useCashCloseQueries";
 
 const OPEN_ROW_CLASS_NAME = "bg-primary/8 hover:bg-primary/10 shadow-[inset_2px_0_0_var(--color-primary)]";
-/** Un día con ventas sin cierre es la excepción que el dueño busca: se ve al recorrer las fechas. */
 const UNCLOSED_ROW_CLASS_NAME = "bg-warning/10 hover:bg-warning/15 shadow-[inset_2px_0_0_var(--color-warning)]";
 
 export function CashClosesPage() {
@@ -60,7 +59,8 @@ export function CashClosesPage() {
   const todayCashClosesQuery = useCashCloses({ from: todayKey, to: todayKey }, { enabled: hasMultiDayRange });
   const summaryQuery = useCashCloseSummary(singleDate);
   const unclosedQuery = useUnclosedCashCloseDays();
-  const { data: casheaStatuses } = useCasheaCollectionStatus(range);
+  const casheaStatusQuery = useCasheaCollectionStatus(range);
+  const casheaStatuses = casheaStatusQuery.data;
   const closeMutation = useGenerateCashClose();
 
   const setRange = (nextRange: CalendarDateRange) => {
@@ -193,7 +193,23 @@ export function CashClosesPage() {
       {renderDayPanel()}
 
       <div className="flex min-w-0 shrink-0 flex-col md:min-h-64 md:flex-1">
-        <h2 className="shrink-0 px-3 pt-5 pb-2 text-sm font-semibold md:px-4 md:pt-7">Historial de cierres</h2>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pt-5 pb-2 md:px-4 md:pt-7">
+          <h2 className="text-sm font-semibold">Historial de cierres</h2>
+          {casheaStatusQuery.isError && (
+            <div role="status" className="text-muted-foreground flex items-center gap-2 text-xs">
+              <span>No pudimos cargar el cobro Cashea.</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={casheaStatusQuery.isFetching}
+                onClick={() => void casheaStatusQuery.refetch()}
+              >
+                Reintentar
+              </Button>
+            </div>
+          )}
+        </div>
         <DataTable
           tableClassName="[&_td]:px-2 [&_th]:px-2 [&_:is(th,td):nth-child(5)]:ps-6 [&_:is(th,td):first-child]:ps-3 md:[&_:is(th,td):first-child]:ps-4 md:[&_:is(th,td):last-child]:ps-4 [&_th_button]:leading-tight [&_th_button]:whitespace-nowrap [&_th_svg]:shrink-0"
           columns={columns}

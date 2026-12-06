@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateFinancedUsd,
+  calculateInitialCouponFromDraft,
   EMPTY_CASHEA_ORDER_DRAFT,
   evaluateCasheaOrderDraft,
+  getCasheaOrderNotice,
   type CasheaOrderDraft,
 } from "./cashea-order-draft";
 
 const VALID_DRAFT: CasheaOrderDraft = {
+  ...EMPTY_CASHEA_ORDER_DRAFT,
   orderNumber: "6400685",
   invoiceNumber: "551-000738",
   totalUsd: "185.60",
@@ -200,5 +203,37 @@ describe("calculateFinancedUsd", () => {
 
   it("no calcula si la Inicial supera el total de la orden", () => {
     expect(calculateFinancedUsd("92.80", "100")).toBeNull();
+  });
+});
+
+describe("calculateInitialCouponFromDraft y getCasheaOrderNotice", () => {
+  it("prorratea el cupón en cuota inicial sobre el total del plan y prioriza avisos de mayor severidad", () => {
+    expect(
+      calculateInitialCouponFromDraft({
+        ...EMPTY_CASHEA_ORDER_DRAFT,
+        totalUsd: "89",
+        paidTodayUsd: "31.60",
+        couponUsd: "10",
+      }),
+    ).toBe(4);
+
+    const hiddenCouponEval = evaluate({ totalUsd: "5", paidTodayUsd: "2", financedUsd: "3", couponUsd: "10" }, 100);
+    expect(getCasheaOrderNotice({ couponUsd: 10, saleTotalUsd: 100 }, hiddenCouponEval, false)).toEqual({
+      kind: "hidden-coupon-error",
+      couponUsd: 10,
+    });
+    expect(getCasheaOrderNotice({ couponUsd: 10, saleTotalUsd: 100 }, hiddenCouponEval, true)).toEqual({
+      kind: "sale-total-mismatch",
+      orderTotalUsd: 5,
+      saleTotalUsd: 100,
+      differenceUsd: 95,
+    });
+
+    const sumErrorEval = evaluate({ totalUsd: "100", paidTodayUsd: "40", financedUsd: "50" }, 120);
+    expect(getCasheaOrderNotice({ couponUsd: null, saleTotalUsd: 120 }, sumErrorEval, false)).toEqual({
+      kind: "sum-error",
+      differenceUsd: -10,
+      hasCoupon: false,
+    });
   });
 });

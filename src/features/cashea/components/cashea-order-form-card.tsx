@@ -1,8 +1,6 @@
-import { useId } from "react";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldLabel } from "@/components/ui/field";
-import type { ConfirmableCasheaOrderFormApi } from "../hooks/use-cashea-order-form";
+import type { ConfirmableCasheaOrderFormApi } from "../hooks/useCasheaOrderForm";
 import { CasheaOrderSection } from "./cashea-order-section";
+import { CasheaTotalMismatchNotice } from "./cashea-total-mismatch-notice";
 
 type CasheaOrderFormCardProps = {
   orderForm: ConfirmableCasheaOrderFormApi;
@@ -17,7 +15,8 @@ export function CasheaOrderFormCard({
   showLogo,
   editableCoupon = true,
 }: CasheaOrderFormCardProps) {
-  const confirmationId = useId();
+  const { orderTotalUsd } = orderForm.evaluation;
+  const { saleTotalUsd } = orderForm;
 
   return (
     <CasheaOrderSection
@@ -27,17 +26,15 @@ export function CasheaOrderFormCard({
       disabled={disabled}
       editableCoupon={editableCoupon}
       saleTotalMismatchNotice={
-        <Field orientation="horizontal" className="bg-warning/10 rounded-md px-3 py-2">
-          <Checkbox
-            id={confirmationId}
-            checked={orderForm.isOrderTotalConfirmed}
-            onCheckedChange={(checked) => orderForm.setIsOrderTotalConfirmed(checked === true)}
+        orderTotalUsd !== null && saleTotalUsd !== null ? (
+          <CasheaTotalMismatchNotice
+            orderTotalUsd={orderTotalUsd}
+            saleTotalUsd={saleTotalUsd}
+            confirmed={orderForm.isOrderTotalConfirmed}
+            onConfirmedChange={orderForm.setIsOrderTotalConfirmed}
             disabled={disabled}
           />
-          <FieldLabel htmlFor={confirmationId} className="text-xs font-medium">
-            El total no coincide con la venta. Confirmo que es correcto.
-          </FieldLabel>
-        </Field>
+        ) : undefined
       }
     />
   );

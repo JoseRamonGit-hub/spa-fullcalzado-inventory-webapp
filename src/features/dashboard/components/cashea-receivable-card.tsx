@@ -1,8 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
-import { formatCasheaAgeDays, getCasheaOrderAgeDays } from "@/features/cashea/cashea-receivables";
+import { formatCasheaAgeDays, getCasheaOrderAgeDays } from "@/features/cashea/cashea-filters";
 import { CasheaHorizontalLogo, CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
+import { useCasheaReceivableSummary } from "@/features/cashea/hooks/useCasheaQueries";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
-import { useDashboardCasheaReceivable } from "../hooks/useDashboardMetrics";
 import { DashboardMetricCard, DashboardMetricCardSkeleton } from "./dashboard-metric-card";
 
 const CARD_PROPS = {
@@ -20,7 +20,7 @@ const TITLE = (
 
 export function CasheaReceivableCard() {
   const navigate = useNavigate();
-  const { data, isPending, isError, refetch } = useDashboardCasheaReceivable();
+  const { data, isPending, isError, refetch } = useCasheaReceivableSummary();
 
   if (isPending) return <DashboardMetricCardSkeleton {...CARD_PROPS} />;
 

@@ -29,6 +29,7 @@ type ModalConfirmDialogProps = {
   contentClassName?: string;
   confirmDisabled?: boolean;
   variant?: "default" | "danger";
+  asForm?: boolean;
   children: ReactNode;
 };
 
@@ -76,6 +77,7 @@ export function ModalConfirmDialog({
   contentClassName,
   confirmDisabled = false,
   variant = "default",
+  asForm = false,
   children,
 }: ModalConfirmDialogProps) {
   const [visibleSubmissionError, setVisibleSubmissionError] = useState<string | null>(null);
@@ -104,6 +106,39 @@ export function ModalConfirmDialog({
     }
   };
 
+  const bodyAndFooter = (
+    <>
+      {visibleSubmissionError && (
+        <div
+          role="alert"
+          className="border-destructive/30 bg-destructive/8 text-destructive rounded-md border px-3 py-2 text-xs font-medium"
+        >
+          {visibleSubmissionError}
+        </div>
+      )}
+
+      {children}
+
+      <AlertDialogFooter className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:justify-end">
+        <AlertDialogCancel type="button" className="w-full sm:w-auto" disabled={isSubmissionPending}>
+          {cancelLabel}
+        </AlertDialogCancel>
+        <AlertDialogAction
+          type={asForm ? "submit" : "button"}
+          variant={variant === "danger" ? "destructive" : "default"}
+          className="w-full sm:w-auto"
+          onClick={(event) => {
+            event.preventDefault();
+            void handleConfirmSubmit();
+          }}
+          disabled={isSubmissionPending || confirmDisabled}
+        >
+          {isSubmissionPending ? pendingLabel : confirmLabel}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+
   return (
     <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
       <AlertDialogContent
@@ -121,33 +156,20 @@ export function ModalConfirmDialog({
           </div>
         </AlertDialogHeader>
 
-        {visibleSubmissionError && (
-          <div
-            role="alert"
-            className="border-destructive/30 bg-destructive/8 text-destructive rounded-md border px-3 py-2 text-xs font-medium"
-          >
-            {visibleSubmissionError}
-          </div>
-        )}
-
-        {children}
-
-        <AlertDialogFooter className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex sm:justify-end">
-          <AlertDialogCancel className="w-full sm:w-auto" disabled={isSubmissionPending}>
-            {cancelLabel}
-          </AlertDialogCancel>
-          <AlertDialogAction
-            variant={variant === "danger" ? "destructive" : "default"}
-            className="w-full sm:w-auto"
-            onClick={(event) => {
+        {asForm ? (
+          <form
+            noValidate
+            className="contents"
+            onSubmit={(event) => {
               event.preventDefault();
-              void handleConfirmSubmit();
+              if (!confirmDisabled && !isSubmissionPending) void handleConfirmSubmit();
             }}
-            disabled={isSubmissionPending || confirmDisabled}
           >
-            {isSubmissionPending ? pendingLabel : confirmLabel}
-          </AlertDialogAction>
-        </AlertDialogFooter>
+            {bodyAndFooter}
+          </form>
+        ) : (
+          bodyAndFooter
+        )}
       </AlertDialogContent>
     </AlertDialog>
   );

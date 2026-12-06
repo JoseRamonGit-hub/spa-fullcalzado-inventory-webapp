@@ -16,10 +16,13 @@
     "generate-routes": "tsr generate",
     "watch-routes": "tsr watch",
     "supabase:env": "bash scripts/setup-env.sh",
-    "supabase:start": "supabase start",
+    "supabase:start": "npx supabase start",
     "supabase:functions": "npx supabase functions serve",
     "supabase:reset": "npx supabase db reset",
-    "supabase:seed": "npx supabase db seed"
+    "supabase:seed": "npx supabase db seed",
+    "db:schema": "npx supabase db dump --local --schema public,private -f supabase/schema.sql",
+    "db:types": "node scripts/generate-db-types.mjs",
+    "db:sync": "npm run supabase:reset && npm run db:schema && npm run db:types && npm run test:db"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.107.0",

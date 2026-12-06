@@ -1,3 +1,5 @@
+import { fromCents, toCents } from "@/utils/money";
+
 export type CasheaSummaryFields = {
   orderNumber: string | null;
   totalUsd: number | null;
@@ -6,7 +8,7 @@ export type CasheaSummaryFields = {
   invoiceNumber: string | null;
 };
 
-export type CasheaCoupon = { amountUsd: number; planUsd: number | null; initialAmountUsd?: number | null };
+type CasheaCoupon = { amountUsd: number; planUsd: number | null; initialAmountUsd?: number | null };
 
 export type CasheaParseResult = CasheaSummaryFields & { coupon?: CasheaCoupon };
 
@@ -14,7 +16,6 @@ export function readInvoiceNumber(value: string): string | null {
   return /^[\p{L}\d-]*\d[\p{L}\d-]*$/u.test(value) ? value : null;
 }
 
-/** Lee montos del panel con punto o coma decimal y separadores de miles. */
 export function readPanelAmount(value: string, { allowZero = false } = {}): number | null {
   const match = /^(?:\$\s*)?(\d+(?:[.,]\d+)*)$/.exec(value);
   if (!match) return null;
@@ -36,7 +37,7 @@ export function readPanelAmount(value: string, { allowZero = false } = {}): numb
     if (!/^\d+$|^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(integer)) return null;
   }
 
-  const cents = Math.round(Number(`${integer.replace(/[.,]/g, "")}.${fraction}`) * 100);
+  const cents = toCents(Number(`${integer.replace(/[.,]/g, "")}.${fraction}`));
   const minimumCents = allowZero ? 0 : 1;
-  return Number.isSafeInteger(cents) && cents >= minimumCents ? cents / 100 : null;
+  return Number.isSafeInteger(cents) && cents >= minimumCents ? fromCents(cents) : null;
 }

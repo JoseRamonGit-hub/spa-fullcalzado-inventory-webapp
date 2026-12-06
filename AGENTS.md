@@ -1,5 +1,11 @@
 Use the repository's existing checks.
 
+## CLI commands
+
+### Supabase CLI
+
+Always run Supabase CLI via `npx supabase ...` (never bare `supabase ...`; it is installed as a local dependency, not globally).
+
 ## Agent skills
 
 ### TanStack Table
@@ -17,3 +23,7 @@ Triage uses the canonical `needs-triage`, `needs-info`, `ready-for-agent`, `read
 ### Domain docs
 
 Domain documentation uses a single-context layout. See `docs/agents/domain.md`.
+
+### Database schema
+
+Read `supabase/schema.sql` and `src/types/supabase.ts` for current database state — do not scan `supabase/migrations/`. After any migration change, run `npm run db:sync`. See `docs/agents/database.md`.

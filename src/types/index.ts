@@ -1,6 +1,5 @@
 import type { Database, Tables, TablesInsert, TablesUpdate } from "./supabase";
 
-// ── Row types (read from DB) ────────────────────────────────
 export type User = Tables<"users">;
 export type Business = Tables<"businesses">;
 export type UserBusinessAccess = Tables<"user_business_access">;
@@ -27,7 +26,14 @@ export type CasheaOrderDetail = CasheaOrder & {
     })[];
   };
 };
+export type CasheaCashCloseOrder = CasheaOrder & {
+  sale: {
+    transactions: Pick<Transaction, "quantity" | "total_usd" | "total_ves">[];
+  } | null;
+};
 export type CasheaOrderStatus = Database["public"]["Enums"]["cashea_order_status"];
+export type CasheaStatusFilter = CasheaOrderStatus | "all";
+export type CasheaOrderStatusCounts = Record<CasheaStatusFilter, number>;
 export type CasheaVoidReason = Database["public"]["Enums"]["cashea_void_reason"];
 export type CasheaCollectionStatus = Database["public"]["Functions"]["get_cashea_collection_status"]["Returns"][number];
 export type CasheaReceivableSummary = Omit<
@@ -116,7 +122,6 @@ export type DashboardProductStockAlert = {
   stagnantDays: number | null;
 };
 
-// ── Insert types (write to DB — omits auto-generated fields) ─
 export type ProductInsert = TablesInsert<"products">;
 export type TransactionInsert = TablesInsert<"transactions">;
 export type InventoryMovementInsert = TablesInsert<"inventory_movements">;
@@ -131,13 +136,11 @@ export type TransactionCreateInput = Omit<TransactionInsert, "business_id">;
 export type InventoryMovementCreateInput = Omit<InventoryMovementInsert, "business_id">;
 export type ExchangeRateCreateInput = Omit<ExchangeRateInsert, "business_id">;
 
-// ── Update types (partial write to DB) ──────────────────────
 export type ProductUpdate = TablesUpdate<"products">;
 export type TransactionUpdate = TablesUpdate<"transactions">;
 export type InventoryMovementUpdate = TablesUpdate<"inventory_movements">;
 export type ExchangeRateUpdate = TablesUpdate<"exchange_rates">;
 
-// ── Extended types with joined relations ────────────────────
 export type CashCloseWithRelations = CashClose & {
   users: Pick<User, "fullname">;
   cash_close_previous_versions?: {
@@ -155,7 +158,6 @@ export type CashCloseSummary = {
   returnsCount: number;
   returnsCreditUsd: number;
   returnsCreditVes: number;
-  /** Total producido: facturado menos devoluciones y Por cobrar Cashea, más Cashea anulado por devolución. */
   netUsd: number;
   netVes: number;
   casheaReceivableUsd: number;
@@ -164,7 +166,6 @@ export type CashCloseSummary = {
   casheaVoidedReturnVes: number;
 };
 
-/** Día anterior a hoy con al menos una Operación facturada y sin Cierre de Caja. */
 export type UnclosedCashCloseDay = {
   date: string;
   summary: CashCloseSummary;
@@ -173,7 +174,6 @@ export type UnclosedCashCloseDay = {
 export type TransactionWithRelations = Transaction & {
   products: Pick<Product, "code" | "description">;
   users: Pick<User, "fullname">;
-  /** Venta del Renglón con sus Órdenes Cashea; `null` en Renglones sin Venta (históricos o de un Cambio). */
   sales: { cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status">[] } | null;
 };
 
@@ -185,7 +185,6 @@ export type InventoryMovementWithRelations = InventoryMovement & {
 export type ProductDetail = {
   product: Product;
   lastActivity: InventoryMovement | null;
-  /** Latest sale (commercial exit that is not part of an exchange). */
   lastSale: InventoryMovement | null;
   stagnantSince: string | null;
   stagnantDays: number | null;
@@ -201,7 +200,6 @@ export type ProductHistoryRange = {
   showAll: boolean;
 };
 
-// ── Return types with joined relations ──────────────────────
 export type ReturnItemWithProduct = ReturnItem & {
   products: Pick<Product, "code" | "description">;
 };
@@ -216,7 +214,6 @@ export type ReturnWithRelations = Return & {
   transactions: ReturnTransactionWithProduct[];
 };
 
-// ── Product maintenance RPC payload types ────────────────────
 export type UpdateProductCatalogPayload = {
   p_product_id: string;
   p_code: string;
@@ -231,7 +228,6 @@ export type AdjustProductStockPayload = {
   p_reason: string;
 };
 
-// ── Return RPC payload types ────────────────────────────────
 export type PricedProductLineInput = {
   product_id: string;
   quantity: number;
@@ -247,7 +243,6 @@ export type ProcessReturnPayload = {
   p_notes?: string;
 };
 
-/** Los datos de una Orden Cashea, tal como los recibe la RPC. */
 export type CasheaOrderInput = {
   coupon_usd?: number;
   initial_coupon_usd?: number;
@@ -301,7 +296,6 @@ export type CasheaSettingsUpdate = CasheaSettings & {
 export type ProcessSalePayload = {
   p_items: PricedProductLineInput[];
   p_exchange_rate: number;
-  /** Presente solo en una Venta Cashea. */
   p_cashea?: CasheaOrderInput;
 };
 

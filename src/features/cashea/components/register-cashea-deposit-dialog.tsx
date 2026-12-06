@@ -1,4 +1,3 @@
-import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
 import { useStore } from "@tanstack/react-form";
 import { Check, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -12,8 +11,9 @@ import { draftFieldOptions } from "@/utils/form-validators";
 import { createCasheaDepositDraft, evaluateCasheaDepositDraft, type CasheaDepositDraft } from "../cashea-deposit-draft";
 import { useRegisterCasheaDeposit } from "../hooks/useCasheaMutations";
 import { CasheaDialogSummary, CasheaOrderInvoice, type CasheaDialogSummaryRow } from "./cashea-dialog-summary";
-import { getCasheaOrderAmountRows } from "./cashea-order-amount-rows";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
+import { CasheaOrderAmountList } from "./cashea-order-amount-list";
+import { CasheaOrderNumber } from "./cashea-order-primitives";
 
 const REGISTER_ERROR_MESSAGE = "No se pudo registrar el Depósito Cashea. Revisa la conexión e intenta de nuevo.";
 
@@ -29,7 +29,7 @@ type RegisterCasheaDepositDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   orders: CasheaOrder[];
-  onRegistered?: () => void;
+  onRegistered?: (orderIds: string[]) => void;
 };
 
 export function RegisterCasheaDepositDialog({
@@ -39,7 +39,7 @@ export function RegisterCasheaDepositDialog({
   onRegistered,
 }: RegisterCasheaDepositDialogProps) {
   const today = formatDateForBackend(new Date());
-  const form = useAppForm({ defaultValues: createCasheaDepositDraft(today) });
+  const form = useAppForm({ defaultValues: createCasheaDepositDraft(today), onSubmit: registerDeposit });
   const draft = useStore(form.store, (state) => state.values);
   const { preview, deposit } = evaluateCasheaDepositDraft(draft, orders, today);
   const registerMutation = useRegisterCasheaDeposit();
@@ -56,7 +56,7 @@ export function RegisterCasheaDepositDialog({
     if (!deposit) return;
     await registerMutation.mutateAsync(deposit);
     toast.success(singleOrder ? "Orden Cashea cobrada" : `${formatInteger(orders.length)} órdenes Cashea cobradas`);
-    onRegistered?.();
+    onRegistered?.(deposit.orderIds);
     onOpenChange(false);
   }
 
@@ -82,6 +82,7 @@ export function RegisterCasheaDepositDialog({
 
   return (
     <ModalConfirmDialog
+      asForm
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       title={
@@ -103,7 +104,7 @@ export function RegisterCasheaDepositDialog({
       pendingLabel="Registrando..."
       submissionErrorMessage={(error) => getBusinessRuleErrorMessage(error, REGISTER_ERROR_MESSAGE)}
       isSubmissionPending={registerMutation.isPending}
-      onConfirmSubmit={registerDeposit}
+      onConfirmSubmit={() => form.handleSubmit()}
       confirmDisabled={!deposit}
     >
       {singleOrder ? (
@@ -137,14 +138,7 @@ export function RegisterCasheaDepositDialog({
                   <p className="text-muted-foreground mb-1 break-words">
                     Factura <CasheaOrderInvoice order={order} />
                   </p>
-                  <dl>
-                    {getCasheaOrderAmountRows(order).map(({ label, value, isComponent }) => (
-                      <div key={label} className="flex items-baseline justify-between gap-3 py-1">
-                        <dt className={cn("text-muted-foreground", isComponent && "pl-3")}>{label}</dt>
-                        <dd className="data-value">{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <CasheaOrderAmountList order={order} variant="compact" />
                 </div>
               </details>
             ))}

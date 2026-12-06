@@ -66,7 +66,7 @@ export const transactionsService = {
     };
 
     const { error } = payload.p_cashea
-      ? await supabase.rpc("create_cashea_sale", { ...saleArgs, p_cashea: payload.p_cashea as Json })
+      ? await supabase.rpc("create_cashea_sale", { ...saleArgs, p_cashea: payload.p_cashea })
       : await supabase.rpc("create_sale", saleArgs);
 
     if (error) throw toServiceError(error);

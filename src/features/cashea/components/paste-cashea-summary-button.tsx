@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { PasteSummary } from "@/components/icons/paste-summary";
 import { Button } from "@/components/ui/button";
-import type { CasheaOrderFormApi } from "../hooks/use-cashea-order-form";
+import type { CasheaOrderFormApi } from "../hooks/useCasheaOrderForm";
 
 type PasteCasheaSummaryButtonProps = {
   orderForm: CasheaOrderFormApi;
@@ -12,7 +12,6 @@ const LABEL = "Pegar resumen";
 const CLIPBOARD_ERROR_MESSAGE = "No se pudo leer el portapapeles. Permite el acceso o escribe los datos a mano.";
 
 export function PasteCasheaSummaryButton({ orderForm, disabled = false }: PasteCasheaSummaryButtonProps) {
-  // El texto del portapapeles solo se analiza: no se guarda en ningún estado.
   async function pasteSummary() {
     try {
       const filled = orderForm.fillFromSummary(await navigator.clipboard.readText());

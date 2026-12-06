@@ -16,8 +16,9 @@ import {
   casheaStatusFilterLabels,
   casheaStatusFilters,
   getCasheaDefaultPeriodLabel,
+  isCasheaStatusFilter,
   type CasheaStatusFilter,
-} from "../cashea-receivables";
+} from "../cashea-constants";
 
 type TopbarProps = {
   onlyOrder: boolean;
@@ -44,33 +45,6 @@ export function Topbar({
   onStatusChange,
   onRangeChange,
 }: TopbarProps) {
-  const renderStatusGroup = (values: readonly CasheaStatusFilter[], className: string) => (
-    <ToggleGroup
-      type="single"
-      variant="outline"
-      size="sm"
-      value={status}
-      onValueChange={(value) => value && onStatusChange(value as CasheaStatusFilter)}
-      aria-label="Estado de la cuenta por cobrar"
-      className={cn("bg-card min-w-0", className)}
-    >
-      {values.map((value) => (
-        <ToggleGroupItem
-          key={value}
-          value={value}
-          className={cn("group/status h-8 min-w-0 flex-1 gap-1.5 px-2.5 md:flex-none", filterToggleItemClassName)}
-        >
-          {casheaStatusFilterLabels[value]}
-          {statusCounts ? (
-            <span className="text-muted-foreground group-data-[state=on]/status:text-primary shrink-0 text-[11px] font-medium tabular-nums">
-              {formatInteger(statusCounts[value])}
-            </span>
-          ) : null}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-
   return (
     <header className="bg-background flex shrink-0 flex-col gap-2 border-b px-3 py-2 md:h-(--topbar-height) md:flex-row md:items-center md:justify-between md:px-4 md:py-0">
       <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:flex-1 md:flex-nowrap md:gap-4">
@@ -103,20 +77,41 @@ export function Topbar({
       </div>
 
       {!onlyOrder && (
-        <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto">
-          {renderStatusGroup(casheaStatusFilters.slice(0, 2), "w-full md:hidden")}
-          <div className="flex min-w-0 items-center gap-2 md:gap-1.5">
-            {renderStatusGroup(casheaStatusFilters.slice(2), "flex-1 md:hidden")}
-            {renderStatusGroup(casheaStatusFilters, "hidden md:flex")}
-            <DateRangeFilter
-              title="Rango de fechas de venta"
-              from={from}
-              to={to}
-              placeholder={getCasheaDefaultPeriodLabel(status)}
-              onChange={onRangeChange}
-              compactEmptyOnMobile
-            />
-          </div>
+        <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto md:flex-row md:items-center md:gap-1.5">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={status}
+            onValueChange={(value) => {
+              if (isCasheaStatusFilter(value)) onStatusChange(value);
+            }}
+            aria-label="Estado de la cuenta por cobrar"
+            className="bg-card grid w-full min-w-0 grid-cols-2 md:flex md:w-auto"
+          >
+            {casheaStatusFilters.map((value) => (
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                className={cn("group/status h-8 min-w-0 gap-1.5 px-2.5", filterToggleItemClassName)}
+              >
+                {casheaStatusFilterLabels[value]}
+                {statusCounts ? (
+                  <span className="text-muted-foreground group-data-[state=on]/status:text-primary shrink-0 text-[11px] font-medium tabular-nums">
+                    {formatInteger(statusCounts[value])}
+                  </span>
+                ) : null}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <DateRangeFilter
+            title="Rango de fechas de venta"
+            from={from}
+            to={to}
+            placeholder={getCasheaDefaultPeriodLabel(status)}
+            onChange={onRangeChange}
+            compactEmptyOnMobile
+          />
         </div>
       )}
     </header>
