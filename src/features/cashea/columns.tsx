@@ -1,7 +1,6 @@
-import type { DataTableFeatures } from "@/types/table";
-import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
-import { createColumnHelper } from "@tanstack/react-table";
+import { createColumnHelper, type Table } from "@tanstack/react-table";
 import { Ban, Check, Pencil, Undo2 } from "lucide-react";
+import type { DataTableFeatures } from "@/types/table";
 import type { CasheaOrder } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,15 +9,9 @@ import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "./cashea-receivables";
-import { CasheaOrderStatusBadge } from "./components/cashea-order-status-badge";
-
-const columnHelper = createColumnHelper<DataTableFeatures, CasheaOrder>();
-
-function compareOrderTimestamps(a: string, b: string) {
-  const diff = Date.parse(a) - Date.parse(b);
-  return Number.isNaN(diff) ? a.localeCompare(b) : diff;
-}
+import { roundCents } from "@/utils/money";
+import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "./cashea-filters";
+import { CasheaOrderNumber, CasheaOrderStatusBadge } from "./components/cashea-order-primitives";
 
 export type CasheaTableMeta = {
   selectedOrderIds: ReadonlySet<string>;
@@ -28,6 +21,17 @@ export type CasheaTableMeta = {
   onVoidOrder: (order: CasheaOrder) => void;
   onRevertDeposit: (order: CasheaOrder) => void;
 };
+
+const columnHelper = createColumnHelper<DataTableFeatures, CasheaOrder>();
+
+function getCasheaTableMeta(table: Table<DataTableFeatures, CasheaOrder>): CasheaTableMeta | undefined {
+  return table.options.meta as CasheaTableMeta | undefined;
+}
+
+function compareOrderTimestamps(a: string, b: string) {
+  const diff = Date.parse(a) - Date.parse(b);
+  return Number.isNaN(diff) ? a.localeCompare(b) : diff;
+}
 
 function amountColumn(key: "total_usd" | "paid_today_usd" | "financed_usd" | "expected_net_usd", title: string) {
   return columnHelper.accessor(key, {
@@ -50,7 +54,7 @@ function amountColumn(key: "total_usd" | "paid_today_usd" | "financed_usd" | "ex
             className="border-cashea-badge-border bg-cashea-badge text-cashea-badge-foreground rounded border px-1 text-[0.6875rem] leading-none font-bold tabular-nums"
           >
             <span className="sr-only">Total en Cashea con cupón: </span>
-            {formatCurrencyUSD(row.original.total_usd - row.original.coupon_usd)}
+            {formatCurrencyUSD(roundCents(row.original.total_usd - row.original.coupon_usd))}
           </span>
           {amount}
         </span>
@@ -65,7 +69,8 @@ const selectColumn = columnHelper.display({
   id: "select",
   meta: { className: "w-10" },
   header: ({ table }) => {
-    const meta = table.options.meta as CasheaTableMeta;
+    const meta = getCasheaTableMeta(table);
+    if (!meta) return null;
     const pendingOrders = table
       .getCoreRowModel()
       .rows.map((row) => row.original)
@@ -83,9 +88,9 @@ const selectColumn = columnHelper.display({
     );
   },
   cell: ({ row, table }) => {
-    const meta = table.options.meta as CasheaTableMeta;
+    const meta = getCasheaTableMeta(table);
     const order = row.original;
-    if (order.status !== "pending") return null;
+    if (!meta || order.status !== "pending") return null;
 
     return (
       <Checkbox
@@ -123,14 +128,13 @@ const dataColumns = [
 ];
 
 const statusColumn = columnHelper.accessor("status", {
-  header: () => <div className="text-center">Estado</div>,
-  cell: ({ getValue }) => {
-    return (
-      <span className="flex justify-center">
-        <CasheaOrderStatusBadge status={getValue()} />
-      </span>
-    );
-  },
+  header: "Estado",
+  meta: { align: "center" },
+  cell: ({ getValue }) => (
+    <span className="flex justify-center">
+      <CasheaOrderStatusBadge status={getValue()} />
+    </span>
+  ),
 });
 
 const ageColumn = columnHelper.accessor((order) => getCasheaOrderAgeDays(order.sale_date), {
@@ -156,9 +160,10 @@ const actionsColumn = columnHelper.display({
   meta: { align: "center", hideOnMobile: true },
   cell: ({ row, table }) => {
     const order = row.original;
-    const meta = table.options.meta as CasheaTableMeta;
+    const meta = getCasheaTableMeta(table);
+    if (!meta || order.status === "voided") return null;
 
-    return order.status === "voided" ? null : <OrderActions order={order} meta={meta} />;
+    return <OrderActions order={order} meta={meta} />;
   },
 });
 
@@ -191,7 +196,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
           title="Revertir depósito"
           onClick={() => meta.onRevertDeposit(order)}
         >
-          <Undo2 data-icon="inline-start" aria-hidden="true" />
+          <Undo2 aria-hidden="true" />
         </Button>
       ) : (
         <>
@@ -203,7 +208,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
             title="Cobrar orden"
             onClick={() => meta.onCollectOrder(order)}
           >
-            <Check data-icon="inline-start" aria-hidden="true" />
+            <Check aria-hidden="true" />
           </Button>
           <Button
             variant="ghost"
@@ -213,7 +218,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
             title="Ajustar orden"
             onClick={() => meta.onAdjustOrder(order)}
           >
-            <Pencil data-icon="inline-start" aria-hidden="true" />
+            <Pencil aria-hidden="true" />
           </Button>
           <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
           <Button
@@ -224,7 +229,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
             title="Anular orden"
             onClick={() => meta.onVoidOrder(order)}
           >
-            <Ban data-icon="inline-start" aria-hidden="true" />
+            <Ban aria-hidden="true" />
           </Button>
         </>
       )}

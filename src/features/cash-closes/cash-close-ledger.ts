@@ -1,3 +1,4 @@
+import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
 import type {
   CashClose,
   CashCloseSummary,
@@ -8,6 +9,8 @@ import type {
   Return,
   Transaction,
 } from "@/types";
+import { shiftCalendarDate } from "@/utils/formatters";
+import { roundCents } from "@/utils/money";
 
 export type Money = { usd: number; ves: number };
 
@@ -55,7 +58,6 @@ export type LedgerLine = {
   details?: LedgerDetail[];
 };
 
-const roundCents = (value: number) => Math.round(value * 100) / 100;
 const toVes = (usd: number, exchangeRate: number) =>
   Math.round((Math.round(usd * 100) * Math.round(exchangeRate * 10_000)) / 10_000) / 100;
 const CASHEA_VOIDED_RETURN_HELP =
@@ -126,7 +128,7 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     sales.add(order.sale_id);
     breakdown.count++;
     const initialUsd = roundCents(order.paid_today_usd);
-    const orderReceivableUsd = roundCents(order.financed_usd + (order.initial_coupon_usd ?? 0));
+    const orderReceivableUsd = getCasheaReceivableUsd(order);
     breakdown.initial.usd += initialUsd;
     breakdown.initial.ves += toVes(initialUsd, order.exchange_rate);
     financed.usd += orderReceivableUsd;
@@ -287,12 +289,6 @@ export function buildCashCloseHistory({ cashCloses, unclosedDays, casheaStatuses
   return rows.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function shiftDateKey(dateKey: string, days: number) {
-  const date = new Date(`${dateKey}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 export type CashCloseDayState<T extends CashClose = CashClose> =
   /** Hoy, todavía sin cierre. `skippedDays`: días con ventas sin cerrar desde el último cierre. */
   | { kind: "open"; lastClose?: T; isLastCloseYesterday: boolean; skippedDays: number }
@@ -339,7 +335,7 @@ export function getCashCloseDayState<T extends CashClose>({
     return {
       kind: "open",
       lastClose,
-      isLastCloseYesterday: lastClose?.date === shiftDateKey(todayKey, -1),
+      isLastCloseYesterday: lastClose?.date === shiftCalendarDate(todayKey, -1),
       skippedDays: unclosedDates.filter((date) => !lastClose || date > lastClose.date).length,
     };
   }

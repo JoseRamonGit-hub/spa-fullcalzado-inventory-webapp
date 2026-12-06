@@ -26,10 +26,10 @@ type CasheaDialogSummaryProps = {
 export function CasheaDialogSummary({ label, rows, className }: CasheaDialogSummaryProps) {
   return (
     <dl aria-label={label} className={cn("divide-border/60 divide-y border-y text-sm", className)}>
-      {rows.map((row, index) => (
+      {rows.map((row) => (
         // Cada fila reparte su propio ancho: un valor largo (factura · fecha) no obliga a partir los rótulos de otras.
         <div
-          key={index}
+          key={row.label}
           className={cn("flex min-h-8 items-baseline justify-between gap-3 px-3 py-1.5", row.isKey && "bg-muted/50")}
         >
           <dt className={cn("text-muted-foreground", row.isKey && "text-foreground font-medium")}>{row.label}</dt>

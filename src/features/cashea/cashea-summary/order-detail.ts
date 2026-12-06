@@ -1,3 +1,4 @@
+import { fromCents, toCents } from "@/utils/money";
 import { readInvoiceNumber, readPanelAmount, type CasheaParseResult } from "./values";
 
 const ORDER_HEADING = /^detalle de orden\s*#\s*(\d+)$/i;
@@ -18,7 +19,7 @@ export function readOrderDetail(lines: readonly string[]): CasheaParseResult | n
   const buyerStart = lines.findIndex((line, index) => index > invoiceStart && /^datos de comprador$/i.test(line));
   const saleInfo = lines.slice(invoiceStart + 1, buyerStart === -1 ? undefined : buyerStart);
   const couponUsd = invoiceStart === -1 ? null : readCoupon(saleInfo);
-  const totalUsd = planUsd === null ? null : (Math.round(planUsd * 100) + Math.round((couponUsd ?? 0) * 100)) / 100;
+  const totalUsd = planUsd === null ? null : fromCents(toCents(planUsd) + toCents(couponUsd ?? 0));
   const paidTodayUsd = planHeading ? readInitialPayment(lines.slice(planStart + 1)) : null;
   const initialCouponUsd = calculateInitialCouponUsd(planUsd, paidTodayUsd, couponUsd);
   return {
@@ -38,11 +39,11 @@ export function calculateInitialCouponUsd(
   couponUsd: number | null,
 ): number | null {
   if (planUsd === null || paidTodayUsd === null || couponUsd === null || couponUsd <= 0) return null;
-  const planCents = Math.round(planUsd * 100);
-  const paidCents = Math.round(paidTodayUsd * 100);
-  const couponCents = Math.round(couponUsd * 100);
+  const planCents = toCents(planUsd);
+  const paidCents = toCents(paidTodayUsd);
+  const couponCents = toCents(couponUsd);
   if (planCents <= 0 || paidCents <= 0) return 0;
-  return Math.min(couponCents, Math.round((couponCents * paidCents) / planCents)) / 100;
+  return fromCents(Math.min(couponCents, Math.round((couponCents * paidCents) / planCents)));
 }
 
 function readCoupon(lines: readonly string[]): number | null {

@@ -27,6 +27,11 @@ export type CasheaOrderDetail = CasheaOrder & {
     })[];
   };
 };
+export type CasheaCashCloseOrder = CasheaOrder & {
+  sale: {
+    transactions: Pick<Transaction, "quantity" | "total_usd" | "total_ves">[];
+  } | null;
+};
 export type CasheaOrderStatus = Database["public"]["Enums"]["cashea_order_status"];
 export type CasheaVoidReason = Database["public"]["Enums"]["cashea_void_reason"];
 export type CasheaCollectionStatus = Database["public"]["Functions"]["get_cashea_collection_status"]["Returns"][number];

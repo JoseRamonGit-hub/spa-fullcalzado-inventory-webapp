@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import type { CasheaReceivableSummary } from "@/types";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
+import { formatCasheaDeductionUsd, getCasheaServicesTotalUsd } from "../cashea-receivables";
 
 const MISSING_VALUE = "—";
 
@@ -37,10 +38,6 @@ function BreakdownRow({ label, value, isSubRow, isTotal, valueClassName }: Break
       <span className={cn("data-value text-right", isTotal && "font-semibold", valueClassName)}>{value}</span>
     </span>
   );
-}
-
-function formatDeduction(amount: number) {
-  return formatCurrencyUSD(-amount || 0);
 }
 
 function formatAddition(amount: number) {
@@ -85,15 +82,15 @@ function FinancedBreakdownTooltip({ summary }: { summary: CasheaReceivableSummar
 
   return (
     <SummaryBreakdownTooltip label="Desglose del monto financiado pendiente">
-      <BreakdownRow label="Ventas pendientes" value={formatCurrencyUSD(summary.total_usd)} />
-      <BreakdownRow label="(-) Pagado en caja" value={formatDeduction(summary.paid_today_usd)} />
+      <BreakdownRow label="Órdenes pendientes" value={formatCurrencyUSD(summary.total_usd)} />
+      <BreakdownRow label="(-) Inicial" value={formatCasheaDeductionUsd(summary.paid_today_usd)} />
       {initialCouponUsd > 0 && (
-        <BreakdownRow label="(-) Cupón cuota inicial" value={formatDeduction(initialCouponUsd)} />
+        <BreakdownRow label="(-) Cupón de cuota inicial" value={formatCasheaDeductionUsd(initialCouponUsd)} />
       )}
       <BreakdownRow label="Monto financiado" value={formatCurrencyUSD(summary.financed_usd)} isTotal />
       {initialCouponUsd > 0 && (
         <span className="text-background/65 text-[11px] leading-snug">
-          El cupón inicial se suma al neto esperado sin descuento.
+          El cupón de cuota inicial se suma al neto esperado sin descuento.
         </span>
       )}
     </SummaryBreakdownTooltip>
@@ -102,28 +99,27 @@ function FinancedBreakdownTooltip({ summary }: { summary: CasheaReceivableSummar
 
 function ExpectedNetBreakdownTooltip({ summary }: { summary: CasheaReceivableSummary }) {
   const initialCouponUsd = summary.initial_coupon_usd ?? 0;
-  const servicesTotalUsd =
-    (Math.round(summary.service_fee_usd * 100) +
-      Math.round(summary.iva_usd * 100) -
-      Math.round(summary.islr_usd * 100)) /
-    100;
+  const servicesTotalUsd = getCasheaServicesTotalUsd(summary);
   const hasTaxBreakdown = summary.iva_usd > 0 || summary.islr_usd > 0;
 
   return (
     <SummaryBreakdownTooltip label="Desglose del neto esperado" contentClassName="min-w-64">
       <BreakdownRow label="Monto financiado" value={formatCurrencyUSD(summary.financed_usd)} />
-      <BreakdownRow label="(-) Servicios tecnológicos" value={formatDeduction(servicesTotalUsd)} />
+      <BreakdownRow label="(-) Servicios tecnológicos" value={formatCasheaDeductionUsd(servicesTotalUsd)} />
       {hasTaxBreakdown && (
         <>
           <BreakdownRow label="Servicios prestados" value={formatCurrencyUSD(summary.service_fee_usd)} isSubRow />
           <BreakdownRow label="(+) IVA" value={formatCurrencyUSD(summary.iva_usd)} isSubRow />
-          <BreakdownRow label="(-) ISLR retenido" value={formatDeduction(summary.islr_usd)} isSubRow />
+          <BreakdownRow label="(-) ISLR retenido" value={formatCasheaDeductionUsd(summary.islr_usd)} isSubRow />
         </>
       )}
-      <BreakdownRow label="(-) Desc. sobre financiado" value={formatDeduction(summary.advance_discount_usd)} />
+      <BreakdownRow
+        label="(-) Descuento sobre el monto financiado"
+        value={formatCasheaDeductionUsd(summary.advance_discount_usd)}
+      />
       {initialCouponUsd > 0 && (
         <BreakdownRow
-          label="(+) Cupón cuota inicial"
+          label="(+) Cupón de cuota inicial"
           value={formatAddition(initialCouponUsd)}
           valueClassName="text-tooltip-success"
         />

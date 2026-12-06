@@ -1,5 +1,7 @@
 import type { CasheaDepositInput, CasheaOrder } from "@/types";
-import { getCasheaPendingSummary, isCalendarDate, type SummableCasheaOrder } from "./cashea-receivables";
+import { isCalendarDate } from "@/utils/formatters";
+import { fromCents, toCents } from "@/utils/money";
+import { summarizePendingCasheaOrders, type SummableCasheaOrder } from "./cashea-receivables";
 import { DRAFT_MESSAGES, parseAmount } from "./cashea-order-draft";
 
 export type CasheaDepositDraft = {
@@ -9,7 +11,7 @@ export type CasheaDepositDraft = {
   appliedRate: string;
 };
 
-export type CasheaDepositPreview = {
+type CasheaDepositPreview = {
   expectedNetUsd: number;
   receivedVes: number | null;
   impliedRate: number | null;
@@ -18,7 +20,7 @@ export type CasheaDepositPreview = {
   hasDiscrepancy: boolean;
 };
 
-export type CasheaDepositEvaluation = {
+type CasheaDepositEvaluation = {
   fieldErrors: Partial<Record<keyof CasheaDepositDraft, string>>;
   preview: CasheaDepositPreview;
   deposit: CasheaDepositInput | null;
@@ -57,19 +59,19 @@ export function evaluateCasheaDepositDraft(
   const appliedRate = parseRate(draft.appliedRate);
   if (appliedRate && "error" in appliedRate) fieldErrors.appliedRate = appliedRate.error;
 
-  const { expectedNetUsd } = getCasheaPendingSummary(orders);
-  const expectedNetCents = Math.round(expectedNetUsd * 100);
-  const receivedVes = fieldErrors.receivedVes || !("cents" in received) ? null : received.cents / 100;
+  const { expected_net_usd: expectedNetUsd } = summarizePendingCasheaOrders(orders);
+  const expectedNetCents = toCents(expectedNetUsd);
+  const receivedVes = fieldErrors.receivedVes || !("cents" in received) ? null : fromCents(received.cents);
   const rate = appliedRate && "rate" in appliedRate ? appliedRate.rate : null;
-  const receivedUsdCents = receivedVes !== null && rate !== null ? Math.round((receivedVes / rate) * 100) : null;
+  const receivedUsdCents = receivedVes !== null && rate !== null ? toCents(receivedVes / rate) : null;
   const differenceCents = receivedUsdCents === null ? null : expectedNetCents - receivedUsdCents;
 
   const preview: CasheaDepositPreview = {
     expectedNetUsd,
     receivedVes,
     impliedRate: receivedVes !== null && expectedNetCents > 0 ? receivedVes / expectedNetUsd : null,
-    receivedUsd: receivedUsdCents === null ? null : receivedUsdCents / 100,
-    differenceUsd: differenceCents === null ? null : differenceCents / 100,
+    receivedUsd: receivedUsdCents === null ? null : fromCents(receivedUsdCents),
+    differenceUsd: differenceCents === null ? null : fromCents(differenceCents),
     hasDiscrepancy: differenceCents !== null && Math.abs(differenceCents) >= DISCREPANCY_TOLERANCE_CENTS,
   };
 

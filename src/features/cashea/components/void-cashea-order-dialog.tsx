@@ -1,19 +1,19 @@
-import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
 import { useStore } from "@tanstack/react-form";
 import { X } from "lucide-react";
 import { toast } from "sonner";
-import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import type { RadioGroupFieldOption } from "@/components/forms/radio-group-field";
+import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import { FieldGroup } from "@/components/ui/field";
 import { useAppForm } from "@/hooks/form";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import type { CasheaOrder, CasheaVoidReason } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { requiredFieldOptions } from "@/utils/form-validators";
-import { casheaVoidReasonLabels } from "../cashea-receivables";
+import { casheaVoidReasonLabels } from "../cashea-constants";
+import { useVoidCasheaOrder } from "../hooks/useCasheaMutations";
 import { CasheaDialogSummary, CasheaOrderInvoice } from "./cashea-dialog-summary";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
-import { useVoidCasheaOrder } from "../hooks/useCasheaMutations";
+import { CasheaOrderNumber } from "./cashea-order-primitives";
 
 const VOID_ERROR_MESSAGE = "No se pudo anular la Orden Cashea. Revisa la conexión e intenta de nuevo.";
 
@@ -31,11 +31,15 @@ type VoidCasheaOrderDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   order: CasheaOrder;
+  onVoided?: (orderId: string) => void;
 };
 
-export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order }: VoidCasheaOrderDialogProps) {
+export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }: VoidCasheaOrderDialogProps) {
   const voidMutation = useVoidCasheaOrder();
-  const form = useAppForm({ defaultValues: { reason: "" as CasheaVoidReason | "", note: "" } });
+  const form = useAppForm({
+    defaultValues: { reason: "" as CasheaVoidReason | "", note: "" },
+    onSubmit: voidOrder,
+  });
   const { reason, note } = useStore(form.store, (state) => state.values);
   const orderVoid = reason && note.trim() ? { orderId: order.id, reason, note: note.trim() } : null;
 
@@ -43,11 +47,13 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order }: VoidCashe
     if (!orderVoid) return;
     await voidMutation.mutateAsync(orderVoid);
     toast.success("Orden Cashea anulada");
+    onVoided?.(order.id);
     onOpenChange(false);
   }
 
   return (
     <ModalConfirmDialog
+      asForm
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       title={
@@ -65,7 +71,7 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order }: VoidCashe
       pendingLabel="Anulando..."
       submissionErrorMessage={(error) => getBusinessRuleErrorMessage(error, VOID_ERROR_MESSAGE)}
       isSubmissionPending={voidMutation.isPending}
-      onConfirmSubmit={voidOrder}
+      onConfirmSubmit={() => form.handleSubmit()}
       confirmDisabled={!orderVoid}
       variant="danger"
     >
@@ -73,9 +79,9 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order }: VoidCashe
         label="Datos de la orden"
         rows={[
           { label: "Factura", value: <CasheaOrderInvoice order={order} /> },
-          { label: "Total de la venta", value: formatCurrencyUSD(order.total_usd) },
-          { label: "Cobrado", value: formatCurrencyUSD(order.paid_today_usd) },
-          { label: "Financiado por Cashea", value: formatCurrencyUSD(order.financed_usd), isKey: true },
+          { label: "Total de la orden", value: formatCurrencyUSD(order.total_usd) },
+          { label: "Inicial", value: formatCurrencyUSD(order.paid_today_usd) },
+          { label: "Monto financiado", value: formatCurrencyUSD(order.financed_usd), isKey: true },
         ]}
       />
 

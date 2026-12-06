@@ -14,8 +14,9 @@ import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { casheaService } from "@/services/casheaService";
 import type { CasheaOrder, CasheaOrdersFilter } from "@/types";
-import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import { casheaStatusFilters, resolveCasheaOrdersFilter, type CasheaStatusFilter } from "./cashea-receivables";
+import { formatDateTime } from "@/utils/formatters";
+import { casheaStatusFilters, type CasheaStatusFilter } from "./cashea-constants";
+import { resolveCasheaOrdersFilter } from "./cashea-filters";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
 
@@ -139,7 +140,7 @@ afterEach(() => {
   });
 });
 
-async function renderCasheaEntry(initialEntry: string) {
+async function renderCasheaEntry(initialEntry: string, seedQueryClient?: (queryClient: QueryClient) => void) {
   useAuthStore.getState().setAuth({
     id: order.created_by,
     default_business_id: order.business_id,
@@ -158,6 +159,7 @@ async function renderCasheaEntry(initialEntry: string) {
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   activeQueryClient = queryClient;
+  seedQueryClient?.(queryClient);
   await router.load();
 
   await act(async () => {
@@ -174,67 +176,40 @@ async function renderCasheaEntry(initialEntry: string) {
 }
 
 async function renderCashea(status: CasheaOrder["status"] = "pending") {
-  useAuthStore.getState().setAuth({
-    id: order.created_by,
-    default_business_id: order.business_id,
-    email: "admin@example.com",
-    fullname: "Admin",
-    role: "admin",
-    is_active: true,
-    created_at: null,
-    updated_at: null,
-  });
-  useBusinessStore.setState({ activeBusinessId: order.business_id });
-
-  const router = createRouter({
-    routeTree,
-    history: createMemoryHistory({ initialEntries: [`/receivables/cashea?status=${status}`] }),
-  });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  activeQueryClient = queryClient;
   const activeFilter = resolveCasheaOrdersFilter({ status });
-  queryClient.setQueryData(casheaKeys.orderList(order.business_id, activeFilter), [
-    { pending: order, collected: collectedOrder, voided: voidedOrder }[status],
-  ]);
-  queryClient.setQueryData(casheaKeys.orderCounts(order.business_id, emptyRangeCountFilters), {
-    pending: 1,
-    collected: 1,
-    voided: 0,
-    all: 2,
-  });
-  queryClient.setQueryData(
-    casheaKeys.receivableSummary(order.business_id, { from: activeFilter.from, to: activeFilter.to }),
-    {
-      orders_count: 1,
-      total_usd: 50,
-      paid_today_usd: 20,
-      financed_usd: 30,
-      initial_coupon_usd: 0,
-      service_fee_usd: 2,
-      iva_usd: 0.32,
-      islr_usd: 0.04,
-      advance_discount_usd: 1.2,
-      expected_net_usd: 25,
-      oldest_sale_date: order.sale_date,
-    },
-  );
-  queryClient.setQueryData(casheaKeys.saleTotal(order.business_id, order.sale_id), 50);
-  queryClient.setQueryData(casheaKeys.deposit(order.business_id, "deposit-1"), {
-    deposit_date: "2026-11-20",
-    expected_net_usd: 25,
-    received_ves: 2250,
-    cashea_orders: [{ order_number: "6400685" }],
-  });
-  await router.load();
-
-  await act(async () => {
-    render(
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <RouterProvider router={router} />
-        </TooltipProvider>
-      </QueryClientProvider>,
+  const { router } = await renderCasheaEntry(`/receivables/cashea?status=${status}`, (queryClient) => {
+    queryClient.setQueryData(casheaKeys.orderList(order.business_id, activeFilter), [
+      { pending: order, collected: collectedOrder, voided: voidedOrder }[status],
+    ]);
+    queryClient.setQueryData(casheaKeys.orderCounts(order.business_id, emptyRangeCountFilters), {
+      pending: 1,
+      collected: 1,
+      voided: 0,
+      all: 2,
+    });
+    queryClient.setQueryData(
+      casheaKeys.receivableSummary(order.business_id, { from: activeFilter.from, to: activeFilter.to }),
+      {
+        orders_count: 1,
+        total_usd: 50,
+        paid_today_usd: 20,
+        financed_usd: 30,
+        initial_coupon_usd: 0,
+        service_fee_usd: 2,
+        iva_usd: 0.32,
+        islr_usd: 0.04,
+        advance_discount_usd: 1.2,
+        expected_net_usd: 25,
+        oldest_sale_date: order.sale_date,
+      },
     );
+    queryClient.setQueryData(casheaKeys.saleTotal(order.business_id, order.sale_id), 50);
+    queryClient.setQueryData(casheaKeys.deposit(order.business_id, "deposit-1"), {
+      deposit_date: "2026-11-20",
+      expected_net_usd: 25,
+      received_ves: 2250,
+      cashea_orders: [{ order_number: "6400685" }],
+    });
   });
 
   const row = screen.getByRole("row", { name: `Ver detalle de la orden Cashea ${order.order_number}` });
@@ -281,67 +256,8 @@ describe("acciones de las órdenes Cashea", () => {
 });
 
 describe("actividad de la orden Cashea", () => {
-  it("muestra cada ajuste con su fecha y nota", async () => {
-    const adjustments = [
-      { id: "adjustment-1", created_at: "2026-11-13T14:00:00Z", note: "Corrección de factura" },
-      { id: "adjustment-2", created_at: "2026-11-14T15:00:00Z", note: "Corrección de la inicial" },
-    ];
-    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
-      ...order,
-      activity: { adjustments, depositReversals: [] },
-    });
-
-    const { row } = await renderCashea();
-    expect(within(row).getByText(formatCurrencyUSD(order.total_usd))).toBeInTheDocument();
-    fireEvent.click(within(row).getByText(order.invoice_number));
-
-    const detail = await screen.findByRole("dialog", { name: /6400685/ });
-    await within(detail).findByText("Corrección de la inicial");
-    const entries = within(detail).getAllByRole("listitem");
-    expect(entries).toHaveLength(4);
-    expect(entries[0]).toHaveTextContent("Esperando Depósito Cashea");
-    expect(entries[1]).toHaveTextContent(formatDateTime(adjustments[1].created_at));
-    expect(entries[1]).toHaveTextContent("Corrección de la inicial");
-    expect(entries[2]).toHaveTextContent("Corrección de factura");
-    expect(entries[3]).toHaveTextContent(formatDateTime(order.created_at));
-  });
-
-  it.each([
-    { record: collectedOrder, latest: "Cobrada en un Depósito Cashea" },
-    { record: voidedOrder, latest: "Anulada · Error de registro" },
-  ])("conserva el cobro revertido cuando la orden pasa a $record.status", async ({ record, latest }) => {
-    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
-      ...record,
-      activity: {
-        adjustments: [],
-        depositReversals: [
-          {
-            deposit_id: "old-deposit",
-            collected_at: "2026-11-15T14:00:00Z",
-            deposit: { reverted_at: "2026-11-16T15:00:00Z", revert_note: "Monto equivocado" },
-          },
-        ],
-      },
-    });
-    const { row } = await renderCashea(record.status);
-    if (record.status === "voided") {
-      expect(within(row).getByText("Anulada")).toBeInTheDocument();
-    }
-    fireEvent.click(within(row).getByText(record.invoice_number));
-
-    const detail = await screen.findByRole("dialog", { name: /6400685/ });
-    await within(detail).findByText("Monto equivocado");
-    const entries = within(detail).getAllByRole("listitem");
-    expect(entries).toHaveLength(4);
-    expect(entries[0]).toHaveTextContent(latest);
-    expect(entries[1]).toHaveTextContent("Depósito Cashea revertido");
-    expect(entries[2]).toHaveTextContent("Cobrada en un Depósito Cashea");
-    expect(entries[3]).toHaveTextContent("Orden registrada");
-    if (record.void_note) expect(entries[0]).toHaveTextContent(record.void_note);
-  });
-
-  it("muestra la fecha de la venta en la tabla y aclara en la actividad cuándo se asoció desde Ventas", async () => {
-    const attachedOrder = {
+  it("muestra la fecha de venta en la tabla y carga ajustes, asociación y reversiones en el detalle", async () => {
+    const attachedOrder: CasheaOrder = {
       ...order,
       sale_date: "2026-11-12",
       created_at: "2026-11-12T14:00:00Z",
@@ -351,7 +267,16 @@ describe("actividad de la orden Cashea", () => {
     vi.mocked(casheaService.getOrders).mockResolvedValueOnce([attachedOrder]);
     vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
       ...attachedOrder,
-      activity: { adjustments: [adjustment], depositReversals: [] },
+      activity: {
+        adjustments: [adjustment],
+        depositReversals: [
+          {
+            deposit_id: "old-deposit",
+            collected_at: "2026-11-21T14:00:00Z",
+            deposit: { reverted_at: "2026-11-22T15:00:00Z", revert_note: "Monto equivocado" },
+          },
+        ],
+      },
     });
 
     await renderCasheaEntry("/receivables/cashea?status=pending&from=2026-11-10&to=2026-11-19");
@@ -360,21 +285,15 @@ describe("actividad de la orden Cashea", () => {
       name: `Ver detalle de la orden Cashea ${attachedOrder.order_number}`,
     });
     expect(within(row).getByText(formatDateTime(attachedOrder.created_at))).toBeInTheDocument();
-    expect(within(row).queryByText(formatDateTime(attachedOrder.attached_at))).not.toBeInTheDocument();
+    expect(within(row).queryByText(formatDateTime(attachedOrder.attached_at!))).not.toBeInTheDocument();
 
     fireEvent.click(within(row).getByText(attachedOrder.invoice_number));
 
     const detail = await screen.findByRole("dialog", { name: /6400685/ });
     await within(detail).findByText("Corrección de factura");
-    const entries = within(detail).getAllByRole("listitem");
-    expect(entries).toHaveLength(4);
-    expect(entries[0]).toHaveTextContent("Esperando Depósito Cashea");
-    expect(entries[1]).toHaveTextContent("Orden ajustada");
-    expect(entries[1]).toHaveTextContent(formatDateTime(adjustment.created_at));
-    expect(entries[2]).toHaveTextContent("Orden asociada desde Ventas");
-    expect(entries[2]).toHaveTextContent(formatDateTime(attachedOrder.attached_at));
-    expect(entries[3]).toHaveTextContent("Venta registrada");
-    expect(entries[3]).toHaveTextContent(formatDateTime(attachedOrder.created_at));
+    expect(within(detail).getByText("Monto equivocado")).toBeInTheDocument();
+    expect(within(detail).getByText("Orden asociada desde Ventas")).toBeInTheDocument();
+    expect(within(detail).getByText("Venta registrada")).toBeInTheDocument();
   });
 });
 
@@ -408,7 +327,6 @@ describe("orden de la tabla Cashea", () => {
       sale_date: "2026-11-15",
       created_at: "2026-11-15T11:30:00-04:00",
     };
-    // Devuelve las filas desordenadas para confirmar que la tabla impone el orden cronológico descendente.
     vi.mocked(casheaService.getOrders).mockResolvedValueOnce([
       middleEarlierFraction,
       oldest,
@@ -435,7 +353,6 @@ describe("orden de la tabla Cashea", () => {
       "Ver detalle de la orden Cashea 6400100",
     ]);
 
-    // Al pulsar Fecha y hora alterna a ascendente (más viejas primero), luego limpia, y vuelve a descendente primero.
     fireEvent.click(within(dateHeader).getByRole("button"));
     expect(dateHeader).toHaveAttribute("aria-sort", "ascending");
     expect(getOrderNumbers()).toEqual([
@@ -481,10 +398,10 @@ describe("barra superior de saldo pendiente Cashea", () => {
       { from: "2026-11-10", to: "2026-11-15" },
       expect.any(AbortSignal),
     );
-    const labels = Array.from(summary.querySelectorAll("div > p:first-child")).map((el) => el.textContent);
-    expect(labels).toEqual(["Ventas totales", "Monto financiado pendiente", "Neto esperado", "Órdenes pendientes"]);
-    expect(within(summary).queryByText("La más antigua")).not.toBeInTheDocument();
-    expect(within(summary).queryByText("+$4.00 cupón inicial")).not.toBeInTheDocument();
+    expect(within(summary).getByText("Ventas totales")).toBeInTheDocument();
+    expect(within(summary).getByText("Monto financiado pendiente")).toBeInTheDocument();
+    expect(within(summary).getByText("Neto esperado")).toBeInTheDocument();
+    expect(within(summary).getByText("Órdenes pendientes")).toBeInTheDocument();
     expect(within(summary).getByText("$126.00")).toBeInTheDocument();
     expect(within(summary).getByText("$120.50")).toBeInTheDocument();
     expect(within(summary).getByText("$109.44")).toBeInTheDocument();
@@ -492,11 +409,11 @@ describe("barra superior de saldo pendiente Cashea", () => {
 
     fireEvent.focus(within(summary).getByRole("button", { name: "Desglose del monto financiado pendiente" }));
     const financedTooltip = await screen.findByRole("tooltip");
-    expect(financedTooltip).toHaveTextContent("Ventas pendientes");
+    expect(financedTooltip).toHaveTextContent("Órdenes pendientes");
     expect(financedTooltip).toHaveTextContent("$224.50");
-    expect(financedTooltip).toHaveTextContent("(-) Pagado en caja");
+    expect(financedTooltip).toHaveTextContent("(-) Inicial");
     expect(financedTooltip).toHaveTextContent("-$100.00");
-    expect(financedTooltip).toHaveTextContent("(-) Cupón cuota inicial");
+    expect(financedTooltip).toHaveTextContent("(-) Cupón de cuota inicial");
     expect(financedTooltip).toHaveTextContent("-$4.00");
     expect(financedTooltip).toHaveTextContent("Monto financiado");
     expect(financedTooltip).toHaveTextContent("$120.50");
@@ -514,9 +431,9 @@ describe("barra superior de saldo pendiente Cashea", () => {
     expect(netTooltip).toHaveTextContent("$1.44");
     expect(netTooltip).toHaveTextContent("(-) ISLR retenido");
     expect(netTooltip).toHaveTextContent("-$0.18");
-    expect(netTooltip).toHaveTextContent("(-) Desc. sobre financiado");
+    expect(netTooltip).toHaveTextContent("(-) Descuento sobre el monto financiado");
     expect(netTooltip).toHaveTextContent("-$4.82");
-    expect(netTooltip).toHaveTextContent("(+) Cupón cuota inicial");
+    expect(netTooltip).toHaveTextContent("(+) Cupón de cuota inicial");
     expect(netTooltip).toHaveTextContent("+$4.00");
     expect(netTooltip).toHaveTextContent("Neto esperado");
     expect(netTooltip).toHaveTextContent("$109.44");

@@ -67,7 +67,7 @@ type DataTableProps<TData extends RowData> = {
   emptyMessage?: string;
   onRowClick?: (row: TData) => void;
   getRowAriaLabel?: (row: TData) => string;
-  meta?: Record<string, unknown>;
+  meta?: object;
   isLoading?: boolean;
   getRowId?: (originalRow: TData, index: number) => string;
   getSubRows?: (row: TData) => TData[] | undefined;
@@ -158,7 +158,7 @@ export function DataTable<TData extends RowData>({
       table.firstPage();
     },
     ...(renderSubRow || getSubRows ? { onExpandedChange: handleExpandedChange } : {}),
-    meta,
+    meta: meta as Record<string, unknown> | undefined,
     getRowId,
   });
 

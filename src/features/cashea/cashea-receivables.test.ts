@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { getCasheaDeductionsUsd, sumCasheaOrders, type SummableCasheaOrder } from "./cashea-receivables";
+import type { CasheaOrderDetail } from "@/types";
+import { formatCurrencyUSD } from "@/utils/formatters";
+import { roundCents } from "@/utils/money";
+import {
+  getCasheaDeductionsUsd,
+  getCasheaOrderAmountRows,
+  getCasheaOrderHistoryEvents,
+  sumCasheaOrders,
+  type SummableCasheaOrder,
+} from "./cashea-receivables";
 
 function makeOrder(
   totalUsd: number,
@@ -10,8 +19,10 @@ function makeOrder(
   return {
     status: "pending",
     total_usd: totalUsd,
+    paid_today_usd: roundCents(totalUsd - financedUsd - initialCouponUsd),
     financed_usd: financedUsd,
     initial_coupon_usd: initialCouponUsd,
+    advance_discount_usd: roundCents((financedUsd * 4) / 100),
     service_fee_pct: 4,
     advance_fee_pct: 4,
     iva_pct: 16,
@@ -85,10 +96,138 @@ describe("sumCasheaOrders (cálculo por lote y cupón inicial)", () => {
       advanceDiscountUsd: 20.69,
       expectedNetUsd: 457.78,
     });
-    expect((Math.round(fcTotals.expectedNetUsd * 100) + Math.round(estTotals.expectedNetUsd * 100)) / 100).toBe(457.78);
+    expect(roundCents(fcTotals.expectedNetUsd + estTotals.expectedNetUsd)).toBe(457.78);
   });
 
   it("incluye el cupón inicial al calcular las deducciones de una orden", () => {
     expect(getCasheaDeductionsUsd({ financed_usd: 53.4, initial_coupon_usd: 4, expected_net_usd: 51.2 })).toBe(6.2);
+  });
+});
+
+describe("getCasheaOrderAmountRows", () => {
+  const report = {
+    total_usd: 1137.8,
+    paid_today_usd: 639.98,
+    financed_usd: 497.82,
+    initial_coupon_usd: 0,
+    expected_net_usd: 426.03,
+    advance_discount_usd: 19.91,
+    iva_pct: 16,
+    islr_pct: 2,
+  };
+
+  it("separa los servicios tecnológicos del descuento sobre lo financiado", () => {
+    const rows = getCasheaOrderAmountRows(report);
+    expect(rows.slice(3)).toEqual([
+      { label: "Total de deducciones", value: formatCurrencyUSD(-71.79) },
+      { label: "Servicios tecnológicos (con IVA e ISLR)", value: formatCurrencyUSD(51.88), isComponent: true },
+      { label: "Descuento sobre el monto financiado", value: formatCurrencyUSD(19.91), isComponent: true },
+    ]);
+  });
+
+  it("conserva el total registrado para órdenes históricas sin desglose fiscal", () => {
+    const rows = getCasheaOrderAmountRows({ ...report, iva_pct: null, islr_pct: null, expected_net_usd: 432.4 });
+    expect(rows.slice(3)).toEqual([{ label: "Total de deducciones", value: formatCurrencyUSD(-65.42) }]);
+  });
+
+  it("muestra el reembolso del cupón de cuota inicial y calcula correctamente las deducciones", () => {
+    const rows = getCasheaOrderAmountRows({
+      total_usd: 89,
+      paid_today_usd: 31.6,
+      financed_usd: 53.4,
+      initial_coupon_usd: 4,
+      advance_discount_usd: 2.14,
+      expected_net_usd: 51.2,
+      iva_pct: 16,
+      islr_pct: 2,
+    });
+    expect(rows.slice(2)).toEqual([
+      { label: "Monto financiado", value: formatCurrencyUSD(53.4) },
+      { label: "Total de deducciones", value: formatCurrencyUSD(-6.2) },
+      { label: "Servicios tecnológicos (con IVA e ISLR)", value: formatCurrencyUSD(4.06), isComponent: true },
+      { label: "Descuento sobre el monto financiado", value: formatCurrencyUSD(2.14), isComponent: true },
+      { label: "Cupón de cuota inicial", value: formatCurrencyUSD(4) },
+    ]);
+  });
+});
+
+describe("getCasheaOrderHistoryEvents", () => {
+  const baseOrder: CasheaOrderDetail = {
+    id: "order-1",
+    business_id: "business-1",
+    sale_id: "sale-1",
+    order_number: "6400685",
+    invoice_number: "1001",
+    sale_date: "2026-11-12",
+    status: "pending",
+    total_usd: 50,
+    paid_today_usd: 20,
+    financed_usd: 30,
+    coupon_usd: 0,
+    initial_coupon_usd: 0,
+    expected_net_usd: 25,
+    service_fee_pct: 4,
+    advance_fee_pct: 4,
+    advance_discount_usd: 1.2,
+    iva_pct: 16,
+    islr_pct: 2,
+    exchange_rate: 90,
+    created_at: "2026-11-12T14:00:00Z",
+    created_by: "user-1",
+    attached_at: null,
+    collected_at: null,
+    deposit_id: null,
+    void_note: null,
+    void_reason: null,
+    voided_at: null,
+    voided_by: null,
+  };
+
+  it("ordena del evento más reciente al más antiguo incluyendo asociación y ajustes", () => {
+    const events = getCasheaOrderHistoryEvents({
+      ...baseOrder,
+      attached_at: "2026-11-19T18:30:00Z",
+      activity: {
+        adjustments: [
+          { id: "adj-1", created_at: "2026-11-13T14:00:00Z", note: "Corrección de factura" },
+          { id: "adj-2", created_at: "2026-11-20T10:00:00Z", note: "Corrección de inicial" },
+        ],
+        depositReversals: [],
+      },
+    });
+
+    expect(events.map((event) => [event.label, event.note ?? null])).toEqual([
+      ["Orden ajustada", "Corrección de inicial"],
+      ["Orden asociada desde Ventas", null],
+      ["Orden ajustada", "Corrección de factura"],
+      ["Venta registrada", null],
+    ]);
+  });
+
+  it("conserva el cobro y la reversión previa en una orden anulada", () => {
+    const voidedEvents = getCasheaOrderHistoryEvents({
+      ...baseOrder,
+      status: "voided",
+      voided_at: "2026-11-24T14:00:00Z",
+      void_reason: "registration_error",
+      void_note: "Registro duplicado",
+      activity: {
+        adjustments: [],
+        depositReversals: [
+          {
+            deposit_id: "old-deposit",
+            collected_at: "2026-11-15T14:00:00Z",
+            deposit: { reverted_at: "2026-11-16T15:00:00Z", revert_note: "Monto equivocado" },
+          },
+        ],
+      },
+    });
+
+    expect(voidedEvents.map((event) => [event.label, event.note ?? null])).toEqual([
+      ["Anulada · Error de registro", "Registro duplicado"],
+      ["Depósito Cashea revertido", "Monto equivocado"],
+      ["Cobrada en un Depósito Cashea", null],
+      ["Orden registrada", null],
+    ]);
   });
 });

@@ -143,7 +143,7 @@ describe("ConfirmSaleDialog", () => {
       );
     }
 
-    it("muestra por separado la inicial y lo que queda por cobrar a Cashea", () => {
+    it("muestra inicial y por cobrar a Cashea y permite registrar sin confirmación extra cuando cuadra", () => {
       renderCasheaDialog();
 
       const cashToday = screen.getByText("Inicial").closest("div");
@@ -153,11 +153,6 @@ describe("ConfirmSaleDialog", () => {
       expect(within(receivable!).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
       expect(screen.getByText("#6400685")).toBeInTheDocument();
       expect(screen.getByText("551-000738")).toBeInTheDocument();
-    });
-
-    it("permite registrar sin confirmación extra cuando el total de la orden coincide con la venta", () => {
-      renderCasheaDialog();
-
       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Registrar venta" })).toBeEnabled();
     });

@@ -7,6 +7,7 @@ import {
 } from "./cashea-order-draft";
 
 const VALID_DRAFT: CasheaOrderDraft = {
+  ...EMPTY_CASHEA_ORDER_DRAFT,
   orderNumber: "6400685",
   invoiceNumber: "551-000738",
   totalUsd: "185.60",

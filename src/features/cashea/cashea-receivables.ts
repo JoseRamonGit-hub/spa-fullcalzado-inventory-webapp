@@ -1,107 +1,37 @@
-import type {
-  CalendarDateRange,
-  CasheaOrder,
-  CasheaOrderStatus,
-  CasheaOrdersFilter,
-  CasheaReceivableSummary,
-  CasheaVoidReason,
-} from "@/types";
-import { formatDateForBackend, formatInteger, isCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
-import { normalizeSearchValue } from "@/utils/search";
+import type { CasheaOrder, CasheaOrderDetail, CasheaReceivableSummary } from "@/types";
+import { formatCurrencyUSD } from "@/utils/formatters";
+import { fromCents, toCents } from "@/utils/money";
+import { casheaVoidReasonLabels } from "./cashea-constants";
 
-export const casheaStatusFilters = ["pending", "collected", "voided", "all"] as const;
-
-export type CasheaStatusFilter = (typeof casheaStatusFilters)[number];
-
-export const DEFAULT_CASHEA_STATUS_FILTER: CasheaStatusFilter = "pending";
-
-export const casheaStatusFilterLabels: Record<CasheaStatusFilter, string> = {
-  pending: "Pendientes",
-  collected: "Cobradas",
-  voided: "Anuladas",
-  all: "Todas",
-};
-
-export const casheaOrderStatusLabels: Record<CasheaOrderStatus, string> = {
-  pending: "Pendiente",
-  collected: "Cobrada",
-  voided: "Anulada",
-};
-
-export const casheaOrderStatusBadgeVariants: Record<CasheaOrderStatus, "warning" | "success" | "destructive"> = {
-  pending: "warning",
-  collected: "success",
-  voided: "destructive",
-};
-
-export const casheaVoidReasonLabels: Record<CasheaVoidReason, string> = {
-  customer_return: "Devolución del cliente",
-  registration_error: "Error de registro",
-};
-
-const DEFAULT_PERIOD_DAYS = 30;
-
-export { isCalendarDate };
-
-function calendarDateToUtcTime(dateString: string) {
-  const [year, month, day] = dateString.split("-").map(Number);
-  return Date.UTC(year, month - 1, day);
-}
-
-function subtractCalendarDays(dateString: string, days: number) {
-  const date = new Date(calendarDateToUtcTime(dateString));
-  date.setUTCDate(date.getUTCDate() - days);
-  return date.toISOString().slice(0, 10);
-}
-
-export type CasheaOrdersSearch = CalendarDateRange & {
-  status?: CasheaStatusFilter;
-};
-
-export function getCasheaDefaultPeriodLabel(status: CasheaStatusFilter) {
-  return status === "pending" ? "Cualquier fecha" : `Últimos ${DEFAULT_PERIOD_DAYS} días`;
-}
-
-export function resolveCasheaOrdersFilter(
-  search: CasheaOrdersSearch,
-  today = formatDateForBackend(new Date()),
-): CasheaOrdersFilter {
-  const statusFilter = search.status ?? DEFAULT_CASHEA_STATUS_FILTER;
-  const status = statusFilter === "all" ? null : statusFilter;
-  const { from, to } = normalizeCalendarDateRange(search);
-
-  if (from || to) return { status, from, to };
-  if (status === "pending") return { status };
-
-  return { status, from: subtractCalendarDays(today, DEFAULT_PERIOD_DAYS) };
-}
-
-export function getCasheaOrderAgeDays(saleDate: string, today = formatDateForBackend(new Date())): number | null {
-  if (!isCalendarDate(saleDate) || !isCalendarDate(today)) return null;
-
-  return Math.round((calendarDateToUtcTime(today) - calendarDateToUtcTime(saleDate)) / 86_400_000);
-}
-
-export function formatCasheaAgeDays(days: number | null) {
-  if (days == null) return "—";
-  return `${formatInteger(days)} ${days === 1 ? "día" : "días"}`;
-}
-
-export const CASHEA_LATE_ORDER_DAYS = 15;
-
-export function isCasheaOrderLate(order: Pick<CasheaOrder, "status">, ageDays: number | null) {
-  return order.status === "pending" && ageDays != null && ageDays >= CASHEA_LATE_ORDER_DAYS;
+/** Importe que Cashea adeuda a la tienda: Monto financiado más cupón de cuota inicial. */
+export function getCasheaReceivableUsd(order: { financed_usd: number; initial_coupon_usd?: number }): number {
+  return fromCents(toCents(order.financed_usd) + toCents(order.initial_coupon_usd ?? 0));
 }
 
 export function getCasheaDeductionsUsd(
   order: Pick<CasheaOrder, "financed_usd" | "expected_net_usd"> & { initial_coupon_usd?: number },
-) {
-  return (
-    (Math.round(order.financed_usd * 100) +
-      Math.round((order.initial_coupon_usd ?? 0) * 100) -
-      Math.round(order.expected_net_usd * 100)) /
-    100
-  );
+): number {
+  return fromCents(toCents(getCasheaReceivableUsd(order)) - toCents(order.expected_net_usd));
+}
+
+export function formatCasheaDeductionUsd(amount: number): string {
+  return formatCurrencyUSD(-amount || 0);
+}
+
+/**
+ * Total de servicios tecnológicos con impuestos (servicios prestados + IVA − ISLR retenido).
+ * Cuando se dispone de los componentes fiscales se calcula directamente; si solo se dispone de
+ * deducciones totales y descuento de adelanto de una orden con tasas fiscales, es su diferencia exacta.
+ */
+export function getCasheaServicesTotalUsd(
+  source:
+    | { service_fee_usd: number; iva_usd: number; islr_usd: number }
+    | { deductionsUsd: number; advanceDiscountUsd: number },
+): number {
+  if ("service_fee_usd" in source) {
+    return fromCents(toCents(source.service_fee_usd) + toCents(source.iva_usd) - toCents(source.islr_usd));
+  }
+  return fromCents(toCents(source.deductionsUsd) - toCents(source.advanceDiscountUsd));
 }
 
 /** Redondeo estándar al centavo (half-away-from-zero), idéntico a `round(numeric, 2)` en PostgreSQL. */
@@ -112,7 +42,7 @@ function roundPctCents(baseCents: number, pct: number): number {
   return sign * Math.floor((Math.abs(numerator) + 5_000) / 10_000);
 }
 
-export type CasheaOrdersTotals = {
+type CasheaOrdersTotals = {
   count: number;
   totalUsd: number;
   paidTodayUsd: number;
@@ -129,17 +59,16 @@ export type SummableCasheaOrder = Pick<
   CasheaOrder,
   | "status"
   | "total_usd"
+  | "paid_today_usd"
   | "financed_usd"
   | "initial_coupon_usd"
   | "service_fee_pct"
   | "advance_fee_pct"
   | "iva_pct"
   | "islr_pct"
+  | "advance_discount_usd"
   | "expected_net_usd"
-> & {
-  paid_today_usd?: number;
-  advance_discount_usd?: number;
-};
+>;
 
 export function sumCasheaOrders(orders: readonly SummableCasheaOrder[]): CasheaOrdersTotals {
   let totalCents = 0;
@@ -164,13 +93,10 @@ export function sumCasheaOrders(orders: readonly SummableCasheaOrder[]): CasheaO
   const rateGroups = new Map<string, RateGroup>();
 
   for (const order of orders) {
-    const orderTotalCents = Math.round(order.total_usd * 100);
-    const orderFinancedCents = Math.round(order.financed_usd * 100);
-    const orderInitialCouponCents = Math.round((order.initial_coupon_usd ?? 0) * 100);
-    const orderPaidTodayCents =
-      order.paid_today_usd != null
-        ? Math.round(order.paid_today_usd * 100)
-        : orderTotalCents - orderFinancedCents - orderInitialCouponCents;
+    const orderTotalCents = toCents(order.total_usd);
+    const orderPaidTodayCents = toCents(order.paid_today_usd);
+    const orderFinancedCents = toCents(order.financed_usd);
+    const orderInitialCouponCents = toCents(order.initial_coupon_usd);
 
     totalCents += orderTotalCents;
     paidTodayCents += orderPaidTodayCents;
@@ -178,11 +104,8 @@ export function sumCasheaOrders(orders: readonly SummableCasheaOrder[]): CasheaO
     initialCouponCents += orderInitialCouponCents;
 
     if (order.iva_pct == null || order.islr_pct == null) {
-      const orderExpectedNetCents = Math.round(order.expected_net_usd * 100);
-      const orderAdvanceDiscountCents =
-        order.advance_discount_usd != null
-          ? Math.round(order.advance_discount_usd * 100)
-          : roundPctCents(orderFinancedCents, order.advance_fee_pct);
+      const orderExpectedNetCents = toCents(order.expected_net_usd);
+      const orderAdvanceDiscountCents = toCents(order.advance_discount_usd);
       advanceDiscountCents += orderAdvanceDiscountCents;
       serviceFeeCents +=
         orderFinancedCents + orderInitialCouponCents - orderExpectedNetCents - orderAdvanceDiscountCents;
@@ -230,41 +153,27 @@ export function sumCasheaOrders(orders: readonly SummableCasheaOrder[]): CasheaO
 
   return {
     count: orders.length,
-    totalUsd: totalCents / 100,
-    paidTodayUsd: paidTodayCents / 100,
-    financedUsd: financedCents / 100,
-    initialCouponUsd: initialCouponCents / 100,
-    serviceFeeUsd: serviceFeeCents / 100,
-    ivaUsd: ivaCents / 100,
-    islrUsd: islrCents / 100,
-    advanceDiscountUsd: advanceDiscountCents / 100,
-    expectedNetUsd: expectedNetCents / 100,
+    totalUsd: fromCents(totalCents),
+    paidTodayUsd: fromCents(paidTodayCents),
+    financedUsd: fromCents(financedCents),
+    initialCouponUsd: fromCents(initialCouponCents),
+    serviceFeeUsd: fromCents(serviceFeeCents),
+    ivaUsd: fromCents(ivaCents),
+    islrUsd: fromCents(islrCents),
+    advanceDiscountUsd: fromCents(advanceDiscountCents),
+    expectedNetUsd: fromCents(expectedNetCents),
   };
 }
 
-export function sumCasheaOrdersTotalUsd(orders: readonly Pick<CasheaOrder, "total_usd">[]): number {
-  let totalCents = 0;
-
-  for (const order of orders) {
-    totalCents += Math.round(order.total_usd * 100);
-  }
-
-  return totalCents / 100;
-}
-
-export function getCasheaPendingSummary(orders: readonly SummableCasheaOrder[]): CasheaOrdersTotals {
-  return sumCasheaOrders(orders.filter((order) => order.status === "pending"));
-}
-
 export function summarizePendingCasheaOrders(
-  orders: readonly (SummableCasheaOrder & Pick<CasheaOrder, "sale_date">)[],
+  orders: readonly (SummableCasheaOrder & Partial<Pick<CasheaOrder, "sale_date">>)[],
 ): CasheaReceivableSummary {
   const pending = orders.filter((order) => order.status === "pending");
   const totals = sumCasheaOrders(pending);
   let oldestSaleDate: string | null = null;
 
   for (const order of pending) {
-    if (oldestSaleDate == null || order.sale_date < oldestSaleDate) {
+    if (order.sale_date && (oldestSaleDate == null || order.sale_date < oldestSaleDate)) {
       oldestSaleDate = order.sale_date;
     }
   }
@@ -284,16 +193,99 @@ export function summarizePendingCasheaOrders(
   };
 }
 
-export function searchCasheaOrders<TOrder extends Pick<CasheaOrder, "order_number" | "invoice_number">>(
-  orders: TOrder[],
-  search: string,
-): TOrder[] {
-  const query = normalizeSearchValue(search);
-  if (!query) return orders;
+export type CasheaOrderAmountRow = { label: string; value: string; isComponent?: boolean };
 
-  return orders.filter(
-    (order) =>
-      normalizeSearchValue(order.order_number).includes(query) ||
-      normalizeSearchValue(order.invoice_number).includes(query),
-  );
+type OrderAmounts = Pick<
+  CasheaOrder,
+  | "total_usd"
+  | "paid_today_usd"
+  | "financed_usd"
+  | "initial_coupon_usd"
+  | "expected_net_usd"
+  | "advance_discount_usd"
+  | "iva_pct"
+  | "islr_pct"
+>;
+
+export function getCasheaOrderAmountRows(order: OrderAmounts): CasheaOrderAmountRow[] {
+  const deductions = getCasheaDeductionsUsd(order);
+  const breakdown: CasheaOrderAmountRow[] = [];
+  if (order.iva_pct != null && order.islr_pct != null) {
+    const services = getCasheaServicesTotalUsd({
+      deductionsUsd: deductions,
+      advanceDiscountUsd: order.advance_discount_usd,
+    });
+    breakdown.push(
+      { label: "Servicios tecnológicos (con IVA e ISLR)", value: formatCurrencyUSD(services), isComponent: true },
+      {
+        label: "Descuento sobre el monto financiado",
+        value: formatCurrencyUSD(order.advance_discount_usd),
+        isComponent: true,
+      },
+    );
+  }
+  return [
+    { label: "Total de la orden", value: formatCurrencyUSD(order.total_usd) },
+    { label: "Inicial", value: formatCurrencyUSD(order.paid_today_usd) },
+    { label: "Monto financiado", value: formatCurrencyUSD(order.financed_usd) },
+    { label: "Total de deducciones", value: formatCasheaDeductionUsd(deductions) },
+    ...breakdown,
+    ...(order.initial_coupon_usd > 0
+      ? [{ label: "Cupón de cuota inicial", value: formatCurrencyUSD(order.initial_coupon_usd) }]
+      : []),
+  ];
+}
+
+export type CasheaOrderHistoryEvent = {
+  id: string;
+  label: string;
+  date: string;
+  note?: string | null;
+};
+
+function collectionEvent(depositId: string, collectedAt: string): CasheaOrderHistoryEvent {
+  return { id: `collection-${depositId}`, label: "Cobrada en un Depósito Cashea", date: collectedAt };
+}
+
+export function getCasheaOrderHistoryEvents(order: CasheaOrderDetail): CasheaOrderHistoryEvent[] {
+  const events: CasheaOrderHistoryEvent[] = [];
+
+  if (order.voided_at) {
+    const reason = order.void_reason && casheaVoidReasonLabels[order.void_reason];
+    events.push({
+      id: "voided",
+      label: reason ? `Anulada · ${reason}` : "Anulada",
+      date: order.voided_at,
+      note: order.void_note,
+    });
+  }
+
+  if (order.deposit_id && order.collected_at) {
+    events.push(collectionEvent(order.deposit_id, order.collected_at));
+  }
+
+  for (const { deposit_id, collected_at, deposit } of order.activity?.depositReversals ?? []) {
+    if (deposit?.reverted_at) {
+      events.push({
+        id: `reversal-${deposit_id}`,
+        label: "Depósito Cashea revertido",
+        date: deposit.reverted_at,
+        note: deposit.revert_note,
+      });
+    }
+    events.push(collectionEvent(deposit_id, collected_at));
+  }
+
+  for (const { id, created_at, note } of order.activity?.adjustments ?? []) {
+    events.push({ id: `adjustment-${id}`, label: "Orden ajustada", date: created_at, note });
+  }
+
+  if (order.attached_at) {
+    events.push({ id: "attached", label: "Orden asociada desde Ventas", date: order.attached_at });
+    events.push({ id: "registered", label: "Venta registrada", date: order.created_at });
+  } else {
+    events.push({ id: "registered", label: "Orden registrada", date: order.created_at });
+  }
+
+  return events.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }

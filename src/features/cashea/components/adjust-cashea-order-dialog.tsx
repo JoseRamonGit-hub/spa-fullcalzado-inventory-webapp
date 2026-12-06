@@ -1,18 +1,19 @@
-import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
 import { Pen } from "lucide-react";
 import { toast } from "sonner";
 import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
+import { Button } from "@/components/ui/button";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import type { CasheaOrder } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD } from "@/utils/formatters";
+import { requiredFieldOptions } from "@/utils/form-validators";
 import { isSameCasheaOrder, toCasheaOrderDraft } from "../cashea-order-draft";
-import { useConfirmableCasheaOrderForm } from "../hooks/use-cashea-order-form";
-import { useCasheaNoteField } from "../hooks/use-cashea-note-field";
 import { useAdjustCasheaOrder } from "../hooks/useCasheaMutations";
+import { useConfirmableCasheaOrderForm } from "../hooks/useCasheaOrderForm";
 import { useCasheaSaleTotal } from "../hooks/useCasheaQueries";
-import { CasheaOrderProducts } from "./cashea-order-products";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
 import { CasheaOrderFormCard } from "./cashea-order-form-card";
+import { CasheaOrderNumber } from "./cashea-order-primitives";
+import { CasheaOrderProducts } from "./cashea-order-products";
 
 const ADJUST_ERROR_MESSAGE = "No se pudo ajustar la Orden Cashea. Revisa la conexión e intenta de nuevo.";
 
@@ -23,19 +24,23 @@ type AdjustCasheaOrderDialogProps = {
 };
 
 export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustCasheaOrderDialogProps) {
-  const { data: saleTotalUsd = null, isPending: isSaleTotalPending } = useCasheaSaleTotal(order.sale_id);
-  const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, toCasheaOrderDraft(order));
-  const adjustMutation = useAdjustCasheaOrder();
-  const { note, noteField } = useCasheaNoteField({
-    requiredMessage: "Escribe una nota para el ajuste",
-    placeholder: "Explica qué se corrige",
-    disabled: adjustMutation.isPending,
+  const saleTotalQuery = useCasheaSaleTotal(order.sale_id, isOpen);
+  const saleTotalUsd = saleTotalQuery.data ?? null;
+  const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, {
+    initialDraft: toCasheaOrderDraft(order),
+    resetOnOrderNumberChange: false,
+    onSubmit: adjustOrder,
   });
+  const adjustMutation = useAdjustCasheaOrder();
 
   const adjustedOrder = orderForm.confirmedOrder;
   const adjustment =
-    !isSaleTotalPending && adjustedOrder && note && !isSameCasheaOrder(adjustedOrder, order)
-      ? { orderId: order.id, order: adjustedOrder, note }
+    !saleTotalQuery.isPending &&
+    !saleTotalQuery.isError &&
+    adjustedOrder &&
+    orderForm.note &&
+    !isSameCasheaOrder(adjustedOrder, order)
+      ? { orderId: order.id, order: adjustedOrder, note: orderForm.note }
       : null;
 
   async function adjustOrder() {
@@ -47,6 +52,7 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
 
   return (
     <ModalConfirmDialog
+      asForm
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       title={
@@ -64,7 +70,7 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
       pendingLabel="Guardando..."
       submissionErrorMessage={(error) => getBusinessRuleErrorMessage(error, ADJUST_ERROR_MESSAGE)}
       isSubmissionPending={adjustMutation.isPending}
-      onConfirmSubmit={adjustOrder}
+      onConfirmSubmit={() => orderForm.form.handleSubmit()}
       confirmDisabled={!adjustment}
     >
       <section className="bg-card overflow-hidden rounded-md border">
@@ -75,6 +81,23 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
           </div>
           <span className="text-muted-foreground text-xs">{formatCalendarDateString(order.sale_date)}</span>
         </div>
+        {saleTotalQuery.isError && (
+          <div
+            role="alert"
+            className="border-destructive/30 bg-destructive/8 text-destructive flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs"
+          >
+            <span>No pudimos cargar el total de la venta.</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={saleTotalQuery.isFetching}
+              onClick={() => void saleTotalQuery.refetch()}
+            >
+              Reintentar
+            </Button>
+          </div>
+        )}
         <div className="custom-scrollbar max-h-44 overflow-y-auto">
           <CasheaOrderProducts saleId={order.sale_id} isOpen={isOpen} />
         </div>
@@ -82,7 +105,17 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
 
       <CasheaOrderFormCard showLogo={false} editableCoupon orderForm={orderForm} disabled={adjustMutation.isPending} />
 
-      {noteField}
+      <orderForm.form.AppField name="note" {...requiredFieldOptions("Escribe una nota para el ajuste")}>
+        {(field) => (
+          <field.TextareaField
+            label="Nota"
+            placeholder="Explica qué se corrige"
+            rows={3}
+            disabled={adjustMutation.isPending}
+            compact
+          />
+        )}
+      </orderForm.form.AppField>
     </ModalConfirmDialog>
   );
 }

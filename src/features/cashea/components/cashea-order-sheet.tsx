@@ -1,6 +1,3 @@
-import { CasheaCouponBadge } from "./cashea-coupon-badge";
-import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-number";
-import { getCasheaOrderAmountRows } from "./cashea-order-amount-rows";
 import { useRef } from "react";
 import { Ban, Check, Pencil, Undo2, X } from "lucide-react";
 import { ActivityTimeline } from "@/components/ui/activity-timeline";
@@ -17,16 +14,14 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { CasheaOrder, CasheaOrderDetail } from "@/types";
-import { CasheaOrderProducts } from "./cashea-order-products";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
-import {
-  casheaVoidReasonLabels,
-  formatCasheaAgeDays,
-  getCasheaOrderAgeDays,
-  isCasheaOrderLate,
-} from "../cashea-receivables";
+import { roundCents } from "@/utils/money";
+import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "../cashea-filters";
+import { getCasheaOrderHistoryEvents } from "../cashea-receivables";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
-import { CasheaOrderStatusBadge } from "./cashea-order-status-badge";
+import { CasheaOrderAmountList } from "./cashea-order-amount-list";
+import { CasheaCouponBadge, CasheaOrderNumber, CasheaOrderStatusBadge } from "./cashea-order-primitives";
+import { CasheaOrderProducts } from "./cashea-order-products";
 
 export type CasheaOrderActions = {
   onCollectOrder: (order: CasheaOrder) => void;
@@ -35,12 +30,19 @@ export type CasheaOrderActions = {
   onRevertDeposit: (order: CasheaOrder) => void;
 };
 
+type ActivityLoadState = {
+  isError: boolean;
+  isFetching: boolean;
+  onRetry: () => void;
+};
+
 type CasheaOrderSheetProps = {
   order: CasheaOrderDetail | null;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void | Promise<void>;
   /** Sin acciones, el detalle es solo de consulta. */
   actions?: CasheaOrderActions;
+  activityState?: ActivityLoadState;
   unavailable?: { message: string; onRetry?: () => void; isRetrying: boolean };
 };
 
@@ -48,7 +50,14 @@ const DESTRUCTIVE_GHOST_CLASS_NAME = "text-destructive hover:bg-destructive/10 h
 const SECTION_HEADING_CLASS_NAME =
   "bg-muted operational-label text-muted-foreground flex min-h-8 items-center border-y px-4 @sm:px-6";
 
-export function CasheaOrderSheet({ order, isOpen, onOpenChange, actions, unavailable }: CasheaOrderSheetProps) {
+export function CasheaOrderSheet({
+  order,
+  isOpen,
+  onOpenChange,
+  actions,
+  activityState,
+  unavailable,
+}: CasheaOrderSheetProps) {
   const returnFocus = useRef<HTMLElement | null>(null);
 
   // Cierra el detalle antes de abrir el diálogo de la acción: nunca dos capas modales a la vez.
@@ -111,7 +120,7 @@ export function CasheaOrderSheet({ order, isOpen, onOpenChange, actions, unavail
                       <span>
                         Total en Cashea con descuento:{" "}
                         <span className="text-foreground font-semibold tabular-nums">
-                          {formatCurrencyUSD(order.total_usd - order.coupon_usd)}
+                          {formatCurrencyUSD(roundCents(order.total_usd - order.coupon_usd))}
                         </span>
                       </span>
                       <CasheaCouponBadge amount={order.coupon_usd} />
@@ -134,7 +143,9 @@ export function CasheaOrderSheet({ order, isOpen, onOpenChange, actions, unavail
             </Button>
           </SheetClose>
         </SheetHeader>
-        {order && <CasheaOrderSheetBody order={order} isOpen={isOpen} actions={sheetActions} />}
+        {order && (
+          <CasheaOrderSheetBody order={order} isOpen={isOpen} actions={sheetActions} activityState={activityState} />
+        )}
         {!order && unavailable?.onRetry && (
           <Button
             variant="outline"
@@ -154,20 +165,38 @@ function CasheaOrderSheetBody({
   order,
   isOpen,
   actions,
+  activityState,
 }: {
   order: CasheaOrderDetail;
   isOpen: boolean;
   actions?: CasheaOrderActions;
+  activityState?: ActivityLoadState;
 }) {
   return (
     <>
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <CasheaOrderAmounts order={order} />
+        <section>
+          <h3 className={cn(SECTION_HEADING_CLASS_NAME, "justify-between border-t-0")}>
+            Importes <span>USD</span>
+          </h3>
+          <CasheaOrderAmountList
+            order={order}
+            variant="sheet"
+            footer={
+              <div className="border-t-foreground/40 -mt-px flex min-h-10 items-center justify-between gap-3 border-y px-4 @sm:px-6">
+                <dt className="text-xs font-semibold">Neto esperado</dt>
+                <dd className="data-value text-end text-base font-semibold">
+                  {formatCurrencyUSD(order.expected_net_usd)}
+                </dd>
+              </div>
+            }
+          />
+        </section>
         <div className="mt-4">
           <CasheaOrderProducts saleId={order.sale_id} isOpen={isOpen} />
         </div>
         <div className="px-4 @sm:px-6">
-          <CasheaOrderHistory order={order} />
+          <CasheaOrderHistory order={order} activityState={activityState} />
         </div>
       </div>
 
@@ -176,89 +205,8 @@ function CasheaOrderSheetBody({
   );
 }
 
-function CasheaOrderAmounts({ order }: { order: CasheaOrder }) {
-  const detail = getCasheaOrderAmountRows(order);
-
-  return (
-    <section>
-      <h3 className={cn(SECTION_HEADING_CLASS_NAME, "justify-between border-t-0")}>
-        Importes <span>USD</span>
-      </h3>
-      <dl className="bg-card">
-        {detail.map(({ label, value, isComponent }) => (
-          <div
-            key={label}
-            className="border-border/40 flex min-h-8 items-center justify-between gap-3 border-b px-4 text-xs @sm:px-6"
-          >
-            <dt className={cn("text-muted-foreground", isComponent && "pl-3")}>{label}</dt>
-            <dd className="data-value text-end">{value}</dd>
-          </div>
-        ))}
-        <div className="border-t-foreground/40 -mt-px flex min-h-10 items-center justify-between gap-3 border-y px-4 @sm:px-6">
-          <dt className="text-xs font-semibold">Neto esperado</dt>
-          <dd className="data-value text-end text-base font-semibold">{formatCurrencyUSD(order.expected_net_usd)}</dd>
-        </div>
-      </dl>
-    </section>
-  );
-}
-
-type HistoryEvent = {
-  id: string;
-  label: string;
-  date: string;
-  note?: string | null;
-};
-
-function collectionEvent(depositId: string, collectedAt: string): HistoryEvent {
-  return { id: `collection-${depositId}`, label: "Cobrada en un Depósito Cashea", date: collectedAt };
-}
-
-function getHistoryEvents(order: CasheaOrderDetail): HistoryEvent[] {
-  const events: HistoryEvent[] = [];
-
-  if (order.voided_at) {
-    const reason = order.void_reason && casheaVoidReasonLabels[order.void_reason];
-    events.push({
-      id: "voided",
-      label: reason ? `Anulada · ${reason}` : "Anulada",
-      date: order.voided_at,
-      note: order.void_note,
-    });
-  }
-
-  if (order.deposit_id && order.collected_at) {
-    events.push(collectionEvent(order.deposit_id, order.collected_at));
-  }
-
-  for (const { deposit_id, collected_at, deposit } of order.activity?.depositReversals ?? []) {
-    if (deposit?.reverted_at) {
-      events.push({
-        id: `reversal-${deposit_id}`,
-        label: "Depósito Cashea revertido",
-        date: deposit.reverted_at,
-        note: deposit.revert_note,
-      });
-    }
-    events.push(collectionEvent(deposit_id, collected_at));
-  }
-
-  for (const { id, created_at, note } of order.activity?.adjustments ?? []) {
-    events.push({ id: `adjustment-${id}`, label: "Orden ajustada", date: created_at, note });
-  }
-
-  if (order.attached_at) {
-    events.push({ id: "attached", label: "Orden asociada desde Ventas", date: order.attached_at });
-    events.push({ id: "registered", label: "Venta registrada", date: order.created_at });
-  } else {
-    events.push({ id: "registered", label: "Orden registrada", date: order.created_at });
-  }
-
-  return events.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-}
-
-function CasheaOrderHistory({ order }: { order: CasheaOrderDetail }) {
-  const events = getHistoryEvents(order).map(({ date, ...event }) => ({
+function CasheaOrderHistory({ order, activityState }: { order: CasheaOrderDetail; activityState?: ActivityLoadState }) {
+  const events = getCasheaOrderHistoryEvents(order).map(({ date, ...event }) => ({
     ...event,
     metadata: <time dateTime={date}>{formatDateTime(date)}</time>,
   }));
@@ -277,9 +225,16 @@ function CasheaOrderHistory({ order }: { order: CasheaOrderDetail }) {
     <>
       <ActivityTimeline title="Actividad de la orden" events={events} />
       {!order.activity && (
-        <p role="status" className="text-muted-foreground mt-3 text-xs">
-          Cargando actividad…
-        </p>
+        <div className="text-muted-foreground mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <p role={activityState?.isError ? "alert" : "status"}>
+            {activityState?.isError ? "No pudimos cargar el historial completo de la orden." : "Cargando actividad…"}
+          </p>
+          {activityState?.isError && (
+            <Button variant="outline" size="xs" disabled={activityState.isFetching} onClick={activityState.onRetry}>
+              Reintentar
+            </Button>
+          )}
+        </div>
       )}
     </>
   );

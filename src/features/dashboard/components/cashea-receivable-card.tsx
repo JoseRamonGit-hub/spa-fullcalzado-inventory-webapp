@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { formatCasheaAgeDays, getCasheaOrderAgeDays } from "@/features/cashea/cashea-receivables";
+import { formatCasheaAgeDays, getCasheaOrderAgeDays } from "@/features/cashea/cashea-filters";
 import { CasheaHorizontalLogo, CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 import { useDashboardCasheaReceivable } from "../hooks/useDashboardMetrics";

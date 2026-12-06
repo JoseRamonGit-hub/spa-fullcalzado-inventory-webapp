@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { Switch } from "@/components/ui/switch";
 import { CasheaOrderSection } from "@/features/cashea/components/cashea-order-section";
-import type { CasheaOrderFormApi } from "@/features/cashea/hooks/use-cashea-order-form";
+import type { CasheaOrderFormApi } from "@/features/cashea/hooks/useCasheaOrderForm";
 
 type CasheaPaymentSectionProps = {
   isCasheaPayment: boolean;

@@ -8,7 +8,6 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { parseAmount } from "@/features/cashea/cashea-order-draft";
 import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
 import { useUpdateCasheaSettings } from "@/features/cashea/hooks/useCasheaMutations";
 import { useCasheaSettings } from "@/features/cashea/hooks/useCasheaQueries";
@@ -18,6 +17,7 @@ import { cn } from "@/lib/utils";
 import type { CasheaSettings, CasheaSettingsUpdate } from "@/types";
 import { formatPercent } from "@/utils/formatters";
 import { validateOnBlur } from "@/utils/form-validators";
+import { fromCents, parseDecimalAmount } from "@/utils/money";
 import { SettingsGroup, SettingsGroupFooter, SettingsRow } from "./settings-group";
 
 const SAVE_ERROR_MESSAGE = "No se pudo guardar las tasas de Cashea. Revisa la conexión e intenta de nuevo.";
@@ -46,10 +46,10 @@ const PCT_INPUT_PROPS = {
 } as const;
 
 function parseFeePct(value: string): { pct: number } | { error: string } {
-  const parsed = parseAmount(value, "Porcentaje inválido");
+  const parsed = parseDecimalAmount(value, { invalid: "Porcentaje inválido" });
   if ("error" in parsed) return parsed;
   if (parsed.cents < 0 || parsed.cents > 10000) return { error: "Debe estar entre 0 y 100" };
-  return { pct: parsed.cents / 100 };
+  return { pct: fromCents(parsed.cents) };
 }
 
 type CasheaSettingsDraft = Record<keyof CasheaSettings, string> & {
@@ -83,7 +83,23 @@ const feePctFieldOptions = {
 
 export function CasheaSettingsSection() {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
-  const { data: settings } = useCasheaSettings();
+  const { data: settings, isError, isFetching, refetch } = useCasheaSettings();
+
+  if (isError && !settings) {
+    return (
+      <SettingsGroup title={GROUP_TITLE} icon={GROUP_ICON}>
+        <div
+          role="alert"
+          className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+        >
+          <span>No pudimos cargar las tasas de Cashea.</span>
+          <Button type="button" variant="outline" size="sm" disabled={isFetching} onClick={() => void refetch()}>
+            Reintentar
+          </Button>
+        </div>
+      </SettingsGroup>
+    );
+  }
 
   if (!settings) {
     return (

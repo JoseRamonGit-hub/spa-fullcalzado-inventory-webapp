@@ -1,5 +1,6 @@
 import { CasheaPage } from "@/features/cashea/page";
-import { casheaStatusFilters, isCalendarDate } from "@/features/cashea/cashea-receivables";
+import { casheaStatusFilters } from "@/features/cashea/cashea-constants";
+import { isCalendarDate } from "@/utils/formatters";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 

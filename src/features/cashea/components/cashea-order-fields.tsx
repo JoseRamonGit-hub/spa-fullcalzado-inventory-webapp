@@ -1,27 +1,24 @@
-import { CasheaCouponBadge } from "./cashea-coupon-badge";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Lock, LockOpen, Plus, X } from "lucide-react";
 import { InputGroupButton } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
-import type { CasheaOrderFormApi } from "../hooks/use-cashea-order-form";
+import { roundCents } from "@/utils/money";
+import { getCasheaOrderNoticeKind } from "../cashea-order-draft";
+import type { CasheaOrderFormApi } from "../hooks/useCasheaOrderForm";
+import { CasheaCouponBadge } from "./cashea-order-primitives";
 
 type CasheaOrderFieldsProps = {
   /** Lo que devuelve `useCasheaOrderForm`; su dueño lo limpia con `orderForm.form.reset()`. */
   orderForm: CasheaOrderFormApi;
   disabled?: boolean;
-  showNotices?: boolean;
   /**
    * Permite escribir el cupón en «Cupón aplicado»: el campo aparece si la orden ya tiene cupón y, si no, se agrega a
    * demanda desde el Total de la orden. Sin esta opción el cupón solo llega con el resumen pegado y se muestra junto
    * al total, sin campos que rellenar.
    */
   editableCoupon?: boolean;
-  /**
-   * Lo que aparece cuando el total de la orden difiere del de la venta. Por defecto, el aviso de que habrá que
-   * confirmarlo más adelante; quien pide la confirmación en el mismo lugar pasa aquí su casilla.
-   */
-  saleTotalMismatchNotice?: ReactNode;
 };
 
 // Misma altura (32 px) que los campos de «Agregar producto» en el mismo modal.
@@ -37,14 +34,8 @@ const AMOUNT_INPUT_PROPS = {
   className: "text-sm tabular-nums",
 } as const;
 
-/** Los datos de una Orden Cashea con la verificación de la suma contra el total. */
-export function CasheaOrderFields({
-  orderForm,
-  disabled = false,
-  showNotices = true,
-  editableCoupon = false,
-  saleTotalMismatchNotice,
-}: CasheaOrderFieldsProps) {
+/** Los campos editables de una Orden Cashea. */
+export function CasheaOrderFields({ orderForm, disabled = false, editableCoupon = false }: CasheaOrderFieldsProps) {
   const { form, fieldOptions, couponUsd } = orderForm;
   const couponBadgeId = useId();
   const financedInputRef = useRef<HTMLInputElement>(null);
@@ -61,9 +52,11 @@ export function CasheaOrderFields({
   const showCouponField = editableCoupon && orderForm.isCouponFieldOpen;
   const showCouponBadge = !showCouponField && couponUsd !== null;
 
-  useEffect(() => {
-    if (isFinancedUnlocked) financedInputRef.current?.focus();
-  }, [isFinancedUnlocked]);
+  function toggleFinancedLock() {
+    const nextUnlocked = !isFinancedUnlocked;
+    flushSync(() => setIsFinancedUnlocked(nextUnlocked));
+    if (nextUnlocked) financedInputRef.current?.focus();
+  }
 
   return (
     <div className="@container flex flex-col gap-3">
@@ -198,7 +191,7 @@ export function CasheaOrderFields({
                     aria-label={isFinancedUnlocked ? "Bloquear monto financiado" : "Desbloquear monto financiado"}
                     disabled={disabled}
                     className={isFinancedUnlocked ? "text-primary" : "text-muted-foreground"}
-                    onClick={() => setIsFinancedUnlocked((unlocked) => !unlocked)}
+                    onClick={toggleFinancedLock}
                   >
                     {isFinancedUnlocked ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
                   </InputGroupButton>
@@ -208,50 +201,49 @@ export function CasheaOrderFields({
           </form.AppField>
         </div>
       </fieldset>
-
-      {showNotices && (
-        <CasheaOrderNotices
-          orderForm={orderForm}
-          hasCouponField={showCouponField}
-          saleTotalMismatchNotice={saleTotalMismatchNotice}
-        />
-      )}
     </div>
   );
 }
+
+type CasheaOrderNoticesProps = {
+  orderForm: CasheaOrderFormApi;
+  evaluation?: CasheaOrderFormApi["evaluation"];
+  hasCouponField?: boolean;
+  saleTotalMismatchNotice?: ReactNode;
+};
 
 export function CasheaOrderNotices({
   orderForm,
   evaluation = orderForm.evaluation,
   hasCouponField = false,
   saleTotalMismatchNotice,
-}: Pick<CasheaOrderFieldsProps, "orderForm" | "saleTotalMismatchNotice"> & {
-  evaluation?: CasheaOrderFormApi["evaluation"];
-  hasCouponField?: boolean;
-}) {
-  const { saleTotalUsd, couponUsd } = orderForm;
-  const { fieldErrors, sumError, sumDifferenceUsd, saleTotalMismatch } = evaluation;
-  if (!hasCouponField && fieldErrors.couponUsd && couponUsd !== null) {
+}: CasheaOrderNoticesProps) {
+  const noticeKind = getCasheaOrderNoticeKind(orderForm, evaluation, hasCouponField);
+  if (!noticeKind) return null;
+
+  if (noticeKind === "hidden-coupon-error" && orderForm.couponUsd !== null) {
     return (
       <p
         role="alert"
         className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
       >
         <strong className="text-destructive font-semibold">
-          El cupón ({formatCurrencyUSD(couponUsd)}) supera el total de la orden.
+          El cupón ({formatCurrencyUSD(orderForm.couponUsd)}) supera el total de la orden.
         </strong>{" "}
         Corrige el total o vuelve a pegar el resumen.
       </p>
     );
   }
-  if (sumError && sumDifferenceUsd !== null) {
+
+  if (noticeKind === "sum-error" && evaluation.sumDifferenceUsd !== null) {
     return (
       <p
         role="alert"
         className="bg-destructive/8 border-destructive/60 text-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
       >
         <strong className="text-destructive font-semibold">
-          {sumDifferenceUsd < 0 ? "Faltan" : "Sobran"} {formatCurrencyUSD(Math.abs(sumDifferenceUsd))}.
+          {evaluation.sumDifferenceUsd < 0 ? "Faltan" : "Sobran"}{" "}
+          {formatCurrencyUSD(Math.abs(evaluation.sumDifferenceUsd))}.
         </strong>{" "}
         {orderForm.couponUsd !== null
           ? "La inicial y el monto financiado no cuadran con el total de la orden y su cupón."
@@ -259,22 +251,22 @@ export function CasheaOrderNotices({
       </p>
     );
   }
+
+  if (saleTotalMismatchNotice) return <>{saleTotalMismatchNotice}</>;
+
+  if (evaluation.orderTotalUsd === null || orderForm.saleTotalUsd === null) return null;
+  const differenceUsd = roundCents(Math.abs(evaluation.orderTotalUsd - orderForm.saleTotalUsd));
+
   return (
-    <>
-      {saleTotalMismatch &&
-        (saleTotalMismatchNotice ??
-          (evaluation.orderTotalUsd !== null && saleTotalUsd !== null && (
-            <p
-              role="status"
-              className="bg-warning/8 border-warning/50 text-warning-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
-            >
-              <strong className="font-semibold">
-                La orden es {formatCurrencyUSD(Math.abs(evaluation.orderTotalUsd - saleTotalUsd))}{" "}
-                {evaluation.orderTotalUsd < saleTotalUsd ? "menor" : "mayor"} que la venta.
-              </strong>{" "}
-              Confirma la diferencia al registrar.
-            </p>
-          )))}
-    </>
+    <p
+      role="status"
+      className="bg-warning/8 border-warning/50 text-warning-foreground rounded-sm border-l-2 px-3 py-2 text-xs"
+    >
+      <strong className="font-semibold">
+        La orden es {formatCurrencyUSD(differenceUsd)}{" "}
+        {evaluation.orderTotalUsd < orderForm.saleTotalUsd ? "menor" : "mayor"} que la venta.
+      </strong>{" "}
+      Confirma la diferencia al registrar.
+    </p>
   );
 }

@@ -188,6 +188,16 @@ export function getCalendarRangeDays(from: string, to: string): number {
   return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / DAY_IN_MS) + 1;
 }
 
+/** Desplaza una fecha calendario YYYY-MM-DD usando aritmética UTC pura, sin zona horaria local. */
+export function shiftCalendarDate(dateString: string, days: number): string {
+  const [year, month, day] = dateString.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+export function nextCalendarDate(dateString: string): string {
+  return shiftCalendarDate(dateString, 1);
+}
+
 /** Formats a backend YYYY-MM-DD value without applying the browser timezone. */
 export function formatCalendarDateString(dateString?: string): string {
   if (!dateString || !CALENDAR_DATE_PATTERN.test(dateString)) return "";

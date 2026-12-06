@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { PasteSummary } from "@/components/icons/paste-summary";
 import { Button } from "@/components/ui/button";
-import type { CasheaOrderFormApi } from "../hooks/use-cashea-order-form";
+import type { CasheaOrderFormApi } from "../hooks/useCasheaOrderForm";
 
 type PasteCasheaSummaryButtonProps = {
   orderForm: CasheaOrderFormApi;
