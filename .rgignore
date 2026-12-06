@@ -1,0 +1,3 @@
+# Hide chronological migration history from global code search (ripgrep/agents).
+# Current database state lives in supabase/schema.sql and src/types/supabase.ts.
+supabase/migrations/

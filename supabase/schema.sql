@@ -1,0 +1,5174 @@
+
+
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+
+CREATE SCHEMA IF NOT EXISTS "private";
+
+
+ALTER SCHEMA "private" OWNER TO "postgres";
+
+
+CREATE SCHEMA IF NOT EXISTS "public";
+
+
+ALTER SCHEMA "public" OWNER TO "pg_database_owner";
+
+
+COMMENT ON SCHEMA "public" IS 'standard public schema';
+
+
+
+CREATE TYPE "public"."cashea_order_status" AS ENUM (
+    'pending',
+    'collected',
+    'voided'
+);
+
+
+ALTER TYPE "public"."cashea_order_status" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."cashea_void_reason" AS ENUM (
+    'customer_return',
+    'registration_error'
+);
+
+
+ALTER TYPE "public"."cashea_void_reason" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."exchange_modes" AS ENUM (
+    'manual',
+    'bcv'
+);
+
+
+ALTER TYPE "public"."exchange_modes" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."movement_types" AS ENUM (
+    'entry',
+    'exit',
+    'return',
+    'edit',
+    'activation',
+    'deactivation'
+);
+
+
+ALTER TYPE "public"."movement_types" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."return_types" AS ENUM (
+    'exchange',
+    'refund'
+);
+
+
+ALTER TYPE "public"."return_types" OWNER TO "postgres";
+
+
+CREATE TYPE "public"."roles" AS ENUM (
+    'admin',
+    'employee'
+);
+
+
+ALTER TYPE "public"."roles" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric DEFAULT NULL::numeric, "p_initial_coupon_usd" numeric DEFAULT NULL::numeric) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_order public.cashea_orders%rowtype;
+  v_order_number text := btrim(p_order_number);
+  v_invoice_number text := btrim(p_invoice_number);
+  v_coupon_usd numeric;
+  v_initial_coupon_usd numeric;
+  v_sale_total_usd numeric;
+  v_constraint text;
+begin
+  perform private.require_business_admin_access(
+    p_business_id,
+    'Solo un administrador puede ajustar una Orden Cashea'
+  );
+
+  if nullif(btrim(p_note), '') is null then
+    raise exception 'La nota del ajuste es requerida';
+  end if;
+
+  select *
+  into v_order
+  from public.cashea_orders o
+  where o.business_id = p_business_id
+    and o.id = p_order_id
+  for update;
+
+  if not found then
+    raise exception 'Orden Cashea inexistente o perteneciente a otro negocio';
+  end if;
+
+  v_coupon_usd := coalesce(p_coupon_usd, v_order.coupon_usd);
+  v_initial_coupon_usd := coalesce(p_initial_coupon_usd, v_order.initial_coupon_usd);
+
+  perform private.validate_cashea_order_values(
+    p_order_number,
+    p_invoice_number,
+    p_total_usd,
+    p_paid_today_usd,
+    p_financed_usd,
+    v_coupon_usd,
+    v_initial_coupon_usd
+  );
+
+  if v_order.status = 'collected' then
+    raise exception 'Una Orden Cashea Cobrada no se ajusta: primero revierte su depósito';
+  end if;
+
+  if v_order.status = 'voided' then
+    raise exception 'Una Orden Cashea Anulada no se ajusta';
+  end if;
+
+  if (v_order.order_number, v_order.invoice_number, v_order.total_usd, v_order.paid_today_usd, v_order.financed_usd)
+    = (v_order_number, v_invoice_number, p_total_usd, p_paid_today_usd, p_financed_usd)
+    and v_order.coupon_usd = v_coupon_usd
+    and v_order.initial_coupon_usd = v_initial_coupon_usd
+  then
+    raise exception 'El ajuste no cambia ningún dato de la Orden Cashea';
+  end if;
+
+  select coalesce(sum(t.total_usd), 0)
+  into v_sale_total_usd
+  from public.transactions t
+  where t.business_id = p_business_id
+    and t.sale_id = v_order.sale_id;
+
+  perform private.validate_cashea_receivable_cap(p_financed_usd, v_initial_coupon_usd, v_sale_total_usd);
+
+  begin
+    update public.cashea_orders
+    set order_number = v_order_number,
+        invoice_number = v_invoice_number,
+        coupon_usd = v_coupon_usd,
+        initial_coupon_usd = v_initial_coupon_usd,
+        total_usd = p_total_usd,
+        paid_today_usd = p_paid_today_usd,
+        financed_usd = p_financed_usd,
+        expected_net_usd = private.cashea_expected_net(
+          p_total_usd,
+          p_financed_usd,
+          v_order.service_fee_pct,
+          v_order.advance_fee_pct,
+          v_order.iva_pct,
+          v_order.islr_pct,
+          v_initial_coupon_usd
+        )
+    where business_id = p_business_id
+      and id = p_order_id;
+  exception
+    when unique_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+
+      if v_constraint = 'cashea_orders_business_order_number_active_key' then
+        raise exception 'Ya existe una Orden Cashea con ese número en este negocio';
+      end if;
+
+      raise;
+  end;
+
+  insert into public.cashea_order_adjustments (
+    business_id,
+    order_id,
+    previous_order_number,
+    new_order_number,
+    previous_invoice_number,
+    new_invoice_number,
+    previous_coupon_usd,
+    new_coupon_usd,
+    previous_initial_coupon_usd,
+    new_initial_coupon_usd,
+    previous_total_usd,
+    new_total_usd,
+    previous_paid_today_usd,
+    new_paid_today_usd,
+    previous_financed_usd,
+    new_financed_usd,
+    note,
+    created_by
+  )
+  values (
+    p_business_id,
+    p_order_id,
+    v_order.order_number,
+    v_order_number,
+    v_order.invoice_number,
+    v_invoice_number,
+    v_order.coupon_usd,
+    v_coupon_usd,
+    v_order.initial_coupon_usd,
+    v_initial_coupon_usd,
+    v_order.total_usd,
+    p_total_usd,
+    v_order.paid_today_usd,
+    p_paid_today_usd,
+    v_order.financed_usd,
+    p_financed_usd,
+    btrim(p_note),
+    (select auth.uid())
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_old public.products%rowtype;
+  v_reason text := btrim(p_reason);
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+begin
+  perform private.require_business_write_access(p_business_id);
+
+  if not private.is_admin() then
+    raise exception 'Solo un administrador puede ajustar existencias';
+  end if;
+
+  if p_expected_stock is null or p_expected_stock < 0 then
+    raise exception using errcode = '22023', message = 'El stock esperado no es válido';
+  end if;
+
+  if p_new_stock is null or p_new_stock < 0 then
+    raise exception using errcode = '22023', message = 'Las existencias no pueden ser negativas';
+  end if;
+
+  if v_reason is null or char_length(v_reason) < 3 then
+    raise exception using errcode = '22023', message = 'Indica un motivo de al menos 3 caracteres';
+  end if;
+
+  if char_length(v_reason) > 240 then
+    raise exception using errcode = '22023', message = 'El motivo no puede superar 240 caracteres';
+  end if;
+
+  select *
+  into v_old
+  from public.products
+  where business_id = p_business_id
+    and id = p_product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto no encontrado';
+  end if;
+
+  if v_old.stock <> p_expected_stock then
+    raise exception using
+      errcode = '40001',
+      message = format(
+        'Las existencias cambiaron de %s a %s mientras revisabas el ajuste. Actualiza el producto e inténtalo nuevamente.',
+        p_expected_stock,
+        v_old.stock
+      );
+  end if;
+
+  if p_new_stock = v_old.stock then
+    raise exception using errcode = '22023', message = 'Las nuevas existencias deben ser diferentes a las actuales';
+  end if;
+
+  perform set_config('app.suppress_log_entry', 'true', true);
+
+  update public.products
+  set stock = p_new_stock,
+      updated_at = now()
+  where business_id = p_business_id
+    and id = p_product_id;
+
+  insert into public.inventory_movements (
+    business_id,
+    type,
+    product_id,
+    quantity,
+    user_id,
+    date,
+    time,
+    created_at,
+    stock_before,
+    price_usd,
+    adjustment_reason
+  )
+  values (
+    p_business_id,
+    'edit',
+    p_product_id,
+    p_new_stock - v_old.stock,
+    v_actor,
+    v_date,
+    v_time,
+    now(),
+    v_old.stock,
+    v_old.price_usd,
+    v_reason
+  );
+
+  return jsonb_build_object(
+    'id', p_product_id,
+    'business_id', p_business_id,
+    'stock_before', v_old.stock,
+    'stock_after', p_new_stock,
+    'quantity', p_new_stock - v_old.stock,
+    'reason', v_reason
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") OWNER TO "postgres";
+
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."users" (
+    "id" "uuid" NOT NULL,
+    "role" "public"."roles" DEFAULT 'employee'::"public"."roles" NOT NULL,
+    "email" character varying(120) NOT NULL,
+    "fullname" character varying(120) NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "default_business_id" "uuid" NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL
+);
+
+
+ALTER TABLE "public"."users" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "public"."users"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_target public.users%rowtype;
+  v_business_ids uuid[];
+  v_result public.users;
+begin
+  if (select auth.uid()) is null or not private.is_admin() then
+    raise exception 'Solo un administrador puede gestionar accesos de usuarios';
+  end if;
+
+  select *
+  into v_target
+  from public.users
+  where id = p_user_id
+  for update;
+
+  if not found then
+    raise exception 'Usuario no encontrado';
+  end if;
+
+  v_business_ids := private.validate_business_access_payload(v_target.role, p_business_ids, p_default_business_id);
+
+  delete from public.user_business_access
+  where user_id = p_user_id;
+
+  insert into public.user_business_access (user_id, business_id)
+  select p_user_id, business_id
+  from unnest(v_business_ids) as business_id;
+
+  update public.users
+  set default_business_id = p_default_business_id,
+      updated_at = now()
+  where id = p_user_id
+  returning *
+  into v_result;
+
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "public"."users"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_target public.users%rowtype;
+  v_business_ids uuid[];
+  v_result public.users;
+begin
+  if v_actor is null or not private.is_admin() then
+    raise exception 'Solo un administrador puede actualizar usuarios';
+  end if;
+
+  select *
+  into v_target
+  from public.users
+  where id = p_user_id
+  for update;
+
+  if not found then
+    raise exception 'Usuario no encontrado';
+  end if;
+
+  if p_fullname is null or length(trim(p_fullname)) < 2 then
+    raise exception 'El nombre del usuario es requerido';
+  end if;
+
+  if p_role is null then
+    raise exception 'El rol del usuario es requerido';
+  end if;
+
+  if p_is_active is null then
+    raise exception 'El estado del usuario es requerido';
+  end if;
+
+  if p_is_active is false
+     and p_user_id = v_actor
+     and not exists (
+       select 1
+       from public.users u
+       where u.id <> p_user_id
+         and u.role = 'admin'::public.roles
+         and u.is_active
+     ) then
+    raise exception 'No puedes desactivar el último administrador activo';
+  end if;
+
+  if v_target.role = 'admin'::public.roles
+     and p_role <> 'admin'::public.roles
+     and not exists (
+       select 1
+       from public.users u
+       where u.id <> p_user_id
+         and u.role = 'admin'::public.roles
+         and u.is_active
+     ) then
+    raise exception 'Debe existir al menos un administrador activo';
+  end if;
+
+  v_business_ids := private.validate_business_access_payload(p_role, p_business_ids, p_default_business_id);
+
+  delete from public.user_business_access
+  where user_id = p_user_id;
+
+  insert into public.user_business_access (user_id, business_id)
+  select p_user_id, business_id
+  from unnest(v_business_ids) as business_id;
+
+  update public.users
+  set fullname = trim(p_fullname),
+      role = p_role,
+      is_active = p_is_active,
+      default_business_id = p_default_business_id,
+      updated_at = now()
+  where id = p_user_id
+  returning *
+  into v_result;
+
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."archive_cash_close_version"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  insert into public.cash_close_previous_versions (business_id, date, closed_by, closed_at)
+  values (old.business_id, old.date, old.closed_by, old.closed_at);
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."archive_cash_close_version"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_sale_date date;
+  v_order_id uuid;
+begin
+  perform private.require_business_write_access(p_business_id);
+
+  select s.date
+  into v_sale_date
+  from public.sales s
+  where s.business_id = p_business_id
+    and s.id = p_sale_id
+  for update;
+
+  if not found then
+    raise exception 'Venta inexistente o perteneciente a otro negocio';
+  end if;
+
+  if v_sale_date <> private.business_today() and not private.is_admin() then
+    raise exception 'Solo el Administrador puede asociar una Orden Cashea a una venta de otro día';
+  end if;
+
+  if exists (
+    select 1
+    from public.cashea_orders o
+    where o.business_id = p_business_id
+      and o.sale_id = p_sale_id
+      and o.status <> 'voided'
+  ) then
+    raise exception 'Esta venta ya tiene una Orden Cashea';
+  end if;
+
+  v_order_id := private.insert_cashea_order(p_business_id, p_sale_id, p_cashea);
+
+  update public.cashea_orders
+  set attached_at = now()
+  where business_id = p_business_id
+    and id = v_order_id;
+
+  return v_order_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."business_today"() RETURNS "date"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select (now() at time zone 'America/Caracas')::date
+$$;
+
+
+ALTER FUNCTION "private"."business_today"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."can_write_business"("p_business_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select
+    private.has_business_access(p_business_id)
+    and exists (
+      select 1
+      from public.businesses b
+      where b.id = p_business_id
+        and b.is_active
+    )
+$$;
+
+
+ALTER FUNCTION "private"."can_write_business"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."cashea_advance_discount"("financed_usd" numeric, "advance_fee_pct" numeric) RETURNS numeric
+    LANGUAGE "sql" IMMUTABLE STRICT
+    SET "search_path" TO ''
+    AS $$
+  select round(financed_usd * advance_fee_pct / 100, 2)
+$$;
+
+
+ALTER FUNCTION "private"."cashea_advance_discount"("financed_usd" numeric, "advance_fee_pct" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."cashea_deduction_breakdown"("p_total_usd" numeric, "p_financed_usd" numeric, "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_iva_pct" numeric, "p_islr_pct" numeric, "p_initial_coupon_usd" numeric DEFAULT 0) RETURNS TABLE("service_fee_usd" numeric, "iva_usd" numeric, "islr_usd" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric)
+    LANGUAGE "sql" IMMUTABLE STRICT
+    SET "search_path" TO ''
+    AS $$
+  select
+    base.service_fee_usd,
+    taxes.iva_usd,
+    taxes.islr_usd,
+    base.advance_discount_usd,
+    p_financed_usd
+      - base.advance_discount_usd
+      - base.service_fee_usd
+      - taxes.iva_usd
+      + taxes.islr_usd
+      + p_initial_coupon_usd as expected_net_usd
+  from (
+    select
+      round(p_total_usd * p_service_fee_pct / 100, 2) as service_fee_usd,
+      private.cashea_advance_discount(p_financed_usd, p_advance_fee_pct) as advance_discount_usd
+  ) base
+  cross join lateral (
+    select
+      round(base.service_fee_usd * p_iva_pct / 100, 2) as iva_usd,
+      round(base.service_fee_usd * p_islr_pct / 100, 2) as islr_usd
+  ) taxes
+$$;
+
+
+ALTER FUNCTION "private"."cashea_deduction_breakdown"("p_total_usd" numeric, "p_financed_usd" numeric, "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_iva_pct" numeric, "p_islr_pct" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."cashea_expected_net"("p_total_usd" numeric, "p_financed_usd" numeric, "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_iva_pct" numeric, "p_islr_pct" numeric, "p_initial_coupon_usd" numeric DEFAULT 0) RETURNS numeric
+    LANGUAGE "sql" IMMUTABLE STRICT
+    SET "search_path" TO ''
+    AS $$
+  select b.expected_net_usd
+  from private.cashea_deduction_breakdown(
+    p_total_usd,
+    p_financed_usd,
+    p_service_fee_pct,
+    p_advance_fee_pct,
+    p_iva_pct,
+    p_islr_pct,
+    p_initial_coupon_usd
+  ) b
+$$;
+
+
+ALTER FUNCTION "private"."cashea_expected_net"("p_total_usd" numeric, "p_financed_usd" numeric, "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_iva_pct" numeric, "p_islr_pct" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."cashea_pending_rate_groups"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date", "p_order_ids" "uuid"[] DEFAULT NULL::"uuid"[]) RETURNS TABLE("orders_count" integer, "oldest_sale_date" "date", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "initial_coupon_usd" numeric, "service_fee_usd" numeric, "iva_usd" numeric, "islr_usd" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with grouped as (
+    select
+      count(*)::integer as orders_count,
+      min(o.sale_date) as oldest_sale_date,
+      sum(o.total_usd) as total_usd,
+      sum(o.paid_today_usd) as paid_today_usd,
+      sum(o.financed_usd) as financed_usd,
+      sum(o.initial_coupon_usd) as initial_coupon_usd,
+      o.service_fee_pct,
+      o.advance_fee_pct,
+      o.iva_pct,
+      o.islr_pct
+    from public.cashea_orders o
+    where o.business_id = p_business_id
+      and o.status = 'pending'
+      and (p_from is null or o.sale_date >= p_from)
+      and (p_to is null or o.sale_date <= p_to)
+      and (p_order_ids is null or o.id = any(p_order_ids))
+    group by o.service_fee_pct, o.advance_fee_pct, o.iva_pct, o.islr_pct
+  )
+  select
+    g.orders_count,
+    g.oldest_sale_date,
+    g.total_usd,
+    g.paid_today_usd,
+    g.financed_usd,
+    g.initial_coupon_usd,
+    b.service_fee_usd,
+    b.iva_usd,
+    b.islr_usd,
+    b.advance_discount_usd,
+    b.expected_net_usd
+  from grouped g
+  cross join lateral private.cashea_deduction_breakdown(
+    g.total_usd,
+    g.financed_usd,
+    g.service_fee_pct,
+    g.advance_fee_pct,
+    g.iva_pct,
+    g.islr_pct,
+    g.initial_coupon_usd
+  ) b
+$$;
+
+
+ALTER FUNCTION "private"."cashea_pending_rate_groups"("p_business_id" "uuid", "p_from" "date", "p_to" "date", "p_order_ids" "uuid"[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_sale_id uuid;
+begin
+  v_sale_id := private.create_sale(p_business_id, p_items, p_exchange_rate);
+  perform private.insert_cashea_order(p_business_id, v_sale_id, p_cashea);
+
+  return v_sale_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_sale_id uuid;
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+  v_item jsonb;
+begin
+  perform private.require_business_write_access(p_business_id);
+
+  if jsonb_typeof(p_items) is distinct from 'array' then
+    raise exception 'La Venta debe contener una lista de Renglones';
+  end if;
+
+  if jsonb_array_length(p_items) = 0 then
+    raise exception 'La Venta debe contener al menos un Renglón';
+  end if;
+
+  if p_exchange_rate is null or p_exchange_rate <= 0 then
+    raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_items) as items(item)
+    where jsonb_typeof(item->'product_id') is distinct from 'string'
+      or jsonb_typeof(item->'quantity') is distinct from 'number'
+      or jsonb_typeof(item->'price_usd') is distinct from 'number'
+      or jsonb_typeof(item->'price_ves') is distinct from 'number'
+  ) then
+    raise exception 'Cada Renglón debe incluir Producto, cantidad e importes válidos';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_items) as items(item)
+    where (item->>'quantity')::numeric <= 0
+      or (item->>'quantity')::numeric <> trunc((item->>'quantity')::numeric)
+      or (item->>'price_usd')::numeric < 0
+      or (item->>'price_ves')::numeric < 0
+  ) then
+    raise exception 'Cada Renglón debe tener cantidad positiva e importes no negativos';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_items) as items(item)
+    left join public.products product
+      on product.business_id = p_business_id
+      and product.id = (item->>'product_id')::uuid
+    where product.id is null
+  ) then
+    raise exception 'Producto inexistente o perteneciente a otro negocio';
+  end if;
+
+  insert into public.sales (
+    business_id,
+    user_id,
+    date,
+    time
+  )
+  values (
+    p_business_id,
+    v_actor,
+    v_date,
+    v_time
+  )
+  returning id into v_sale_id;
+
+  for v_item in
+    select item
+    from jsonb_array_elements(p_items) as items(item)
+    order by item->>'product_id'
+  loop
+    insert into public.transactions (
+      business_id,
+      sale_id,
+      product_id,
+      quantity,
+      price_usd,
+      price_ves,
+      exchange_rate,
+      user_id,
+      date,
+      time
+    )
+    values (
+      p_business_id,
+      v_sale_id,
+      (v_item->>'product_id')::uuid,
+      (v_item->>'quantity')::integer,
+      (v_item->>'price_usd')::numeric,
+      (v_item->>'price_ves')::numeric,
+      p_exchange_rate,
+      v_actor,
+      v_date,
+      v_time
+    );
+  end loop;
+
+  return v_sale_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."current_user_role"() RETURNS "public"."roles"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select u.role
+  from public.users u
+  where u.id = (select auth.uid())
+$$;
+
+
+ALTER FUNCTION "private"."current_user_role"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying DEFAULT NULL::character varying, "p_description" character varying DEFAULT NULL::character varying, "p_price_usd" numeric DEFAULT NULL::numeric, "p_stock" integer DEFAULT NULL::integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_old public.products%rowtype;
+  v_new_code varchar;
+  v_new_description varchar;
+  v_new_price numeric;
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+begin
+  perform private.require_business_write_access(p_business_id);
+
+  if not private.is_admin() then
+    raise exception 'Solo un administrador puede editar productos';
+  end if;
+
+  select *
+  into v_old
+  from public.products
+  where business_id = p_business_id
+    and id = p_product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto no encontrado';
+  end if;
+
+  if p_stock is not null and p_stock <> v_old.stock then
+    raise exception using
+      errcode = '22023',
+      message = 'Las existencias deben modificarse mediante un ajuste de inventario';
+  end if;
+
+  if p_code is not null and btrim(p_code) = '' then
+    raise exception using errcode = '22023', message = 'El código es obligatorio';
+  end if;
+
+  if p_description is not null and btrim(p_description) = '' then
+    raise exception using errcode = '22023', message = 'La descripción es obligatoria';
+  end if;
+
+  if p_price_usd is not null and p_price_usd < 0 then
+    raise exception using errcode = '22023', message = 'El precio no puede ser negativo';
+  end if;
+
+  v_new_code := coalesce(btrim(p_code), v_old.code);
+  v_new_description := coalesce(btrim(p_description), v_old.description);
+  v_new_price := coalesce(p_price_usd, v_old.price_usd);
+
+  if char_length(v_new_code) > 20 then
+    raise exception using errcode = '22023', message = 'El código no puede superar 20 caracteres';
+  end if;
+
+  if char_length(v_new_description) > 120 then
+    raise exception using errcode = '22023', message = 'La descripción no puede superar 120 caracteres';
+  end if;
+
+  if v_new_code = v_old.code
+    and v_new_description = v_old.description
+    and v_new_price = v_old.price_usd then
+    raise exception using errcode = '22023', message = 'No se detectaron cambios en los datos del producto';
+  end if;
+
+  perform set_config('app.suppress_log_entry', 'true', true);
+
+  update public.products
+  set
+    code = v_new_code,
+    description = v_new_description,
+    price_usd = v_new_price,
+    updated_at = now()
+  where business_id = p_business_id
+    and id = p_product_id;
+
+  insert into public.inventory_movements (
+    business_id,
+    type,
+    product_id,
+    quantity,
+    user_id,
+    date,
+    time,
+    created_at,
+    stock_before,
+    price_usd,
+    price_usd_before,
+    description_before,
+    adjustment_reason
+  )
+  values (
+    p_business_id,
+    'edit',
+    p_product_id,
+    0,
+    v_actor,
+    v_date,
+    v_time,
+    now(),
+    v_old.stock,
+    v_new_price,
+    case when v_new_price <> v_old.price_usd then v_old.price_usd else null end,
+    case when v_new_description <> v_old.description then v_old.description else null end,
+    null
+  );
+
+  return jsonb_build_object(
+    'id', p_product_id,
+    'business_id', p_business_id,
+    'stock_before', v_old.stock,
+    'stock_after', v_old.stock,
+    'price_usd_before', v_old.price_usd,
+    'price_usd_after', v_new_price
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."cash_closes" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "total_transactions" integer DEFAULT 0 NOT NULL,
+    "total_units_sold" integer DEFAULT 0 NOT NULL,
+    "total_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "total_ves" numeric(12,2) DEFAULT 0 NOT NULL,
+    "exchange_rate" numeric(12,4) NOT NULL,
+    "closed_by" "uuid" NOT NULL,
+    "closed_at" timestamp with time zone DEFAULT "now"(),
+    "total_returns" integer DEFAULT 0 NOT NULL,
+    "total_returns_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "total_returns_ves" numeric(12,2) DEFAULT 0 NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "total_billed_operations" integer,
+    "cashea_receivable_usd" numeric(12,2),
+    "cashea_receivable_ves" numeric(12,2),
+    "cashea_voided_return_usd" numeric(12,2),
+    "cashea_voided_return_ves" numeric(12,2),
+    CONSTRAINT "cash_closes_cashea_receivable_usd_check" CHECK ((("cashea_receivable_usd" IS NULL) OR ("cashea_receivable_usd" >= (0)::numeric))),
+    CONSTRAINT "cash_closes_cashea_receivable_ves_check" CHECK ((("cashea_receivable_ves" IS NULL) OR ("cashea_receivable_ves" >= (0)::numeric))),
+    CONSTRAINT "cash_closes_cashea_voided_return_usd_check" CHECK ((("cashea_voided_return_usd" IS NULL) OR ("cashea_voided_return_usd" >= (0)::numeric))),
+    CONSTRAINT "cash_closes_cashea_voided_return_ves_check" CHECK ((("cashea_voided_return_ves" IS NULL) OR ("cashea_voided_return_ves" >= (0)::numeric))),
+    CONSTRAINT "cash_closes_total_billed_operations_check" CHECK ((("total_billed_operations" IS NULL) OR ("total_billed_operations" >= 0)))
+);
+
+
+ALTER TABLE "public"."cash_closes" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."generate_daily_cash_close"("p_business_id" "uuid") RETURNS "public"."cash_closes"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_target_date date := (now() at time zone 'America/Caracas')::date;
+  v_summary record;
+  v_exchange_rate numeric(12,4);
+  v_result public.cash_closes;
+begin
+  perform private.require_business_write_access(p_business_id);
+
+  select *
+  into v_summary
+  from private.get_cash_close_summary(p_business_id, v_target_date);
+
+  select er.rate
+  into v_exchange_rate
+  from public.exchange_rates er
+  where er.business_id = p_business_id
+  order by er.updated_at desc
+  limit 1;
+
+  if v_exchange_rate is null or v_exchange_rate <= 0 then
+    raise exception 'El negocio no tiene una tasa de cambio vigente';
+  end if;
+
+  insert into public.cash_closes (
+    business_id,
+    date,
+    total_transactions,
+    total_billed_operations,
+    total_units_sold,
+    total_usd,
+    total_ves,
+    exchange_rate,
+    closed_by,
+    closed_at,
+    total_returns,
+    total_returns_usd,
+    total_returns_ves,
+    cashea_receivable_usd,
+    cashea_receivable_ves,
+    cashea_voided_return_usd,
+    cashea_voided_return_ves
+  )
+  values (
+    p_business_id,
+    v_target_date,
+    v_summary.total_transactions,
+    v_summary.billed_operations,
+    v_summary.total_units_sold,
+    v_summary.net_usd,
+    v_summary.net_ves,
+    v_exchange_rate,
+    v_actor,
+    now(),
+    v_summary.total_returns,
+    v_summary.total_returns_usd,
+    v_summary.total_returns_ves,
+    v_summary.cashea_receivable_usd,
+    v_summary.cashea_receivable_ves,
+    v_summary.cashea_voided_return_usd,
+    v_summary.cashea_voided_return_ves
+  )
+  on conflict (business_id, date) do update
+  set
+    total_transactions = excluded.total_transactions,
+    total_billed_operations = excluded.total_billed_operations,
+    total_units_sold = excluded.total_units_sold,
+    total_usd = excluded.total_usd,
+    total_ves = excluded.total_ves,
+    exchange_rate = excluded.exchange_rate,
+    closed_by = excluded.closed_by,
+    closed_at = excluded.closed_at,
+    total_returns = excluded.total_returns,
+    total_returns_usd = excluded.total_returns_usd,
+    total_returns_ves = excluded.total_returns_ves,
+    cashea_receivable_usd = excluded.cashea_receivable_usd,
+    cashea_receivable_ves = excluded.cashea_receivable_ves,
+    cashea_voided_return_usd = excluded.cashea_voided_return_usd,
+    cashea_voided_return_ves = excluded.cashea_voided_return_ves
+  returning *
+  into v_result;
+
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."generate_daily_cash_close"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") RETURNS TABLE("billed_operations" integer, "total_transactions" integer, "total_units_sold" integer, "total_usd" numeric, "total_ves" numeric, "total_returns" integer, "total_returns_usd" numeric, "total_returns_ves" numeric, "net_usd" numeric, "net_ves" numeric, "cashea_receivable_usd" numeric, "cashea_receivable_ves" numeric, "cashea_voided_return_usd" numeric, "cashea_voided_return_ves" numeric)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_business_read_access(p_business_id);
+
+  return query
+  with cashea_order_line as (
+    select
+      cashea_order.sale_id,
+      cashea_order.paid_today_usd,
+      round(cashea_order.paid_today_usd * cashea_order.exchange_rate, 2) as paid_today_ves,
+      cashea_order.financed_usd + cashea_order.initial_coupon_usd as receivable_usd,
+      round(
+        (cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate,
+        2
+      ) as receivable_ves,
+      cashea_order.sale_date = p_date
+        and (
+          cashea_order.status <> 'voided'
+          or (
+            cashea_order.void_reason = 'customer_return'
+            and (cashea_order.voided_at at time zone 'America/Caracas')::date > cashea_order.sale_date
+          )
+        ) as is_receivable,
+      cashea_order.status = 'voided'
+        and cashea_order.void_reason = 'customer_return'
+        and (cashea_order.voided_at at time zone 'America/Caracas')::date = p_date
+        and cashea_order.sale_date < p_date as is_voided_return
+    from public.cashea_orders cashea_order
+    where cashea_order.business_id = p_business_id
+      and (
+        cashea_order.sale_date = p_date
+        or (
+          cashea_order.status = 'voided'
+          and cashea_order.void_reason = 'customer_return'
+          and (cashea_order.voided_at at time zone 'America/Caracas')::date = p_date
+          and cashea_order.sale_date < p_date
+        )
+      )
+  ),
+  cashea_receivable_sales as (
+    select distinct line.sale_id
+    from cashea_order_line line
+    where line.is_receivable
+  ),
+  transaction_summary as (
+    select
+      (
+        count(distinct transaction_line.sale_id) filter (where transaction_line.sale_id is not null)
+        + count(*) filter (
+          where transaction_line.sale_id is null
+            and transaction_line.return_id is null
+        )
+        + count(distinct transaction_line.return_id) filter (where transaction_line.return_id is not null)
+      )::integer as billed_operations,
+      count(*)::integer as total_transactions,
+      coalesce(sum(transaction_line.quantity), 0)::integer as total_units_sold,
+      coalesce(
+        sum(transaction_line.total_usd) filter (
+          where transaction_line.sale_id is null
+            or not exists (
+              select 1
+              from cashea_receivable_sales crs
+              where crs.sale_id = transaction_line.sale_id
+            )
+        ),
+        0
+      )::numeric as non_cashea_total_usd,
+      coalesce(
+        sum(transaction_line.total_ves) filter (
+          where transaction_line.sale_id is null
+            or not exists (
+              select 1
+              from cashea_receivable_sales crs
+              where crs.sale_id = transaction_line.sale_id
+            )
+        ),
+        0
+      )::numeric as non_cashea_total_ves
+    from public.transactions transaction_line
+    where transaction_line.business_id = p_business_id
+      and transaction_line.date = p_date
+  ),
+  return_summary as (
+    select
+      count(*)::integer as total_returns,
+      coalesce(sum(customer_return.credit_usd), 0)::numeric as total_returns_usd,
+      coalesce(sum(customer_return.credit_ves), 0)::numeric as total_returns_ves
+    from public.returns customer_return
+    where customer_return.business_id = p_business_id
+      and customer_return.date = p_date
+  ),
+  cashea_summary as (
+    select
+      coalesce(sum(line.paid_today_usd) filter (where line.is_receivable), 0)::numeric as cashea_paid_today_usd,
+      coalesce(sum(line.paid_today_ves) filter (where line.is_receivable), 0)::numeric as cashea_paid_today_ves,
+      coalesce(sum(line.receivable_usd) filter (where line.is_receivable), 0)::numeric as cashea_receivable_usd,
+      coalesce(sum(line.receivable_ves) filter (where line.is_receivable), 0)::numeric as cashea_receivable_ves,
+      coalesce(sum(line.receivable_usd) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_usd,
+      coalesce(sum(line.receivable_ves) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_ves
+    from cashea_order_line line
+  )
+  select
+    transaction_summary.billed_operations,
+    transaction_summary.total_transactions,
+    transaction_summary.total_units_sold,
+    transaction_summary.non_cashea_total_usd
+      + cashea_summary.cashea_paid_today_usd
+      + cashea_summary.cashea_receivable_usd as total_usd,
+    transaction_summary.non_cashea_total_ves
+      + cashea_summary.cashea_paid_today_ves
+      + cashea_summary.cashea_receivable_ves as total_ves,
+    return_summary.total_returns,
+    return_summary.total_returns_usd,
+    return_summary.total_returns_ves,
+    transaction_summary.non_cashea_total_usd
+      + cashea_summary.cashea_paid_today_usd
+      - return_summary.total_returns_usd
+      + cashea_summary.cashea_voided_return_usd as net_usd,
+    transaction_summary.non_cashea_total_ves
+      + cashea_summary.cashea_paid_today_ves
+      - return_summary.total_returns_ves
+      + cashea_summary.cashea_voided_return_ves as net_ves,
+    cashea_summary.cashea_receivable_usd,
+    cashea_summary.cashea_receivable_ves,
+    cashea_summary.cashea_voided_return_usd,
+    cashea_summary.cashea_voided_return_ves
+  from transaction_summary
+  cross join return_summary
+  cross join cashea_summary;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") RETURNS TABLE("sale_date" "date", "orders_count" integer, "collected_count" integer)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_business_read_access(p_business_id);
+
+  return query
+  select
+    cashea_order.sale_date,
+    count(*)::integer,
+    (count(*) filter (where cashea_order.status = 'collected'))::integer
+  from public.cashea_orders cashea_order
+  where cashea_order.business_id = p_business_id
+    and cashea_order.status <> 'voided'
+    and (p_from is null or cashea_order.sale_date >= p_from)
+    and (p_to is null or cashea_order.sale_date <= p_to)
+  group by cashea_order.sale_date
+  order by cashea_order.sale_date;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_cashea_rates"("p_business_id" "uuid") RETURNS TABLE("service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select
+    coalesce(a.cashea_service_fee_pct, 4.00)::numeric(5,2),
+    coalesce(a.cashea_advance_fee_pct, 4.00)::numeric(5,2),
+    coalesce(a.cashea_iva_pct, 16.00)::numeric(5,2),
+    coalesce(a.cashea_islr_pct, 2.00)::numeric(5,2)
+  from (select p_business_id as business_id) target
+  left join public.app_settings a
+    on a.business_id = target.business_id
+$$;
+
+
+ALTER FUNCTION "private"."get_cashea_rates"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("financed_usd" numeric, "expected_net_usd" numeric, "orders_count" integer, "oldest_sale_date" "date", "initial_coupon_usd" numeric, "total_usd" numeric, "paid_today_usd" numeric, "service_fee_usd" numeric, "iva_usd" numeric, "islr_usd" numeric, "advance_discount_usd" numeric)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_business_read_access(p_business_id);
+
+  return query
+  select
+    coalesce(sum(g.financed_usd), 0),
+    coalesce(sum(g.expected_net_usd), 0),
+    coalesce(sum(g.orders_count), 0)::integer,
+    min(g.oldest_sale_date),
+    coalesce(sum(g.initial_coupon_usd), 0),
+    coalesce(sum(g.total_usd), 0),
+    coalesce(sum(g.paid_today_usd), 0),
+    coalesce(sum(g.service_fee_usd), 0),
+    coalesce(sum(g.iva_usd), 0),
+    coalesce(sum(g.islr_usd), 0),
+    coalesce(sum(g.advance_discount_usd), 0)
+  from private.cashea_pending_rate_groups(p_business_id, p_from, p_to) g;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_dashboard_daily_metrics"("p_business_id" "uuid") RETURNS TABLE("dashboard_date" "date", "total_billed_usd" numeric, "total_produced_usd" numeric, "returns_credit_usd" numeric, "billed_operations" integer, "units_sold" integer, "stock_units" integer, "products_in_stock" integer, "low_stock_products" integer, "exchange_rate" numeric, "exchange_rate_source" "public"."exchange_modes", "exchange_rate_updated_at" timestamp with time zone)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_dashboard_date date := (now() at time zone 'America/Caracas')::date;
+begin
+  if not private.has_business_access(p_business_id)
+    or not exists (
+      select 1
+      from public.businesses business
+      where business.id = p_business_id
+        and business.is_active
+    )
+  then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  return query
+  with cash_close_summary as (
+    select *
+    from private.get_cash_close_summary(p_business_id, v_dashboard_date)
+  ),
+  stock_summary as (
+    select
+      coalesce(sum(product.stock), 0)::integer as stock_units,
+      count(*) filter (where product.stock > 0)::integer as products_in_stock,
+      count(*) filter (where product.active and product.stock <= 3)::integer as low_stock_products
+    from public.products product
+    where product.business_id = p_business_id
+  ),
+  current_rate as (
+    select
+      rate.rate as exchange_rate,
+      rate.source as exchange_rate_source,
+      rate.updated_at as exchange_rate_updated_at
+    from public.exchange_rates rate
+    where rate.business_id = p_business_id
+    order by rate.updated_at desc
+    limit 1
+  )
+  select
+    v_dashboard_date,
+    cash_close_summary.total_usd,
+    cash_close_summary.net_usd,
+    cash_close_summary.total_returns_usd,
+    cash_close_summary.billed_operations,
+    cash_close_summary.total_units_sold,
+    stock_summary.stock_units,
+    stock_summary.products_in_stock,
+    stock_summary.low_stock_products,
+    current_rate.exchange_rate,
+    current_rate.exchange_rate_source,
+    current_rate.exchange_rate_updated_at
+  from cash_close_summary
+  cross join stock_summary
+  left join current_rate on true;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_dashboard_daily_metrics"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_anchor_date" "date" DEFAULT NULL::"date", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date") RETURNS TABLE("period" "text", "current_start" "date", "current_end" "date", "comparison_start" "date", "comparison_end" "date", "current_total_usd" numeric, "previous_total_usd" numeric, "current_operations" integer, "previous_operations" integer, "average_ticket_usd" numeric, "previous_average_ticket_usd" numeric, "bucket_index" integer, "bucket_label" "text", "bucket_start" "date", "bucket_end" "date", "is_available" boolean, "bucket_total_usd" numeric, "comparison_bucket_start" "date", "comparison_bucket_end" "date", "comparison_bucket_total_usd" numeric)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_anchor_date date := coalesce(p_anchor_date, (now() at time zone 'America/Caracas')::date);
+  v_current_start date;
+  v_current_end date := v_anchor_date;
+  v_comparison_start date;
+  v_comparison_end date;
+  v_duration_days integer;
+begin
+  if p_period not in ('today', 'week', 'month', 'custom') then
+    raise exception 'Período de facturación inválido';
+  end if;
+
+  if not private.has_business_access(p_business_id)
+    or not exists (
+      select 1
+      from public.businesses business
+      where business.id = p_business_id
+        and business.is_active
+    )
+  then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  if p_period = 'today' then
+    v_current_start := v_anchor_date;
+    v_comparison_start := v_anchor_date - 1;
+    v_comparison_end := v_comparison_start;
+  elsif p_period = 'week' then
+    v_current_start := v_anchor_date - (extract(isodow from v_anchor_date)::integer - 1);
+    v_comparison_start := v_current_start - 7;
+    v_comparison_end := v_comparison_start + (v_current_end - v_current_start);
+  elsif p_period = 'month' then
+    v_current_start := date_trunc('month', v_anchor_date)::date;
+    v_comparison_start := (v_current_start - interval '1 month')::date;
+    v_comparison_end := least(v_comparison_start + (v_current_end - v_current_start), v_current_start - 1);
+  else
+    if p_start_date is null or p_end_date is null then
+      raise exception 'Selecciona una fecha de inicio y una fecha de fin';
+    end if;
+    if p_end_date < p_start_date then
+      raise exception 'La fecha de fin no puede ser anterior al inicio';
+    end if;
+    if p_start_date > v_anchor_date or p_end_date > v_anchor_date then
+      raise exception 'El rango no puede incluir fechas futuras';
+    end if;
+
+    v_current_start := p_start_date;
+    v_current_end := p_end_date;
+    v_duration_days := v_current_end - v_current_start + 1;
+    v_comparison_end := v_current_start - 1;
+    v_comparison_start := v_comparison_end - (v_duration_days - 1);
+  end if;
+
+  return query
+  with bucket_definitions as (
+    select
+      definition.bucket_index,
+      definition.bucket_label,
+      definition.bucket_start,
+      definition.bucket_end,
+      definition.bucket_start <= v_anchor_date as is_available
+    from (
+      select 0, 'Hoy'::text, v_anchor_date, v_anchor_date
+      where p_period = 'today'
+
+      union all
+
+      select
+        day_offset,
+        (array['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'])[day_offset + 1],
+        v_current_start + day_offset,
+        v_current_start + day_offset
+      from generate_series(0, 6) day_offset
+      where p_period = 'week'
+
+      union all
+
+      select
+        group_index,
+        case when group_start = group_end then group_start::text else group_start::text || '–' || group_end::text end,
+        v_current_start + (group_start - 1),
+        v_current_start + (group_end - 1)
+      from (
+        select
+          group_index,
+          1 + group_index * 7 as group_start,
+          least(7 + group_index * 7, extract(day from (v_current_start + interval '1 month - 1 day'))::integer)
+            as group_end
+        from generate_series(0, 4) group_index
+      ) month_group
+      where p_period = 'month'
+        and group_start <= extract(day from (v_current_start + interval '1 month - 1 day'))::integer
+
+      union all
+
+      select
+        day_offset,
+        to_char(v_current_start + day_offset, 'DD/MM/YY'),
+        v_current_start + day_offset,
+        v_current_start + day_offset
+      from generate_series(0, coalesce(v_duration_days, 0) - 1) day_offset
+      where p_period = 'custom' and v_duration_days <= 7
+
+      union all
+
+      select
+        group_index,
+        case
+          when group_start = group_end then to_char(group_start, 'DD/MM/YY')
+          else to_char(group_start, 'DD/MM/YY') || '–' || to_char(group_end, 'DD/MM/YY')
+        end,
+        group_start,
+        group_end
+      from (
+        select
+          group_index,
+          v_current_start + group_index * 7 as group_start,
+          least(v_current_start + group_index * 7 + 6, v_current_end) as group_end
+        from generate_series(0, (coalesce(v_duration_days, 0) - 1) / 7) group_index
+      ) custom_group
+      where p_period = 'custom' and v_duration_days between 8 and 60
+
+      union all
+
+      select
+        (row_number() over (order by month_start) - 1)::integer,
+        to_char(month_start, 'MM/YYYY'),
+        greatest(month_start::date, v_current_start),
+        least((month_start + interval '1 month - 1 day')::date, v_current_end)
+      from generate_series(
+        date_trunc('month', v_current_start::timestamp),
+        date_trunc('month', v_current_end::timestamp),
+        interval '1 month'
+      ) month_start
+      where p_period = 'custom' and v_duration_days > 60
+    ) definition(bucket_index, bucket_label, bucket_start, bucket_end)
+  ),
+  comparable_buckets as (
+    select
+      bucket.*,
+      v_comparison_start + (bucket.bucket_start - v_current_start) as comparison_bucket_start,
+      least(
+        v_comparison_start + (bucket.bucket_end - v_current_start),
+        v_comparison_end
+      ) as comparison_bucket_end
+    from bucket_definitions bucket
+  ),
+  scoped_lines as (
+    select
+      transaction_line.date,
+      coalesce(transaction_line.total_usd, 0)::numeric as total_usd,
+      case
+        when transaction_line.sale_id is not null then 'sale:' || transaction_line.sale_id::text
+        when transaction_line.return_id is not null then 'return:' || transaction_line.return_id::text
+        else 'legacy:' || transaction_line.id::text
+      end as operation_key
+    from public.transactions transaction_line
+    where transaction_line.business_id = p_business_id
+      and transaction_line.date between least(v_comparison_start, v_current_start) and v_current_end
+  ),
+  period_summary as (
+    select
+      coalesce(sum(total_usd) filter (where date between v_current_start and v_current_end), 0)::numeric
+        as current_total_usd,
+      coalesce(sum(total_usd) filter (where date between v_comparison_start and v_comparison_end), 0)::numeric
+        as previous_total_usd,
+      count(distinct operation_key) filter (where date between v_current_start and v_current_end)::integer
+        as current_operations,
+      count(distinct operation_key) filter (where date between v_comparison_start and v_comparison_end)::integer
+        as previous_operations
+    from scoped_lines
+  )
+  select
+    p_period,
+    v_current_start,
+    v_current_end,
+    v_comparison_start,
+    v_comparison_end,
+    summary.current_total_usd,
+    summary.previous_total_usd,
+    summary.current_operations,
+    summary.previous_operations,
+    case when summary.current_operations = 0 then 0::numeric
+      else summary.current_total_usd / summary.current_operations end,
+    case when summary.previous_operations = 0 then 0::numeric
+      else summary.previous_total_usd / summary.previous_operations end,
+    bucket.bucket_index,
+    bucket.bucket_label,
+    bucket.bucket_start,
+    bucket.bucket_end,
+    bucket.is_available,
+    coalesce(current_bucket.total_usd, 0)::numeric,
+    bucket.comparison_bucket_start,
+    bucket.comparison_bucket_end,
+    coalesce(previous_bucket.total_usd, 0)::numeric
+  from period_summary summary
+  cross join comparable_buckets bucket
+  left join lateral (
+    select sum(line.total_usd)::numeric as total_usd
+    from scoped_lines line
+    where bucket.is_available
+      and line.date between bucket.bucket_start and least(bucket.bucket_end, v_anchor_date)
+  ) current_bucket on true
+  left join lateral (
+    select sum(line.total_usd)::numeric as total_usd
+    from scoped_lines line
+    where bucket.is_available
+      and bucket.comparison_bucket_start <= bucket.comparison_bucket_end
+      and line.date between bucket.comparison_bucket_start and bucket.comparison_bucket_end
+  ) previous_bucket on true
+  order by bucket.bucket_index;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_anchor_date" "date" DEFAULT NULL::"date", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date") RETURNS TABLE("rank" integer, "product_id" "uuid", "code" "text", "description" "text", "units" bigint, "gross_usd" numeric, "participation_percentage" numeric)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_rank_by not in ('units', 'gross_usd') then
+    raise exception 'Modo de ranking inválido';
+  end if;
+
+  return query
+  with period_bounds as (
+    select period.current_start, period.current_end
+    from private.get_dashboard_sales_period(
+      p_business_id, p_period, p_anchor_date, p_start_date, p_end_date
+    ) period
+    limit 1
+  ),
+  product_totals as (
+    select
+      product.id as product_id,
+      product.code::text as code,
+      product.description::text as description,
+      sum(transaction_line.quantity)::bigint as units,
+      sum(coalesce(transaction_line.total_usd, transaction_line.price_usd * transaction_line.quantity))::numeric
+        as gross_usd
+    from period_bounds period
+    join public.transactions transaction_line
+      on transaction_line.business_id = p_business_id
+      and transaction_line.date between period.current_start and period.current_end
+    join public.products product
+      on product.business_id = transaction_line.business_id
+      and product.id = transaction_line.product_id
+    group by product.id, product.code, product.description
+  ),
+  ranked_products as (
+    select
+      row_number() over (
+        order by
+          case when p_rank_by = 'units' then total.units end desc,
+          case when p_rank_by = 'units' then total.gross_usd end desc,
+          case when p_rank_by = 'gross_usd' then total.gross_usd end desc,
+          case when p_rank_by = 'gross_usd' then total.units end desc,
+          total.code,
+          total.product_id
+      )::integer as rank,
+      total.*,
+      case
+        when p_rank_by = 'units' and sum(total.units) over () > 0
+          then total.units::numeric * 100 / sum(total.units) over ()
+        when p_rank_by = 'gross_usd' and sum(total.gross_usd) over () > 0
+          then total.gross_usd * 100 / sum(total.gross_usd) over ()
+        else 0::numeric
+      end as participation_percentage
+    from product_totals total
+  )
+  select
+    ranked.rank,
+    ranked.product_id,
+    ranked.code,
+    ranked.description,
+    ranked.units,
+    ranked.gross_usd,
+    ranked.participation_percentage
+  from ranked_products ranked
+  order by ranked.rank
+  limit 10;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid" DEFAULT NULL::"uuid", "p_anchor_date" "date" DEFAULT NULL::"date") RETURNS TABLE("product_id" "uuid", "stagnant_since" "date", "stagnant_days" integer)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_anchor_date date := coalesce(p_anchor_date, (now() at time zone 'America/Caracas')::date);
+begin
+  if not private.has_business_access(p_business_id)
+    or not exists (
+      select 1
+      from public.businesses business
+      where business.id = p_business_id
+        and business.is_active
+    )
+  then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  return query
+  with movement_dates as (
+    select
+      movement.product_id,
+      max(movement.date) filter (where movement.type = 'exit') as last_commercial_exit,
+      min(movement.date) filter (
+        where movement.type in ('entry', 'return', 'edit')
+          and coalesce(movement.stock_before, 0) + movement.quantity > 0
+      ) as first_positive_stock
+    from public.inventory_movements movement
+    where movement.business_id = p_business_id
+      and (p_product_id is null or movement.product_id = p_product_id)
+    group by movement.product_id
+  )
+  select
+    movement.product_id,
+    coalesce(movement.last_commercial_exit, movement.first_positive_stock),
+    (
+      v_anchor_date - coalesce(movement.last_commercial_exit, movement.first_positive_stock) - 1
+    )::integer
+  from movement_dates movement
+  join public.products product
+    on product.id = movement.product_id
+   and product.business_id = p_business_id
+  where coalesce(movement.last_commercial_exit, movement.first_positive_stock) is not null;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 5, "p_anchor_date" "date" DEFAULT NULL::"date") RETURNS TABLE("alert_type" "text", "alert_rank" integer, "product_id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_anchor_date date := coalesce(p_anchor_date, (now() at time zone 'America/Caracas')::date);
+begin
+  if p_alert_type is not null and p_alert_type not in ('low_stock', 'stagnant') then
+    raise exception 'Estado de inventario inválido';
+  end if;
+
+  if p_limit is not null and p_limit < 1 then
+    raise exception 'El límite debe ser mayor que cero';
+  end if;
+
+  if not private.has_business_access(p_business_id)
+    or not exists (
+      select 1
+      from public.businesses business
+      where business.id = p_business_id
+        and business.is_active
+    )
+  then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  return query
+  with product_stagnation as (
+    select *
+    from private.get_product_stagnation(p_business_id, null, v_anchor_date)
+  ),
+  candidates as (
+    select
+      'low_stock'::text as alert_type,
+      product.id as product_id,
+      product.business_id,
+      product.code::text,
+      product.description::text,
+      product.stock,
+      product.price_usd,
+      product.active,
+      product.created_at,
+      product.updated_at,
+      null::date as stagnant_since,
+      null::integer as stagnant_days
+    from public.products product
+    where product.business_id = p_business_id
+      and product.active
+      and product.stock <= 3
+      and (p_alert_type is null or p_alert_type = 'low_stock')
+
+    union all
+
+    select
+      'stagnant'::text,
+      product.id,
+      product.business_id,
+      product.code::text,
+      product.description::text,
+      product.stock,
+      product.price_usd,
+      product.active,
+      product.created_at,
+      product.updated_at,
+      stagnation.stagnant_since,
+      stagnation.stagnant_days
+    from public.products product
+    join product_stagnation stagnation on stagnation.product_id = product.id
+    where product.business_id = p_business_id
+      and product.stock > 0
+      and stagnation.stagnant_days >= 30
+      and (p_alert_type is null or p_alert_type = 'stagnant')
+  ),
+  ranked as (
+    select
+      candidate.*,
+      row_number() over (
+        partition by candidate.alert_type
+        order by
+          case when candidate.alert_type = 'low_stock' then candidate.stock end,
+          case when candidate.alert_type = 'stagnant' then candidate.stagnant_since end,
+          candidate.code,
+          candidate.product_id
+      )::integer as alert_rank
+    from candidates candidate
+  )
+  select
+    ranked.alert_type,
+    ranked.alert_rank,
+    ranked.product_id,
+    ranked.business_id,
+    ranked.code,
+    ranked.description,
+    ranked.stock,
+    ranked.price_usd,
+    ranked.active,
+    ranked.created_at,
+    ranked.updated_at,
+    ranked.stagnant_since,
+    ranked.stagnant_days
+  from ranked
+  where p_limit is null or ranked.alert_rank <= p_limit
+  order by ranked.alert_type, ranked.alert_rank;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."get_unclosed_cash_close_days"("p_business_id" "uuid") RETURNS TABLE("date" "date", "billed_operations" integer, "total_transactions" integer, "total_units_sold" integer, "total_usd" numeric, "total_ves" numeric, "total_returns" integer, "total_returns_usd" numeric, "total_returns_ves" numeric, "net_usd" numeric, "net_ves" numeric, "cashea_receivable_usd" numeric, "cashea_receivable_ves" numeric, "cashea_voided_return_usd" numeric, "cashea_voided_return_ves" numeric)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if not private.has_business_access(p_business_id) then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  return query
+  select
+    sale_day.date,
+    summary.billed_operations,
+    summary.total_transactions,
+    summary.total_units_sold,
+    summary.total_usd,
+    summary.total_ves,
+    summary.total_returns,
+    summary.total_returns_usd,
+    summary.total_returns_ves,
+    summary.net_usd,
+    summary.net_ves,
+    summary.cashea_receivable_usd,
+    summary.cashea_receivable_ves,
+    summary.cashea_voided_return_usd,
+    summary.cashea_voided_return_ves
+  from (
+    select distinct transaction_line.date
+    from public.transactions transaction_line
+    where transaction_line.business_id = p_business_id
+      and transaction_line.date < (now() at time zone 'America/Caracas')::date
+  ) sale_day
+  cross join lateral private.get_cash_close_summary(p_business_id, sale_day.date) summary
+  where not exists (
+    select 1
+    from public.cash_closes cash_close
+    where cash_close.business_id = p_business_id
+      and cash_close.date = sale_day.date
+  )
+  order by sale_day.date desc;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_unclosed_cash_close_days"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."handle_new_user"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  insert into public.users (id, email, fullname, role, default_business_id)
+  values (
+    new.id,
+    new.email,
+    coalesce(
+      nullif(trim(new.raw_user_meta_data->>'fullname'), ''),
+      'employee' || nextval('public.new_user_fallback_seq')
+    ),
+    'employee',
+    (
+      select b.id
+      from public.businesses b
+      where b.is_active
+      order by b.created_at, b.id
+      limit 1
+    )
+  );
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."handle_new_user"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."has_business_access"("p_business_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select
+    (select auth.uid()) is not null
+    and private.has_operational_role()
+    and (
+      private.is_admin()
+      or exists (
+        select 1
+        from public.user_business_access uba
+        where uba.user_id = (select auth.uid())
+          and uba.business_id = p_business_id
+      )
+    )
+$$;
+
+
+ALTER FUNCTION "private"."has_business_access"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."has_operational_role"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(
+    private.is_active_user()
+    and private.current_user_role() in ('admin'::public.roles, 'employee'::public.roles),
+    false
+  )
+$$;
+
+
+ALTER FUNCTION "private"."has_operational_role"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."insert_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_sale_date date;
+  v_sale_created_at timestamptz;
+  v_sale_total_usd numeric;
+  v_exchange_rate numeric;
+  v_rates record;
+  v_total_usd numeric(12,2);
+  v_paid_today_usd numeric(12,2);
+  v_financed_usd numeric(12,2);
+  v_coupon_usd numeric(12,2);
+  v_initial_coupon_usd numeric(12,2);
+  v_order_id uuid;
+  v_constraint text;
+begin
+  perform private.validate_cashea_order_input(p_cashea);
+
+  select s.date, s.created_at
+  into v_sale_date, v_sale_created_at
+  from public.sales s
+  where s.business_id = p_business_id
+    and s.id = p_sale_id;
+
+  if not found then
+    raise exception 'Venta inexistente o perteneciente a otro negocio';
+  end if;
+
+  select coalesce(sum(t.total_usd), 0), max(t.exchange_rate)
+  into v_sale_total_usd, v_exchange_rate
+  from public.transactions t
+  where t.business_id = p_business_id
+    and t.sale_id = p_sale_id;
+
+  if v_exchange_rate is null then
+    raise exception 'La Venta no tiene Renglones';
+  end if;
+
+  v_total_usd := (p_cashea->>'total_usd')::numeric;
+  v_paid_today_usd := (p_cashea->>'paid_today_usd')::numeric;
+  v_financed_usd := (p_cashea->>'financed_usd')::numeric;
+  v_coupon_usd := coalesce((p_cashea->>'coupon_usd')::numeric, 0);
+  v_initial_coupon_usd := coalesce((p_cashea->>'initial_coupon_usd')::numeric, 0);
+
+  perform private.validate_cashea_receivable_cap(v_financed_usd, v_initial_coupon_usd, v_sale_total_usd);
+
+  perform 1 from public.businesses where id = p_business_id for share;
+
+  select * into v_rates from private.get_cashea_rates(p_business_id);
+
+  begin
+    insert into public.cashea_orders (
+      business_id,
+      sale_id,
+      sale_date,
+      exchange_rate,
+      order_number,
+      invoice_number,
+      coupon_usd,
+      initial_coupon_usd,
+      total_usd,
+      paid_today_usd,
+      financed_usd,
+      service_fee_pct,
+      advance_fee_pct,
+      iva_pct,
+      islr_pct,
+      expected_net_usd,
+      created_by,
+      created_at
+    )
+    values (
+      p_business_id,
+      p_sale_id,
+      v_sale_date,
+      v_exchange_rate,
+      btrim(p_cashea->>'order_number'),
+      btrim(p_cashea->>'invoice_number'),
+      v_coupon_usd,
+      v_initial_coupon_usd,
+      v_total_usd,
+      v_paid_today_usd,
+      v_financed_usd,
+      v_rates.service_fee_pct,
+      v_rates.advance_fee_pct,
+      v_rates.iva_pct,
+      v_rates.islr_pct,
+      private.cashea_expected_net(
+        v_total_usd,
+        v_financed_usd,
+        v_rates.service_fee_pct,
+        v_rates.advance_fee_pct,
+        v_rates.iva_pct,
+        v_rates.islr_pct,
+        v_initial_coupon_usd
+      ),
+      (select auth.uid()),
+      v_sale_created_at
+    )
+    returning id into v_order_id;
+  exception
+    when unique_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+
+      if v_constraint = 'cashea_orders_business_order_number_active_key' then
+        raise exception 'Ya existe una Orden Cashea con ese número en este negocio';
+      elsif v_constraint = 'cashea_orders_business_sale_active_key' then
+        raise exception 'Esta venta ya tiene una Orden Cashea';
+      end if;
+
+      raise;
+  end;
+
+  return v_order_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."insert_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."is_active_user"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(
+    exists (
+      select 1
+      from public.users u
+      where u.id = (select auth.uid())
+        and u.is_active
+    ),
+    false
+  )
+$$;
+
+
+ALTER FUNCTION "private"."is_active_user"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."is_admin"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(
+    private.current_user_role() = 'admin'::public.roles
+    and exists (
+      select 1
+      from public.users u
+      where u.id = (select auth.uid())
+        and u.is_active
+    ),
+    false
+  )
+$$;
+
+
+ALTER FUNCTION "private"."is_admin"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."log_product_entry"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_quantity integer;
+begin
+  if current_setting('app.suppress_log_entry', true) = 'true' then
+    return new;
+  end if;
+
+  if pg_trigger_depth() > 1 then
+    return new;
+  end if;
+
+  if v_actor is null then
+    raise exception 'Usuario no autenticado para registrar la entrada';
+  end if;
+
+  if not private.can_write_business(new.business_id) then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  if tg_op = 'INSERT' then
+    v_quantity := new.stock;
+  else
+    v_quantity := new.stock - old.stock;
+  end if;
+
+  if v_quantity > 0 then
+    insert into public.inventory_movements (
+      business_id,
+      type,
+      product_id,
+      quantity,
+      user_id,
+      date,
+      time,
+      created_at,
+      stock_before,
+      price_usd
+    )
+    values (
+      new.business_id,
+      'entry',
+      new.id,
+      v_quantity,
+      v_actor,
+      (now() at time zone 'America/Caracas')::date,
+      (now() at time zone 'America/Caracas')::time,
+      now(),
+      case when tg_op = 'INSERT' then 0 else old.stock end,
+      new.price_usd
+    );
+  end if;
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."log_product_entry"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_user_role public.roles;
+  v_return_id uuid;
+  v_credit_usd numeric(12,2) := 0;
+  v_credit_ves numeric(12,2) := 0;
+  v_new_total_usd numeric(12,2) := 0;
+  v_new_total_ves numeric(12,2) := 0;
+  v_diff_usd numeric(12,2) := 0;
+  v_diff_ves numeric(12,2) := 0;
+  v_return_type public.return_types;
+  v_item jsonb;
+  v_product_id uuid;
+  v_quantity integer;
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+begin
+  perform private.require_business_write_access(p_business_id);
+  v_user_role := private.current_user_role();
+
+  if p_exchange_rate is null or p_exchange_rate <= 0 then
+    raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
+  end if;
+
+  if p_returned_items is null
+     or jsonb_typeof(p_returned_items) <> 'array'
+     or jsonb_array_length(p_returned_items) = 0 then
+    raise exception 'Debe indicar al menos un producto devuelto';
+  end if;
+
+  if p_new_items is not null and jsonb_typeof(p_new_items) <> 'array' then
+    raise exception 'Los productos nuevos deben enviarse como una lista';
+  end if;
+
+  v_return_type := p_type::public.return_types;
+
+  for v_item in select value from jsonb_array_elements(p_returned_items) loop
+    v_product_id := (v_item->>'product_id')::uuid;
+    v_quantity := (v_item->>'quantity')::integer;
+
+    if v_quantity <= 0 then
+      raise exception 'Las cantidades deben ser mayores a cero';
+    end if;
+
+    if not exists (
+      select 1
+      from public.products p
+      where p.business_id = p_business_id
+        and p.id = v_product_id
+    ) then
+      raise exception 'Producto devuelto no pertenece al negocio';
+    end if;
+  end loop;
+
+  if p_new_items is not null then
+    for v_item in select value from jsonb_array_elements(p_new_items) loop
+      v_product_id := (v_item->>'product_id')::uuid;
+      v_quantity := (v_item->>'quantity')::integer;
+
+      if v_quantity <= 0 then
+        raise exception 'Las cantidades deben ser mayores a cero';
+      end if;
+
+      if not exists (
+        select 1
+        from public.products p
+        where p.business_id = p_business_id
+          and p.id = v_product_id
+          and p.active
+      ) then
+        raise exception 'Producto de cambio inexistente, inactivo o de otro negocio';
+      end if;
+    end loop;
+  end if;
+
+  select
+    coalesce(sum((item->>'price_usd')::numeric * (item->>'quantity')::integer), 0),
+    coalesce(sum((item->>'price_ves')::numeric * (item->>'quantity')::integer), 0)
+  into v_credit_usd, v_credit_ves
+  from jsonb_array_elements(p_returned_items) item;
+
+  if p_new_items is not null and jsonb_array_length(p_new_items) > 0 then
+    select
+      coalesce(sum((item->>'price_usd')::numeric * (item->>'quantity')::integer), 0),
+      coalesce(sum((item->>'price_ves')::numeric * (item->>'quantity')::integer), 0)
+    into v_new_total_usd, v_new_total_ves
+    from jsonb_array_elements(p_new_items) item;
+  end if;
+
+  v_diff_usd := v_new_total_usd - v_credit_usd;
+  v_diff_ves := v_new_total_ves - v_credit_ves;
+
+  if v_user_role = 'employee' then
+    if v_return_type = 'refund' then
+      raise exception 'Solo un administrador puede procesar devoluciones';
+    end if;
+
+    if v_diff_usd < 0 then
+      raise exception 'Solo un administrador puede procesar cambios con saldo a favor';
+    end if;
+  end if;
+
+  insert into public.returns (
+    business_id,
+    type,
+    credit_usd,
+    credit_ves,
+    difference_usd,
+    difference_ves,
+    exchange_rate,
+    user_id,
+    date,
+    time,
+    notes
+  )
+  values (
+    p_business_id,
+    v_return_type,
+    v_credit_usd,
+    v_credit_ves,
+    v_diff_usd,
+    v_diff_ves,
+    p_exchange_rate,
+    v_actor,
+    v_date,
+    v_time,
+    p_notes
+  )
+  returning id into v_return_id;
+
+  for v_item in select value from jsonb_array_elements(p_returned_items) loop
+    insert into public.return_items (
+      business_id,
+      return_id,
+      product_id,
+      quantity,
+      price_usd,
+      price_ves
+    )
+    values (
+      p_business_id,
+      v_return_id,
+      (v_item->>'product_id')::uuid,
+      (v_item->>'quantity')::integer,
+      (v_item->>'price_usd')::numeric,
+      (v_item->>'price_ves')::numeric
+    );
+  end loop;
+
+  if p_new_items is not null and jsonb_array_length(p_new_items) > 0 then
+    for v_item in select value from jsonb_array_elements(p_new_items) loop
+      insert into public.transactions (
+        business_id,
+        product_id,
+        quantity,
+        price_usd,
+        price_ves,
+        exchange_rate,
+        user_id,
+        date,
+        time,
+        return_id
+      )
+      values (
+        p_business_id,
+        (v_item->>'product_id')::uuid,
+        (v_item->>'quantity')::integer,
+        (v_item->>'price_usd')::numeric,
+        (v_item->>'price_ves')::numeric,
+        p_exchange_rate,
+        v_actor,
+        v_date,
+        v_time,
+        v_return_id
+      );
+    end loop;
+  end if;
+
+  return jsonb_build_object(
+    'id', v_return_id,
+    'business_id', p_business_id,
+    'type', v_return_type,
+    'credit_usd', v_credit_usd,
+    'credit_ves', v_credit_ves,
+    'difference_usd', v_diff_usd,
+    'difference_ves', v_diff_ves,
+    'exchange_rate', p_exchange_rate,
+    'date', v_date,
+    'time', v_time
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."process_return_item"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_return public.returns%rowtype;
+  v_product public.products%rowtype;
+begin
+  select *
+  into v_return
+  from public.returns
+  where business_id = new.business_id
+    and id = new.return_id;
+
+  if not found then
+    raise exception 'Devolución inexistente o perteneciente a otro negocio';
+  end if;
+
+  select *
+  into v_product
+  from public.products
+  where business_id = new.business_id
+    and id = new.product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto inexistente o perteneciente a otro negocio';
+  end if;
+
+  update public.products
+  set stock = stock + new.quantity,
+      updated_at = now()
+  where business_id = new.business_id
+    and id = new.product_id;
+
+  insert into public.inventory_movements (
+    business_id,
+    type,
+    product_id,
+    quantity,
+    user_id,
+    date,
+    time,
+    created_at,
+    return_id,
+    stock_before,
+    price_usd
+  )
+  values (
+    new.business_id,
+    'return',
+    new.product_id,
+    new.quantity,
+    v_return.user_id,
+    v_return.date,
+    v_return.time,
+    now(),
+    new.return_id,
+    v_product.stock,
+    v_product.price_usd
+  );
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."process_return_item"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."process_sale_transaction"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_product public.products%rowtype;
+begin
+  select *
+  into v_product
+  from public.products
+  where business_id = new.business_id
+    and id = new.product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto inexistente o perteneciente a otro negocio';
+  end if;
+
+  if v_product.stock < new.quantity then
+    raise exception 'Existencia insuficiente para el producto %', v_product.code;
+  end if;
+
+  update public.products
+  set stock = stock - new.quantity,
+      updated_at = now()
+  where business_id = new.business_id
+    and id = new.product_id;
+
+  insert into public.inventory_movements (
+    business_id,
+    type,
+    product_id,
+    quantity,
+    user_id,
+    date,
+    time,
+    created_at,
+    return_id,
+    stock_before,
+    price_usd
+  )
+  values (
+    new.business_id,
+    'exit',
+    new.product_id,
+    new.quantity,
+    new.user_id,
+    new.date,
+    new.time,
+    new.created_at,
+    new.return_id,
+    v_product.stock,
+    v_product.price_usd
+  );
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."process_sale_transaction"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_order_count integer := coalesce(cardinality(p_order_ids), 0);
+  v_found_count integer;
+  v_collected_count integer;
+  v_voided_count integer;
+  v_expected_net_usd numeric(12,2);
+  v_raw_implied_rate numeric;
+  v_implied_rate numeric(12,4);
+  v_deposit_id uuid;
+begin
+  perform private.require_business_admin_access(
+    p_business_id,
+    'Solo un administrador puede registrar un Depósito Cashea'
+  );
+
+  if v_order_count = 0 then
+    raise exception 'Selecciona al menos una Orden Cashea';
+  end if;
+
+  if (select count(distinct id) from unnest(p_order_ids) id) < v_order_count then
+    raise exception 'Una Orden Cashea está repetida en el depósito';
+  end if;
+
+  if p_received_ves is null or p_received_ves <= 0 then
+    raise exception 'Los bolívares recibidos deben ser mayores a cero';
+  end if;
+
+  if p_received_ves <> round(p_received_ves, 2) then
+    raise exception 'Los bolívares recibidos admiten como máximo dos decimales';
+  end if;
+
+  if p_received_ves >= 1000000000000 then
+    raise exception 'Los bolívares recibidos exceden el máximo permitido';
+  end if;
+
+  if p_applied_rate is not null then
+    if p_applied_rate <= 0 then
+      raise exception 'La tasa aplicada debe ser mayor a cero';
+    end if;
+
+    if p_applied_rate <> round(p_applied_rate, 4) then
+      raise exception 'La tasa aplicada admite como máximo cuatro decimales';
+    end if;
+
+    if p_applied_rate >= 100000000 then
+      raise exception 'La tasa aplicada excede el máximo permitido';
+    end if;
+  end if;
+
+  if p_deposit_date is null then
+    raise exception 'La fecha del depósito es requerida';
+  end if;
+
+  if p_deposit_date > private.business_today() then
+    raise exception 'La fecha del depósito no puede ser futura';
+  end if;
+
+  perform 1 from public.businesses where id = p_business_id for share;
+
+  with locked_orders as materialized (
+    select co.status
+    from public.cashea_orders co
+    where co.business_id = p_business_id
+      and co.id = any(p_order_ids)
+    order by co.id
+    for update
+  )
+  select
+    count(*),
+    count(*) filter (where status = 'collected'),
+    count(*) filter (where status = 'voided')
+  into v_found_count, v_collected_count, v_voided_count
+  from locked_orders;
+
+  if v_found_count < v_order_count then
+    raise exception 'Orden Cashea inexistente o perteneciente a otro negocio';
+  end if;
+
+  if v_collected_count > 0 then
+    raise exception 'Una de las Órdenes Cashea ya está cobrada';
+  end if;
+
+  if v_voided_count > 0 then
+    raise exception 'Una de las Órdenes Cashea está anulada';
+  end if;
+
+  select coalesce(sum(g.expected_net_usd), 0)
+  into v_expected_net_usd
+  from private.cashea_pending_rate_groups(p_business_id, p_order_ids => p_order_ids) g;
+
+  if v_expected_net_usd > 0 then
+    v_raw_implied_rate := nullif(round(p_received_ves / v_expected_net_usd, 4), 0);
+    if v_raw_implied_rate is not null and v_raw_implied_rate < 100000000 then
+      v_implied_rate := v_raw_implied_rate;
+    end if;
+  end if;
+
+  insert into public.cashea_deposits (
+    business_id,
+    deposit_date,
+    received_ves,
+    applied_rate,
+    expected_net_usd,
+    implied_rate,
+    difference_usd,
+    reference,
+    created_by
+  )
+  values (
+    p_business_id,
+    p_deposit_date,
+    p_received_ves,
+    p_applied_rate,
+    v_expected_net_usd,
+    v_implied_rate,
+    case when p_applied_rate is not null then v_expected_net_usd - round(p_received_ves / p_applied_rate, 2) end,
+    nullif(btrim(p_reference), ''),
+    (select auth.uid())
+  )
+  returning id into v_deposit_id;
+
+  update public.cashea_orders
+  set status = 'collected',
+      deposit_id = v_deposit_id,
+      collected_at = now()
+  where business_id = p_business_id
+    and id = any(p_order_ids);
+
+  return v_deposit_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."remember_cashea_order_deposit"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  insert into public.cashea_order_deposit_reversals (business_id, order_id, deposit_id, collected_at)
+  values (old.business_id, old.id, old.deposit_id, old.collected_at);
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."remember_cashea_order_deposit"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."require_business_admin_access"("p_business_id" "uuid", "p_error_message" "text" DEFAULT 'Solo un administrador puede realizar esta acción'::"text") RETURNS "void"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_business_write_access(p_business_id);
+
+  if not private.is_admin() then
+    raise exception '%', p_error_message;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."require_business_admin_access"("p_business_id" "uuid", "p_error_message" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."require_business_read_access"("p_business_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if not private.has_business_access(p_business_id)
+    or not exists (
+      select 1
+      from public.businesses b
+      where b.id = p_business_id
+        and b.is_active
+    )
+  then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."require_business_read_access"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."require_business_write_access"("p_business_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Usuario no autenticado';
+  end if;
+
+  if not private.has_operational_role() then
+    raise exception 'Rol sin permisos operativos';
+  end if;
+
+  if not private.can_write_business(p_business_id) then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."require_business_write_access"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_reverted_at timestamptz;
+  v_rates record;
+begin
+  perform private.require_business_admin_access(
+    p_business_id,
+    'Solo un administrador puede revertir un Depósito Cashea'
+  );
+
+  if nullif(btrim(p_note), '') is null then
+    raise exception 'La nota de la reversión es requerida';
+  end if;
+
+  perform 1 from public.businesses where id = p_business_id for share;
+
+  select d.reverted_at
+  into v_reverted_at
+  from public.cashea_deposits d
+  where d.business_id = p_business_id
+    and d.id = p_deposit_id
+  for update;
+
+  if not found then
+    raise exception 'Depósito Cashea inexistente o perteneciente a otro negocio';
+  end if;
+
+  if v_reverted_at is not null then
+    raise exception 'El Depósito Cashea ya está revertido';
+  end if;
+
+  select * into v_rates from private.get_cashea_rates(p_business_id);
+
+  with target_orders as (
+    select
+      o.id,
+      o.iva_pct is null as is_legacy,
+      case
+        when o.iva_pct is null
+          and o.initial_coupon_usd = 0
+          and o.coupon_usd > 0
+          and o.total_usd > o.coupon_usd
+          and o.paid_today_usd > 0
+        then least(o.coupon_usd, round(o.coupon_usd * o.paid_today_usd / (o.total_usd - o.coupon_usd), 2))
+        else 0::numeric
+      end as inferred_initial_coupon_usd
+    from public.cashea_orders o
+    where o.business_id = p_business_id
+      and o.deposit_id = p_deposit_id
+    order by o.id
+    for update
+  ),
+  reopened as (
+    select
+      t.id,
+      t.is_legacy,
+      case
+        when t.inferred_initial_coupon_usd < o.financed_usd then t.inferred_initial_coupon_usd
+        else 0::numeric
+      end as added_initial_coupon_usd
+    from target_orders t
+    join public.cashea_orders o on o.id = t.id
+  )
+  update public.cashea_orders o
+  set status = 'pending',
+      deposit_id = null,
+      collected_at = null,
+      iva_pct = case when r.is_legacy then v_rates.iva_pct else o.iva_pct end,
+      islr_pct = case when r.is_legacy then v_rates.islr_pct else o.islr_pct end,
+      initial_coupon_usd = case
+        when r.is_legacy then o.initial_coupon_usd + r.added_initial_coupon_usd
+        else o.initial_coupon_usd
+      end,
+      financed_usd = case
+        when r.is_legacy then o.financed_usd - r.added_initial_coupon_usd
+        else o.financed_usd
+      end,
+      expected_net_usd = case
+        when r.is_legacy then private.cashea_expected_net(
+          o.total_usd,
+          o.financed_usd - r.added_initial_coupon_usd,
+          o.service_fee_pct,
+          o.advance_fee_pct,
+          v_rates.iva_pct,
+          v_rates.islr_pct,
+          o.initial_coupon_usd + r.added_initial_coupon_usd
+        )
+        else o.expected_net_usd
+      end
+  from reopened r
+  where o.id = r.id;
+
+  update public.cashea_deposits
+  set reverted_at = now(),
+      reverted_by = (select auth.uid()),
+      revert_note = btrim(p_note)
+  where business_id = p_business_id
+    and id = p_deposit_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_product public.products%rowtype;
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+begin
+  perform private.require_business_write_access(p_business_id);
+
+  if not private.is_admin() then
+    raise exception 'Solo un administrador puede activar o desactivar productos';
+  end if;
+
+  select *
+  into v_product
+  from public.products
+  where business_id = p_business_id
+    and id = p_product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto no encontrado';
+  end if;
+
+  if v_product.active is not distinct from p_active then
+    return;
+  end if;
+
+  update public.products
+  set active = p_active,
+      updated_at = now()
+  where business_id = p_business_id
+    and id = p_product_id;
+
+  insert into public.inventory_movements (
+    business_id,
+    type,
+    product_id,
+    quantity,
+    user_id,
+    date,
+    time,
+    created_at
+  )
+  values (
+    p_business_id,
+    case
+      when p_active then 'activation'::public.movement_types
+      else 'deactivation'::public.movement_types
+    end,
+    p_product_id,
+    0,
+    v_actor,
+    v_date,
+    v_time,
+    now()
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."sync_stock_on_entry_movement"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_product public.products%rowtype;
+begin
+  if new.type <> 'entry' then
+    return new;
+  end if;
+
+  -- A movement emitted by log_product_entry already represents stock that is
+  -- present on the product; do not add it twice.
+  if pg_trigger_depth() > 1 then
+    return new;
+  end if;
+
+  select *
+  into v_product
+  from public.products
+  where business_id = new.business_id
+    and id = new.product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto inexistente o perteneciente a otro negocio';
+  end if;
+
+  if not v_product.active then
+    raise exception 'No se puede agregar existencia a un producto inactivo';
+  end if;
+
+  new.stock_before := v_product.stock;
+  new.price_usd := coalesce(new.price_usd, v_product.price_usd);
+
+  update public.products
+  set stock = stock + new.quantity,
+      updated_at = now()
+  where business_id = new.business_id
+    and id = new.product_id;
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."sync_stock_on_entry_movement"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_rates record;
+  v_iva_pct numeric(5,2);
+  v_islr_pct numeric(5,2);
+  v_recalculated integer := 0;
+begin
+  perform private.require_business_admin_access(
+    p_business_id,
+    'Solo un administrador puede cambiar las tasas de Cashea'
+  );
+
+  if p_service_fee_pct is null
+    or p_advance_fee_pct is null
+    or p_service_fee_pct not between 0 and 100
+    or p_advance_fee_pct not between 0 and 100
+    or (p_iva_pct is not null and p_iva_pct not between 0 and 100)
+    or (p_islr_pct is not null and p_islr_pct not between 0 and 100)
+  then
+    raise exception 'Las tasas de Cashea deben estar entre 0 y 100';
+  end if;
+
+  if p_service_fee_pct <> round(p_service_fee_pct, 2)
+    or p_advance_fee_pct <> round(p_advance_fee_pct, 2)
+    or (p_iva_pct is not null and p_iva_pct <> round(p_iva_pct, 2))
+    or (p_islr_pct is not null and p_islr_pct <> round(p_islr_pct, 2))
+  then
+    raise exception 'Las tasas de Cashea admiten como máximo dos decimales';
+  end if;
+
+  perform 1 from public.businesses where id = p_business_id for no key update;
+
+  select * into v_rates from private.get_cashea_rates(p_business_id);
+
+  insert into public.app_settings (
+    business_id,
+    cashea_service_fee_pct,
+    cashea_advance_fee_pct,
+    cashea_iva_pct,
+    cashea_islr_pct,
+    updated_by,
+    updated_at
+  )
+  values (
+    p_business_id,
+    p_service_fee_pct,
+    p_advance_fee_pct,
+    coalesce(p_iva_pct, v_rates.iva_pct),
+    coalesce(p_islr_pct, v_rates.islr_pct),
+    (select auth.uid()),
+    now()
+  )
+  on conflict (business_id) do update
+  set cashea_service_fee_pct = excluded.cashea_service_fee_pct,
+      cashea_advance_fee_pct = excluded.cashea_advance_fee_pct,
+      cashea_iva_pct = coalesce(p_iva_pct, app_settings.cashea_iva_pct),
+      cashea_islr_pct = coalesce(p_islr_pct, app_settings.cashea_islr_pct),
+      updated_by = excluded.updated_by,
+      updated_at = excluded.updated_at
+  returning cashea_iva_pct, cashea_islr_pct into v_iva_pct, v_islr_pct;
+
+  if coalesce(p_apply_to_pending, false) then
+    with locked_pending as (
+      select o.id
+      from public.cashea_orders o
+      where o.business_id = p_business_id
+        and o.status = 'pending'
+      order by o.id
+      for update
+    )
+    update public.cashea_orders o
+    set service_fee_pct = p_service_fee_pct,
+        advance_fee_pct = p_advance_fee_pct,
+        iva_pct = v_iva_pct,
+        islr_pct = v_islr_pct,
+        expected_net_usd = private.cashea_expected_net(
+          o.total_usd,
+          o.financed_usd,
+          p_service_fee_pct,
+          p_advance_fee_pct,
+          v_iva_pct,
+          v_islr_pct,
+          o.initial_coupon_usd
+        )
+    from locked_pending lp
+    where o.id = lp.id;
+
+    get diagnostics v_recalculated = row_count;
+  end if;
+
+  return v_recalculated;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "uuid"[]
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_business_ids uuid[];
+begin
+  select coalesce(array_agg(distinct business_id order by business_id), array[]::uuid[])
+  into v_business_ids
+  from unnest(coalesce(p_business_ids, array[]::uuid[])) as business_id;
+
+  if exists (
+    select 1
+    from unnest(v_business_ids) as business_id
+    left join public.businesses b on b.id = business_id and b.is_active
+    where b.id is null
+  ) then
+    raise exception 'Uno o más negocios no existen o están inactivos';
+  end if;
+
+  if p_default_business_id is null then
+    raise exception 'El negocio predeterminado es requerido';
+  end if;
+
+  if not exists (
+    select 1
+    from public.businesses b
+    where b.id = p_default_business_id
+      and b.is_active
+  ) then
+    raise exception 'El negocio predeterminado no existe o está inactivo';
+  end if;
+
+  if p_target_role <> 'admin'::public.roles then
+    if cardinality(v_business_ids) = 0 then
+      raise exception 'Un empleado activo debe tener al menos un negocio asignado';
+    end if;
+
+    if p_default_business_id <> all(v_business_ids) then
+      raise exception 'El negocio predeterminado debe pertenecer a los negocios asignados';
+    end if;
+  elsif cardinality(v_business_ids) > 0 and p_default_business_id <> all(v_business_ids) then
+    raise exception 'Si se asignan negocios a un administrador, el negocio predeterminado debe pertenecer a esa lista';
+  end if;
+
+  return v_business_ids;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."validate_cashea_order_input"("p_cashea" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_cashea is null or jsonb_typeof(p_cashea) <> 'object' then
+    raise exception 'Los datos de la Orden Cashea son requeridos';
+  end if;
+
+  if jsonb_typeof(p_cashea->'order_number') is distinct from 'string'
+    or jsonb_typeof(p_cashea->'invoice_number') is distinct from 'string'
+    or jsonb_typeof(p_cashea->'total_usd') is distinct from 'number'
+    or jsonb_typeof(p_cashea->'paid_today_usd') is distinct from 'number'
+    or jsonb_typeof(p_cashea->'financed_usd') is distinct from 'number'
+    or (
+      p_cashea ? 'coupon_usd'
+      and jsonb_typeof(p_cashea->'coupon_usd') not in ('number', 'null')
+    )
+    or (
+      p_cashea ? 'initial_coupon_usd'
+      and jsonb_typeof(p_cashea->'initial_coupon_usd') not in ('number', 'null')
+    )
+  then
+    raise exception 'La Orden Cashea debe incluir número de orden, número de factura y montos válidos';
+  end if;
+
+  perform private.validate_cashea_order_values(
+    p_cashea->>'order_number',
+    p_cashea->>'invoice_number',
+    (p_cashea->>'total_usd')::numeric,
+    (p_cashea->>'paid_today_usd')::numeric,
+    (p_cashea->>'financed_usd')::numeric,
+    coalesce((p_cashea->>'coupon_usd')::numeric, 0),
+    coalesce((p_cashea->>'initial_coupon_usd')::numeric, 0)
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "private"."validate_cashea_order_input"("p_cashea" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."validate_cashea_order_values"("p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_coupon_usd" numeric DEFAULT 0, "p_initial_coupon_usd" numeric DEFAULT 0) RETURNS "void"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_order_number text := btrim(p_order_number);
+  v_invoice_number text := btrim(p_invoice_number);
+  v_coupon_usd numeric := coalesce(p_coupon_usd, 0);
+  v_initial_coupon_usd numeric := coalesce(p_initial_coupon_usd, 0);
+begin
+  if p_order_number is null
+    or p_invoice_number is null
+    or p_total_usd is null
+    or p_paid_today_usd is null
+    or p_financed_usd is null
+  then
+    raise exception 'La Orden Cashea debe incluir número de orden, número de factura y montos válidos';
+  end if;
+
+  if char_length(v_order_number) not between 1 and 40 then
+    raise exception 'El número de orden Cashea es requerido y admite como máximo 40 caracteres';
+  end if;
+
+  if char_length(v_invoice_number) not between 1 and 40 then
+    raise exception 'El número de factura es requerido y admite como máximo 40 caracteres';
+  end if;
+
+  if p_total_usd <> round(p_total_usd, 2)
+    or p_paid_today_usd <> round(p_paid_today_usd, 2)
+    or p_financed_usd <> round(p_financed_usd, 2)
+    or v_coupon_usd <> round(v_coupon_usd, 2)
+    or v_initial_coupon_usd <> round(v_initial_coupon_usd, 2)
+  then
+    raise exception 'Los montos de la Orden Cashea admiten como máximo dos decimales';
+  end if;
+
+  if p_total_usd >= 10000000000
+    or p_paid_today_usd >= 10000000000
+    or p_financed_usd >= 10000000000
+    or v_coupon_usd >= 10000000000
+    or v_initial_coupon_usd >= 10000000000
+  then
+    raise exception 'Los montos de la Orden Cashea exceden el máximo permitido';
+  end if;
+
+  if p_total_usd <= 0 then
+    raise exception 'El total de la Orden Cashea debe ser mayor a 0';
+  end if;
+
+  if p_financed_usd <= 0 then
+    raise exception 'El Monto financiado debe ser mayor a 0';
+  end if;
+
+  if p_paid_today_usd < 0 then
+    raise exception 'La Inicial no puede ser negativa';
+  end if;
+
+  if v_coupon_usd < 0 or v_coupon_usd > p_total_usd then
+    raise exception 'El cupón de la Orden Cashea debe estar entre 0 y el total de la orden';
+  end if;
+
+  if v_initial_coupon_usd < 0 then
+    raise exception 'El cupón en cuota inicial no puede ser negativo';
+  end if;
+
+  if v_initial_coupon_usd > v_coupon_usd then
+    raise exception 'El cupón en cuota inicial no puede superar el cupón de la orden';
+  end if;
+
+  if abs(p_paid_today_usd + v_initial_coupon_usd + p_financed_usd - p_total_usd) > 0.01 then
+    if v_initial_coupon_usd > 0 then
+      raise exception 'Inicial más Cupón inicial más Monto financiado debe coincidir con el total de la Orden Cashea';
+    end if;
+    raise exception 'Inicial más Monto financiado debe coincidir con el total de la Orden Cashea';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."validate_cashea_order_values"("p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."validate_cashea_receivable_cap"("p_financed_usd" numeric, "p_initial_coupon_usd" numeric, "p_sale_total_usd" numeric) RETURNS "void"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_initial_coupon_usd numeric := coalesce(p_initial_coupon_usd, 0);
+begin
+  if p_financed_usd + v_initial_coupon_usd > p_sale_total_usd then
+    if v_initial_coupon_usd > 0 then
+      raise exception 'El Monto financiado más el cupón inicial no puede superar el total de la Venta';
+    end if;
+    raise exception 'El Monto financiado no puede superar el total de la Venta';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."validate_cashea_receivable_cap"("p_financed_usd" numeric, "p_initial_coupon_usd" numeric, "p_sale_total_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_status public.cashea_order_status;
+begin
+  perform private.require_business_admin_access(
+    p_business_id,
+    'Solo un administrador puede anular una Orden Cashea'
+  );
+
+  if p_reason is null then
+    raise exception 'El motivo de la anulación es requerido';
+  end if;
+
+  if nullif(btrim(p_note), '') is null then
+    raise exception 'La nota de la anulación es requerida';
+  end if;
+
+  select o.status
+  into v_status
+  from public.cashea_orders o
+  where o.business_id = p_business_id
+    and o.id = p_order_id
+  for update;
+
+  if not found then
+    raise exception 'Orden Cashea inexistente o perteneciente a otro negocio';
+  end if;
+
+  if v_status = 'collected' then
+    raise exception 'Una Orden Cashea Cobrada no se anula: primero revierte su depósito';
+  end if;
+
+  if v_status = 'voided' then
+    raise exception 'La Orden Cashea ya está anulada';
+  end if;
+
+  update public.cashea_orders
+  set status = 'voided',
+      voided_at = now(),
+      voided_by = (select auth.uid()),
+      void_reason = p_reason,
+      void_note = btrim(p_note)
+  where business_id = p_business_id
+    and id = p_order_id;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric DEFAULT NULL::numeric, "p_initial_coupon_usd" numeric DEFAULT NULL::numeric) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.adjust_cashea_order($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+$_$;
+
+
+ALTER FUNCTION "public"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.adjust_product_stock($1, $2, $3, $4, $5)
+$_$;
+
+
+ALTER FUNCTION "public"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "public"."users"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.admin_set_user_business_access($1, $2, $3)
+$_$;
+
+
+ALTER FUNCTION "public"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "public"."users"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.admin_update_user($1, $2, $3, $4, $5, $6)
+$_$;
+
+
+ALTER FUNCTION "public"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") RETURNS "uuid"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.attach_cashea_order($1, $2, $3)
+$_$;
+
+
+ALTER FUNCTION "public"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") RETURNS "uuid"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.create_cashea_sale($1, $2, $3, $4)
+$_$;
+
+
+ALTER FUNCTION "public"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) RETURNS "uuid"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.create_sale($1, $2, $3)
+$_$;
+
+
+ALTER FUNCTION "public"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying DEFAULT NULL::character varying, "p_description" character varying DEFAULT NULL::character varying, "p_price_usd" numeric DEFAULT NULL::numeric, "p_stock" integer DEFAULT NULL::integer) RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.edit_product($1, $2, $3, $4, $5, $6)
+$_$;
+
+
+ALTER FUNCTION "public"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."generate_daily_cash_close"("p_business_id" "uuid") RETURNS "public"."cash_closes"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.generate_daily_cash_close($1)
+$_$;
+
+
+ALTER FUNCTION "public"."generate_daily_cash_close"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date" DEFAULT NULL::"date") RETURNS TABLE("billed_operations" integer, "total_transactions" integer, "total_units_sold" integer, "total_usd" numeric, "total_ves" numeric, "total_returns" integer, "total_returns_usd" numeric, "total_returns_ves" numeric, "net_usd" numeric, "net_ves" numeric, "cashea_receivable_usd" numeric, "cashea_receivable_ves" numeric, "cashea_voided_return_usd" numeric, "cashea_voided_return_ves" numeric)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select *
+  from private.get_cash_close_summary(
+    p_business_id,
+    coalesce(p_date, (now() at time zone 'America/Caracas')::date)
+  )
+$$;
+
+
+ALTER FUNCTION "public"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("sale_date" "date", "orders_count" integer, "collected_count" integer)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.get_cashea_collection_status(p_business_id, p_from, p_to)
+$$;
+
+
+ALTER FUNCTION "public"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("financed_usd" numeric, "expected_net_usd" numeric, "orders_count" integer, "oldest_sale_date" "date", "initial_coupon_usd" numeric, "total_usd" numeric, "paid_today_usd" numeric, "service_fee_usd" numeric, "iva_usd" numeric, "islr_usd" numeric, "advance_discount_usd" numeric)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.get_cashea_receivable_summary(p_business_id, p_from, p_to)
+$$;
+
+
+ALTER FUNCTION "public"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_dashboard_daily_metrics"("p_business_id" "uuid") RETURNS TABLE("dashboard_date" "date", "total_billed_usd" numeric, "total_produced_usd" numeric, "returns_credit_usd" numeric, "billed_operations" integer, "units_sold" integer, "stock_units" integer, "products_in_stock" integer, "low_stock_products" integer, "exchange_rate" numeric, "exchange_rate_source" "public"."exchange_modes", "exchange_rate_updated_at" timestamp with time zone)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select *
+  from private.get_dashboard_daily_metrics(p_business_id)
+$$;
+
+
+ALTER FUNCTION "public"."get_dashboard_daily_metrics"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text" DEFAULT 'week'::"text", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date") RETURNS TABLE("period" "text", "current_start" "date", "current_end" "date", "comparison_start" "date", "comparison_end" "date", "current_total_usd" numeric, "previous_total_usd" numeric, "current_operations" integer, "previous_operations" integer, "average_ticket_usd" numeric, "previous_average_ticket_usd" numeric, "bucket_index" integer, "bucket_label" "text", "bucket_start" "date", "bucket_end" "date", "is_available" boolean, "bucket_total_usd" numeric, "comparison_bucket_start" "date", "comparison_bucket_end" "date", "comparison_bucket_total_usd" numeric)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select *
+  from private.get_dashboard_sales_period(p_business_id, p_period, null, p_start_date, p_end_date)
+$$;
+
+
+ALTER FUNCTION "public"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_start_date" "date", "p_end_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text" DEFAULT 'week'::"text", "p_rank_by" "text" DEFAULT 'units'::"text", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date") RETURNS TABLE("rank" integer, "product_id" "uuid", "code" "text", "description" "text", "units" bigint, "gross_usd" numeric, "participation_percentage" numeric)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select *
+  from private.get_dashboard_top_products(
+    p_business_id, p_period, p_rank_by, null, p_start_date, p_end_date
+  )
+$$;
+
+
+ALTER FUNCTION "public"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_start_date" "date", "p_end_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date", "p_show_all" boolean DEFAULT false) RETURNS TABLE("id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "type" "public"."movement_types", "quantity" integer, "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "return_id" "uuid", "stock_before" integer, "price_usd" numeric, "price_usd_before" numeric, "description_before" "text", "adjustment_reason" "text", "user_fullname" "text")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  with date_bounds as (
+    select
+      case
+        when p_show_all then null
+        else coalesce(p_start_date, (now() at time zone 'America/Caracas')::date - 29)
+      end as start_date,
+      case
+        when p_show_all then null
+        else coalesce(p_end_date, (now() at time zone 'America/Caracas')::date)
+      end as end_date
+  )
+  select
+    movement.id,
+    movement.business_id,
+    movement.product_id,
+    movement.user_id,
+    movement.type,
+    movement.quantity,
+    movement.date,
+    movement.time,
+    movement.created_at,
+    movement.return_id,
+    movement.stock_before,
+    movement.price_usd,
+    movement.price_usd_before,
+    movement.description_before,
+    movement.adjustment_reason,
+    movement_user.fullname
+  from public.inventory_movements movement
+  join public.users movement_user on movement_user.id = movement.user_id
+  cross join date_bounds
+  where movement.business_id = p_business_id
+    and movement.product_id = p_product_id
+    and (date_bounds.start_date is null or movement.date >= date_bounds.start_date)
+    and (date_bounds.end_date is null or movement.date <= date_bounds.end_date)
+  order by movement.created_at desc nulls last, movement.id desc;
+$$;
+
+
+ALTER FUNCTION "public"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid") RETURNS TABLE("stagnant_since" "date", "stagnant_days" integer)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select stagnation.stagnant_since, stagnation.stagnant_days
+  from private.get_product_stagnation(p_business_id, p_product_id, null) stagnation
+  where stagnation.product_id = p_product_id
+$$;
+
+
+ALTER FUNCTION "public"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 5, "p_created_date" "date" DEFAULT NULL::"date") RETURNS TABLE("alert_type" "text", "alert_rank" integer, "product_id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select alerts.*
+  from private.get_product_stock_alerts(p_business_id, p_alert_type, p_limit, null) alerts
+  where p_created_date is null
+    or (alerts.created_at at time zone 'America/Caracas')::date = p_created_date
+$$;
+
+
+ALTER FUNCTION "public"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_created_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") RETURNS TABLE("date" "date", "billed_operations" integer, "total_transactions" integer, "total_units_sold" integer, "total_usd" numeric, "total_ves" numeric, "total_returns" integer, "total_returns_usd" numeric, "total_returns_ves" numeric, "net_usd" numeric, "net_ves" numeric, "cashea_receivable_usd" numeric, "cashea_receivable_ves" numeric, "cashea_voided_return_usd" numeric, "cashea_voided_return_ves" numeric)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.get_unclosed_cash_close_days(p_business_id)
+$$;
+
+
+ALTER FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_exchange_rate" numeric DEFAULT NULL::numeric, "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.process_return($1, $2, $3, $4, $5, $6)
+$_$;
+
+
+ALTER FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS "uuid"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.register_cashea_deposit($1, $2, $3, $4, $5, $6)
+$_$;
+
+
+ALTER FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.revert_cashea_deposit($1, $2, $3)
+$_$;
+
+
+ALTER FUNCTION "public"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.set_product_active($1, $2, $3)
+$_$;
+
+
+ALTER FUNCTION "public"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean DEFAULT false, "p_iva_pct" numeric DEFAULT NULL::numeric, "p_islr_pct" numeric DEFAULT NULL::numeric) RETURNS integer
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.update_cashea_settings($1, $2, $3, $4, $5, $6)
+$_$;
+
+
+ALTER FUNCTION "public"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.void_cashea_order($1, $2, $3, $4)
+$_$;
+
+
+ALTER FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."app_settings" (
+    "exchange_rate_mode" "public"."exchange_modes" DEFAULT 'manual'::"public"."exchange_modes",
+    "updated_by" "uuid",
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "business_id" "uuid" NOT NULL,
+    "cashea_service_fee_pct" numeric(5,2) DEFAULT 4.00 NOT NULL,
+    "cashea_advance_fee_pct" numeric(5,2) DEFAULT 4.00 NOT NULL,
+    "cashea_iva_pct" numeric(5,2) DEFAULT 16 NOT NULL,
+    "cashea_islr_pct" numeric(5,2) DEFAULT 2 NOT NULL,
+    CONSTRAINT "app_settings_cashea_advance_fee_pct_check" CHECK ((("cashea_advance_fee_pct" >= (0)::numeric) AND ("cashea_advance_fee_pct" <= (100)::numeric))),
+    CONSTRAINT "app_settings_cashea_islr_pct_check" CHECK ((("cashea_islr_pct" >= (0)::numeric) AND ("cashea_islr_pct" <= (100)::numeric))),
+    CONSTRAINT "app_settings_cashea_iva_pct_check" CHECK ((("cashea_iva_pct" >= (0)::numeric) AND ("cashea_iva_pct" <= (100)::numeric))),
+    CONSTRAINT "app_settings_cashea_service_fee_pct_check" CHECK ((("cashea_service_fee_pct" >= (0)::numeric) AND ("cashea_service_fee_pct" <= (100)::numeric)))
+);
+
+
+ALTER TABLE "public"."app_settings" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."businesses" (
+    "id" "uuid" NOT NULL,
+    "name" character varying(120) NOT NULL,
+    "slug" character varying(80) NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."businesses" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."cash_close_previous_versions" (
+    "id" bigint NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "date" "date" NOT NULL,
+    "closed_by" "uuid" NOT NULL,
+    "closed_at" timestamp with time zone
+);
+
+
+ALTER TABLE "public"."cash_close_previous_versions" OWNER TO "postgres";
+
+
+ALTER TABLE "public"."cash_close_previous_versions" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "public"."cash_close_previous_versions_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."cashea_deposits" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "deposit_date" "date" NOT NULL,
+    "received_ves" numeric(14,2) NOT NULL,
+    "applied_rate" numeric(12,4),
+    "expected_net_usd" numeric(12,2) NOT NULL,
+    "implied_rate" numeric(12,4),
+    "difference_usd" numeric(12,2),
+    "reference" "text",
+    "reverted_at" timestamp with time zone,
+    "reverted_by" "uuid",
+    "revert_note" "text",
+    "created_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "cashea_deposits_applied_rate_check" CHECK ((("applied_rate" IS NULL) OR ("applied_rate" > (0)::numeric))),
+    CONSTRAINT "cashea_deposits_difference_requires_rate_check" CHECK ((("difference_usd" IS NULL) OR ("applied_rate" IS NOT NULL))),
+    CONSTRAINT "cashea_deposits_implied_rate_check" CHECK ((("implied_rate" IS NULL) OR ("implied_rate" > (0)::numeric))),
+    CONSTRAINT "cashea_deposits_received_ves_check" CHECK (("received_ves" > (0)::numeric)),
+    CONSTRAINT "cashea_deposits_reference_check" CHECK ((("reference" IS NULL) OR (("btrim"("reference") <> ''::"text") AND ("reference" = "btrim"("reference"))))),
+    CONSTRAINT "cashea_deposits_revert_check" CHECK (((("reverted_at" IS NULL) AND ("reverted_by" IS NULL) AND ("revert_note" IS NULL)) OR (("reverted_at" IS NOT NULL) AND ("reverted_by" IS NOT NULL) AND ("revert_note" IS NOT NULL) AND ("btrim"("revert_note") <> ''::"text"))))
+);
+
+
+ALTER TABLE "public"."cashea_deposits" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."cashea_order_adjustments" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "previous_order_number" "text" NOT NULL,
+    "new_order_number" "text" NOT NULL,
+    "previous_invoice_number" "text" NOT NULL,
+    "new_invoice_number" "text" NOT NULL,
+    "previous_total_usd" numeric(12,2) NOT NULL,
+    "new_total_usd" numeric(12,2) NOT NULL,
+    "previous_paid_today_usd" numeric(12,2) NOT NULL,
+    "new_paid_today_usd" numeric(12,2) NOT NULL,
+    "previous_financed_usd" numeric(12,2) NOT NULL,
+    "new_financed_usd" numeric(12,2) NOT NULL,
+    "note" "text" NOT NULL,
+    "created_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "previous_coupon_usd" numeric(12,2),
+    "new_coupon_usd" numeric(12,2),
+    "previous_initial_coupon_usd" numeric(12,2),
+    "new_initial_coupon_usd" numeric(12,2),
+    CONSTRAINT "cashea_order_adjustments_coupon_usd_check" CHECK (((("previous_coupon_usd" IS NULL) OR ("previous_coupon_usd" >= (0)::numeric)) AND (("new_coupon_usd" IS NULL) OR ("new_coupon_usd" >= (0)::numeric)))),
+    CONSTRAINT "cashea_order_adjustments_note_check" CHECK (("btrim"("note") <> ''::"text"))
+);
+
+
+ALTER TABLE "public"."cashea_order_adjustments" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."cashea_order_deposit_reversals" (
+    "business_id" "uuid" NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "deposit_id" "uuid" NOT NULL,
+    "collected_at" timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE "public"."cashea_order_deposit_reversals" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "sale_id" "uuid" NOT NULL,
+    "sale_date" "date" NOT NULL,
+    "exchange_rate" numeric(12,4) NOT NULL,
+    "order_number" "text" NOT NULL,
+    "invoice_number" "text" NOT NULL,
+    "total_usd" numeric(12,2) NOT NULL,
+    "paid_today_usd" numeric(12,2) NOT NULL,
+    "financed_usd" numeric(12,2) NOT NULL,
+    "service_fee_pct" numeric(5,2) NOT NULL,
+    "advance_fee_pct" numeric(5,2) NOT NULL,
+    "expected_net_usd" numeric(12,2) NOT NULL,
+    "status" "public"."cashea_order_status" DEFAULT 'pending'::"public"."cashea_order_status" NOT NULL,
+    "deposit_id" "uuid",
+    "collected_at" timestamp with time zone,
+    "voided_at" timestamp with time zone,
+    "voided_by" "uuid",
+    "void_reason" "public"."cashea_void_reason",
+    "void_note" "text",
+    "created_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "attached_at" timestamp with time zone,
+    "iva_pct" numeric(5,2) DEFAULT 16,
+    "islr_pct" numeric(5,2) DEFAULT 2,
+    "advance_discount_usd" numeric(12,2) GENERATED ALWAYS AS ("private"."cashea_advance_discount"("financed_usd", "advance_fee_pct")) STORED NOT NULL,
+    "initial_coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT "cashea_orders_amounts_sum_check" CHECK (("abs"(((("paid_today_usd" + "initial_coupon_usd") + "financed_usd") - "total_usd")) <= 0.01)),
+    CONSTRAINT "cashea_orders_coupon_usd_check" CHECK (((("coupon_usd" >= (0)::numeric) AND ("coupon_usd" <= "total_usd")) AND ("coupon_usd" = "round"("coupon_usd", 2)))),
+    CONSTRAINT "cashea_orders_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
+    CONSTRAINT "cashea_orders_fee_pct_check" CHECK (((("service_fee_pct" >= (0)::numeric) AND ("service_fee_pct" <= (100)::numeric)) AND (("advance_fee_pct" >= (0)::numeric) AND ("advance_fee_pct" <= (100)::numeric)))),
+    CONSTRAINT "cashea_orders_financed_usd_check" CHECK (("financed_usd" > (0)::numeric)),
+    CONSTRAINT "cashea_orders_initial_coupon_usd_check" CHECK ((("initial_coupon_usd" >= (0)::numeric) AND ("initial_coupon_usd" <= "coupon_usd") AND ("initial_coupon_usd" = "round"("initial_coupon_usd", 2)))),
+    CONSTRAINT "cashea_orders_invoice_number_check" CHECK ((("invoice_number" = "btrim"("invoice_number")) AND (("char_length"("invoice_number") >= 1) AND ("char_length"("invoice_number") <= 40)))),
+    CONSTRAINT "cashea_orders_islr_pct_check" CHECK ((("islr_pct" >= (0)::numeric) AND ("islr_pct" <= (100)::numeric))),
+    CONSTRAINT "cashea_orders_iva_pct_check" CHECK ((("iva_pct" >= (0)::numeric) AND ("iva_pct" <= (100)::numeric))),
+    CONSTRAINT "cashea_orders_order_number_check" CHECK ((("order_number" = "btrim"("order_number")) AND (("char_length"("order_number") >= 1) AND ("char_length"("order_number") <= 40)))),
+    CONSTRAINT "cashea_orders_paid_today_usd_check" CHECK (("paid_today_usd" >= (0)::numeric)),
+    CONSTRAINT "cashea_orders_status_check" CHECK (((("status" = 'pending'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'collected'::"public"."cashea_order_status") AND ("deposit_id" IS NOT NULL) AND ("collected_at" IS NOT NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NOT NULL) AND ("voided_by" IS NOT NULL) AND ("void_reason" IS NOT NULL) AND ("void_note" IS NOT NULL) AND ("btrim"("void_note") <> ''::"text")))),
+    CONSTRAINT "cashea_orders_tax_rates_check" CHECK (((("iva_pct" IS NOT NULL) AND ("islr_pct" IS NOT NULL)) OR (("status" <> 'pending'::"public"."cashea_order_status") AND ("iva_pct" IS NULL) AND ("islr_pct" IS NULL)))),
+    CONSTRAINT "cashea_orders_total_usd_check" CHECK (("total_usd" > (0)::numeric))
+);
+
+
+ALTER TABLE "public"."cashea_orders" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."paid_today_usd" IS 'Inicial (GLOSSARY.md): importe pagado directamente por el cliente a la tienda al realizar la Venta Cashea. El nombre histórico de columna paid_today_usd se mantiene por compatibilidad.';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."advance_fee_pct" IS 'Porcentaje de descuento sobre el Monto financiado (nombre histórico advance_fee_pct conservado por compatibilidad).';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."coupon_usd" IS 'Importe total del cupón o beneficio aplicado a la Orden Cashea (informativo; incluye la porción en cuota inicial y en cuotas futuras).';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."initial_coupon_usd" IS 'Porción del cupón que Cashea cubre en la cuota inicial y reembolsa a la tienda sin comisión de adelanto; forma parte del Por cobrar Cashea junto con financed_usd.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."exchange_rates" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "rate" numeric(12,4) NOT NULL,
+    "source" "public"."exchange_modes" NOT NULL,
+    "updated_by" "uuid",
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "business_id" "uuid" NOT NULL,
+    CONSTRAINT "exchange_rates_rate_check" CHECK (("rate" > (0)::numeric))
+);
+
+
+ALTER TABLE "public"."exchange_rates" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."inventory_movements" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "type" "public"."movement_types" NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "quantity" integer NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "return_id" "uuid",
+    "stock_before" integer,
+    "price_usd" numeric(12,2),
+    "price_usd_before" numeric(12,2),
+    "description_before" "text",
+    "business_id" "uuid" NOT NULL,
+    "adjustment_reason" "text",
+    CONSTRAINT "inventory_movements_adjustment_reason_length_check" CHECK ((("adjustment_reason" IS NULL) OR (("char_length"("btrim"("adjustment_reason")) >= 3) AND ("char_length"("btrim"("adjustment_reason")) <= 240)))),
+    CONSTRAINT "inventory_movements_adjustment_reason_type_check" CHECK ((("adjustment_reason" IS NULL) OR ("type" = 'edit'::"public"."movement_types"))),
+    CONSTRAINT "inventory_movements_quantity_check" CHECK ((("quantity" > 0) OR ("type" = ANY (ARRAY['edit'::"public"."movement_types", 'activation'::"public"."movement_types", 'deactivation'::"public"."movement_types"]))))
+);
+
+
+ALTER TABLE "public"."inventory_movements" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."inventory_movements"."adjustment_reason" IS 'Motivo operativo obligatorio para los ajustes manuales de existencias.';
+
+
+
+CREATE SEQUENCE IF NOT EXISTS "public"."new_user_fallback_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE "public"."new_user_fallback_seq" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."products" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "code" character varying(20) NOT NULL,
+    "description" character varying(120) NOT NULL,
+    "stock" integer NOT NULL,
+    "price_usd" numeric(12,2) NOT NULL,
+    "active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "business_id" "uuid" NOT NULL,
+    CONSTRAINT "products_price_usd_check" CHECK (("price_usd" >= (0)::numeric)),
+    CONSTRAINT "products_stock_check" CHECK (("stock" >= 0))
+);
+
+
+ALTER TABLE "public"."products" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."return_items" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "return_id" "uuid" NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "quantity" integer NOT NULL,
+    "price_usd" numeric(12,2) NOT NULL,
+    "price_ves" numeric(12,2) NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    CONSTRAINT "return_items_price_usd_check" CHECK (("price_usd" > (0)::numeric)),
+    CONSTRAINT "return_items_price_ves_check" CHECK (("price_ves" > (0)::numeric)),
+    CONSTRAINT "return_items_quantity_check" CHECK (("quantity" > 0))
+);
+
+
+ALTER TABLE "public"."return_items" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."returns" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "type" "public"."return_types" NOT NULL,
+    "credit_usd" numeric(12,2) NOT NULL,
+    "credit_ves" numeric(12,2) NOT NULL,
+    "difference_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "difference_ves" numeric(12,2) DEFAULT 0 NOT NULL,
+    "exchange_rate" numeric(12,4) NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "notes" "text",
+    "business_id" "uuid" NOT NULL,
+    CONSTRAINT "returns_credit_usd_check" CHECK (("credit_usd" >= (0)::numeric)),
+    CONSTRAINT "returns_credit_ves_check" CHECK (("credit_ves" >= (0)::numeric)),
+    CONSTRAINT "returns_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric))
+);
+
+
+ALTER TABLE "public"."returns" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."sales" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."sales" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."transactions" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "quantity" integer NOT NULL,
+    "price_usd" numeric(12,2) NOT NULL,
+    "price_ves" numeric(12,2) NOT NULL,
+    "exchange_rate" numeric(12,4) NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "total_usd" numeric(12,2) GENERATED ALWAYS AS (("price_usd" * ("quantity")::numeric)) STORED,
+    "total_ves" numeric(12,2) GENERATED ALWAYS AS (("price_ves" * ("quantity")::numeric)) STORED,
+    "return_id" "uuid",
+    "business_id" "uuid" NOT NULL,
+    "sale_id" "uuid",
+    CONSTRAINT "transactions_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
+    CONSTRAINT "transactions_price_usd_check" CHECK (("price_usd" > (0)::numeric)),
+    CONSTRAINT "transactions_price_ves_check" CHECK (("price_ves" > (0)::numeric)),
+    CONSTRAINT "transactions_quantity_check" CHECK (("quantity" > 0)),
+    CONSTRAINT "transactions_sale_or_return_check" CHECK ((("sale_id" IS NULL) OR ("return_id" IS NULL)))
+);
+
+
+ALTER TABLE "public"."transactions" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."user_business_access" (
+    "user_id" "uuid" NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."user_business_access" OWNER TO "postgres";
+
+
+ALTER TABLE ONLY "public"."app_settings"
+    ADD CONSTRAINT "app_settings_pkey" PRIMARY KEY ("business_id");
+
+
+
+ALTER TABLE ONLY "public"."businesses"
+    ADD CONSTRAINT "businesses_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."businesses"
+    ADD CONSTRAINT "businesses_slug_key" UNIQUE ("slug");
+
+
+
+ALTER TABLE ONLY "public"."cash_close_previous_versions"
+    ADD CONSTRAINT "cash_close_previous_versions_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."cash_closes"
+    ADD CONSTRAINT "cash_closes_business_date_key" UNIQUE ("business_id", "date");
+
+
+
+ALTER TABLE ONLY "public"."cash_closes"
+    ADD CONSTRAINT "cash_closes_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_deposits"
+    ADD CONSTRAINT "cashea_deposits_business_id_id_key" UNIQUE ("business_id", "id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_deposits"
+    ADD CONSTRAINT "cashea_deposits_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_order_adjustments"
+    ADD CONSTRAINT "cashea_order_adjustments_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_order_deposit_reversals"
+    ADD CONSTRAINT "cashea_order_deposit_reversals_pkey" PRIMARY KEY ("business_id", "order_id", "deposit_id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_orders"
+    ADD CONSTRAINT "cashea_orders_business_id_id_key" UNIQUE ("business_id", "id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_orders"
+    ADD CONSTRAINT "cashea_orders_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."exchange_rates"
+    ADD CONSTRAINT "exchange_rates_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."inventory_movements"
+    ADD CONSTRAINT "inventory_movements_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."products"
+    ADD CONSTRAINT "products_business_code_key" UNIQUE ("business_id", "code");
+
+
+
+ALTER TABLE ONLY "public"."products"
+    ADD CONSTRAINT "products_business_id_id_key" UNIQUE ("business_id", "id");
+
+
+
+ALTER TABLE ONLY "public"."products"
+    ADD CONSTRAINT "products_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."return_items"
+    ADD CONSTRAINT "return_items_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."returns"
+    ADD CONSTRAINT "returns_business_id_id_key" UNIQUE ("business_id", "id");
+
+
+
+ALTER TABLE ONLY "public"."returns"
+    ADD CONSTRAINT "returns_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."sales"
+    ADD CONSTRAINT "sales_business_id_id_key" UNIQUE ("business_id", "id");
+
+
+
+ALTER TABLE ONLY "public"."sales"
+    ADD CONSTRAINT "sales_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."transactions"
+    ADD CONSTRAINT "transactions_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."user_business_access"
+    ADD CONSTRAINT "user_business_access_pkey" PRIMARY KEY ("user_id", "business_id");
+
+
+
+ALTER TABLE ONLY "public"."users"
+    ADD CONSTRAINT "users_email_key" UNIQUE ("email");
+
+
+
+ALTER TABLE ONLY "public"."users"
+    ADD CONSTRAINT "users_pkey" PRIMARY KEY ("id");
+
+
+
+CREATE INDEX "cash_close_previous_versions_close_idx" ON "public"."cash_close_previous_versions" USING "btree" ("business_id", "date", "id");
+
+
+
+CREATE INDEX "cashea_deposits_business_date_created_idx" ON "public"."cashea_deposits" USING "btree" ("business_id", "deposit_date" DESC, "created_at" DESC);
+
+
+
+CREATE INDEX "cashea_order_adjustments_business_order_idx" ON "public"."cashea_order_adjustments" USING "btree" ("business_id", "order_id");
+
+
+
+CREATE INDEX "cashea_order_deposit_reversals_deposit_idx" ON "public"."cashea_order_deposit_reversals" USING "btree" ("business_id", "deposit_id");
+
+
+
+CREATE INDEX "cashea_orders_business_created_at_idx" ON "public"."cashea_orders" USING "btree" ("business_id", "created_at" DESC, "id" DESC);
+
+
+
+CREATE INDEX "cashea_orders_business_deposit_idx" ON "public"."cashea_orders" USING "btree" ("business_id", "deposit_id") WHERE ("deposit_id" IS NOT NULL);
+
+
+
+CREATE UNIQUE INDEX "cashea_orders_business_order_number_active_key" ON "public"."cashea_orders" USING "btree" ("business_id", "order_number") WHERE ("status" <> 'voided'::"public"."cashea_order_status");
+
+
+
+CREATE INDEX "cashea_orders_business_pending_sale_date_idx" ON "public"."cashea_orders" USING "btree" ("business_id", "sale_date") WHERE ("status" = 'pending'::"public"."cashea_order_status");
+
+
+
+CREATE UNIQUE INDEX "cashea_orders_business_sale_active_key" ON "public"."cashea_orders" USING "btree" ("business_id", "sale_id") WHERE ("status" <> 'voided'::"public"."cashea_order_status");
+
+
+
+CREATE INDEX "cashea_orders_business_sale_date_idx" ON "public"."cashea_orders" USING "btree" ("business_id", "sale_date");
+
+
+
+CREATE INDEX "cashea_orders_business_status_sale_date_idx" ON "public"."cashea_orders" USING "btree" ("business_id", "status", "sale_date");
+
+
+
+CREATE INDEX "cashea_orders_business_voided_return_date_idx" ON "public"."cashea_orders" USING "btree" ("business_id", ((("voided_at" AT TIME ZONE 'America/Caracas'::"text"))::"date")) WHERE (("status" = 'voided'::"public"."cashea_order_status") AND ("void_reason" = 'customer_return'::"public"."cashea_void_reason"));
+
+
+
+CREATE INDEX "exchange_rates_business_updated_idx" ON "public"."exchange_rates" USING "btree" ("business_id", "updated_at" DESC);
+
+
+
+CREATE INDEX "idx_exchange_rates_source_date" ON "public"."exchange_rates" USING "btree" ("source", "updated_at" DESC);
+
+
+
+CREATE INDEX "idx_inventory_movements_return" ON "public"."inventory_movements" USING "btree" ("return_id") WHERE ("return_id" IS NOT NULL);
+
+
+
+CREATE INDEX "idx_movements_date" ON "public"."inventory_movements" USING "btree" ("date" DESC);
+
+
+
+CREATE INDEX "idx_movements_product" ON "public"."inventory_movements" USING "btree" ("product_id");
+
+
+
+CREATE INDEX "idx_movements_type" ON "public"."inventory_movements" USING "btree" ("type");
+
+
+
+CREATE INDEX "idx_products_active" ON "public"."products" USING "btree" ("active");
+
+
+
+CREATE INDEX "idx_return_items_return" ON "public"."return_items" USING "btree" ("return_id");
+
+
+
+CREATE INDEX "idx_returns_date" ON "public"."returns" USING "btree" ("date" DESC);
+
+
+
+CREATE INDEX "idx_returns_user" ON "public"."returns" USING "btree" ("user_id");
+
+
+
+CREATE INDEX "idx_transactions_date" ON "public"."transactions" USING "btree" ("date" DESC);
+
+
+
+CREATE INDEX "idx_transactions_employee" ON "public"."transactions" USING "btree" ("user_id");
+
+
+
+CREATE INDEX "idx_transactions_product" ON "public"."transactions" USING "btree" ("product_id");
+
+
+
+CREATE INDEX "idx_transactions_return" ON "public"."transactions" USING "btree" ("return_id") WHERE ("return_id" IS NOT NULL);
+
+
+
+CREATE INDEX "inventory_movements_business_created_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "created_at" DESC);
+
+
+
+CREATE INDEX "inventory_movements_business_product_created_id_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "product_id", "created_at" DESC, "id" DESC);
+
+
+
+CREATE INDEX "inventory_movements_business_product_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "product_id");
+
+
+
+CREATE INDEX "products_business_active_idx" ON "public"."products" USING "btree" ("business_id", "active");
+
+
+
+CREATE INDEX "products_business_created_idx" ON "public"."products" USING "btree" ("business_id", "created_at" DESC);
+
+
+
+CREATE INDEX "return_items_business_return_idx" ON "public"."return_items" USING "btree" ("business_id", "return_id");
+
+
+
+CREATE INDEX "returns_business_date_created_idx" ON "public"."returns" USING "btree" ("business_id", "date" DESC, "created_at" DESC);
+
+
+
+CREATE INDEX "sales_business_date_created_idx" ON "public"."sales" USING "btree" ("business_id", "date" DESC, "created_at" DESC);
+
+
+
+CREATE INDEX "transactions_business_date_created_idx" ON "public"."transactions" USING "btree" ("business_id", "date" DESC, "created_at" DESC);
+
+
+
+CREATE INDEX "transactions_business_product_idx" ON "public"."transactions" USING "btree" ("business_id", "product_id");
+
+
+
+CREATE INDEX "transactions_business_sale_idx" ON "public"."transactions" USING "btree" ("business_id", "sale_id") WHERE ("sale_id" IS NOT NULL);
+
+
+
+CREATE INDEX "user_business_access_business_user_idx" ON "public"."user_business_access" USING "btree" ("business_id", "user_id");
+
+
+
+CREATE OR REPLACE TRIGGER "archive_cash_close_version" AFTER UPDATE OF "closed_at" ON "public"."cash_closes" FOR EACH ROW EXECUTE FUNCTION "private"."archive_cash_close_version"();
+
+
+
+CREATE OR REPLACE TRIGGER "on_entry_movement_sync_stock" BEFORE INSERT ON "public"."inventory_movements" FOR EACH ROW EXECUTE FUNCTION "private"."sync_stock_on_entry_movement"();
+
+
+
+CREATE OR REPLACE TRIGGER "on_product_stock_entry" AFTER INSERT OR UPDATE OF "stock" ON "public"."products" FOR EACH ROW EXECUTE FUNCTION "private"."log_product_entry"();
+
+
+
+CREATE OR REPLACE TRIGGER "on_return_item_created" AFTER INSERT ON "public"."return_items" FOR EACH ROW EXECUTE FUNCTION "private"."process_return_item"();
+
+
+
+CREATE OR REPLACE TRIGGER "on_transaction_created" AFTER INSERT ON "public"."transactions" FOR EACH ROW EXECUTE FUNCTION "private"."process_sale_transaction"();
+
+
+
+CREATE OR REPLACE TRIGGER "remember_cashea_order_deposit" AFTER UPDATE ON "public"."cashea_orders" FOR EACH ROW WHEN ((("old"."status" = 'collected'::"public"."cashea_order_status") AND ("new"."status" = 'pending'::"public"."cashea_order_status"))) EXECUTE FUNCTION "private"."remember_cashea_order_deposit"();
+
+
+
+ALTER TABLE ONLY "public"."app_settings"
+    ADD CONSTRAINT "app_settings_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."app_settings"
+    ADD CONSTRAINT "app_settings_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "public"."cash_close_previous_versions"
+    ADD CONSTRAINT "cash_close_previous_versions_business_id_date_fkey" FOREIGN KEY ("business_id", "date") REFERENCES "public"."cash_closes"("business_id", "date") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."cash_close_previous_versions"
+    ADD CONSTRAINT "cash_close_previous_versions_closed_by_fkey" FOREIGN KEY ("closed_by") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "public"."cash_closes"
+    ADD CONSTRAINT "cash_closes_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cash_closes"
+    ADD CONSTRAINT "cash_closes_closed_by_fkey" FOREIGN KEY ("closed_by") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_deposits"
+    ADD CONSTRAINT "cashea_deposits_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_deposits"
+    ADD CONSTRAINT "cashea_deposits_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_deposits"
+    ADD CONSTRAINT "cashea_deposits_reverted_by_fkey" FOREIGN KEY ("reverted_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_order_adjustments"
+    ADD CONSTRAINT "cashea_order_adjustments_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_order_adjustments"
+    ADD CONSTRAINT "cashea_order_adjustments_business_order_fkey" FOREIGN KEY ("business_id", "order_id") REFERENCES "public"."cashea_orders"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_order_adjustments"
+    ADD CONSTRAINT "cashea_order_adjustments_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_order_deposit_reversals"
+    ADD CONSTRAINT "cashea_order_deposit_reversals_deposit_fkey" FOREIGN KEY ("business_id", "deposit_id") REFERENCES "public"."cashea_deposits"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_order_deposit_reversals"
+    ADD CONSTRAINT "cashea_order_deposit_reversals_order_fkey" FOREIGN KEY ("business_id", "order_id") REFERENCES "public"."cashea_orders"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_orders"
+    ADD CONSTRAINT "cashea_orders_business_deposit_fkey" FOREIGN KEY ("business_id", "deposit_id") REFERENCES "public"."cashea_deposits"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_orders"
+    ADD CONSTRAINT "cashea_orders_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_orders"
+    ADD CONSTRAINT "cashea_orders_business_sale_fkey" FOREIGN KEY ("business_id", "sale_id") REFERENCES "public"."sales"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_orders"
+    ADD CONSTRAINT "cashea_orders_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."cashea_orders"
+    ADD CONSTRAINT "cashea_orders_voided_by_fkey" FOREIGN KEY ("voided_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."exchange_rates"
+    ADD CONSTRAINT "exchange_rates_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."exchange_rates"
+    ADD CONSTRAINT "exchange_rates_updated_by_fkey" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "public"."inventory_movements"
+    ADD CONSTRAINT "inventory_movements_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."inventory_movements"
+    ADD CONSTRAINT "inventory_movements_business_product_fkey" FOREIGN KEY ("business_id", "product_id") REFERENCES "public"."products"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."inventory_movements"
+    ADD CONSTRAINT "inventory_movements_business_return_fkey" FOREIGN KEY ("business_id", "return_id") REFERENCES "public"."returns"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."inventory_movements"
+    ADD CONSTRAINT "inventory_movements_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "public"."products"
+    ADD CONSTRAINT "products_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."return_items"
+    ADD CONSTRAINT "return_items_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."return_items"
+    ADD CONSTRAINT "return_items_business_product_fkey" FOREIGN KEY ("business_id", "product_id") REFERENCES "public"."products"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."return_items"
+    ADD CONSTRAINT "return_items_business_return_fkey" FOREIGN KEY ("business_id", "return_id") REFERENCES "public"."returns"("business_id", "id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."returns"
+    ADD CONSTRAINT "returns_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."returns"
+    ADD CONSTRAINT "returns_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "public"."sales"
+    ADD CONSTRAINT "sales_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."sales"
+    ADD CONSTRAINT "sales_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."transactions"
+    ADD CONSTRAINT "transactions_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."transactions"
+    ADD CONSTRAINT "transactions_business_product_fkey" FOREIGN KEY ("business_id", "product_id") REFERENCES "public"."products"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."transactions"
+    ADD CONSTRAINT "transactions_business_return_fkey" FOREIGN KEY ("business_id", "return_id") REFERENCES "public"."returns"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."transactions"
+    ADD CONSTRAINT "transactions_business_sale_fkey" FOREIGN KEY ("business_id", "sale_id") REFERENCES "public"."sales"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."transactions"
+    ADD CONSTRAINT "transactions_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "public"."user_business_access"
+    ADD CONSTRAINT "user_business_access_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."user_business_access"
+    ADD CONSTRAINT "user_business_access_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."users"
+    ADD CONSTRAINT "users_default_business_id_fkey" FOREIGN KEY ("default_business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."users"
+    ADD CONSTRAINT "users_id_fkey" FOREIGN KEY ("id") REFERENCES "auth"."users"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE "public"."app_settings" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "app_settings_select" ON "public"."app_settings" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+CREATE POLICY "app_settings_update" ON "public"."app_settings" FOR UPDATE TO "authenticated" USING ("private"."can_write_business"("business_id")) WITH CHECK (("private"."can_write_business"("business_id") AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL) AND ("updated_by" = ( SELECT "auth"."uid"() AS "uid"))));
+
+
+
+ALTER TABLE "public"."businesses" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "businesses_select" ON "public"."businesses" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("is_active" AND ( SELECT "private"."is_active_user"() AS "is_active_user") AND (EXISTS ( SELECT 1
+   FROM "public"."user_business_access" "uba"
+  WHERE (("uba"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("uba"."business_id" = "businesses"."id")))))));
+
+
+
+ALTER TABLE "public"."cash_close_previous_versions" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "cash_close_previous_versions_select" ON "public"."cash_close_previous_versions" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."cash_closes" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "cash_closes_select" ON "public"."cash_closes" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."cashea_deposits" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "cashea_deposits_select" ON "public"."cashea_deposits" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."cashea_order_adjustments" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "cashea_order_adjustments_select" ON "public"."cashea_order_adjustments" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."cashea_order_deposit_reversals" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "cashea_order_deposit_reversals_select" ON "public"."cashea_order_deposit_reversals" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."cashea_orders" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "cashea_orders_select" ON "public"."cashea_orders" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."exchange_rates" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "exchange_rates_insert" ON "public"."exchange_rates" FOR INSERT TO "authenticated" WITH CHECK (("private"."can_write_business"("business_id") AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL) AND ("updated_by" = ( SELECT "auth"."uid"() AS "uid"))));
+
+
+
+CREATE POLICY "exchange_rates_select" ON "public"."exchange_rates" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."inventory_movements" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "inventory_movements_insert_entry" ON "public"."inventory_movements" FOR INSERT TO "authenticated" WITH CHECK (("private"."can_write_business"("business_id") AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL) AND ("user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("type" = 'entry'::"public"."movement_types") AND ("return_id" IS NULL)));
+
+
+
+CREATE POLICY "inventory_movements_select" ON "public"."inventory_movements" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."products" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "products_insert" ON "public"."products" FOR INSERT TO "authenticated" WITH CHECK (("private"."can_write_business"("business_id") AND "active"));
+
+
+
+CREATE POLICY "products_select" ON "public"."products" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."return_items" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "return_items_select" ON "public"."return_items" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."returns" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "returns_select" ON "public"."returns" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."sales" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "sales_select" ON "public"."sales" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."transactions" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "transactions_select" ON "public"."transactions" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+
+
+
+ALTER TABLE "public"."user_business_access" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "user_business_access_select" ON "public"."user_business_access" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("user_id" = ( SELECT "auth"."uid"() AS "uid"))));
+
+
+
+ALTER TABLE "public"."users" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "users_select" ON "public"."users" FOR SELECT TO "authenticated" USING (( SELECT "private"."has_operational_role"() AS "has_operational_role"));
+
+
+
+GRANT USAGE ON SCHEMA "private" TO "authenticated";
+GRANT USAGE ON SCHEMA "private" TO "service_role";
+
+
+
+GRANT USAGE ON SCHEMA "public" TO "postgres";
+GRANT USAGE ON SCHEMA "public" TO "anon";
+GRANT USAGE ON SCHEMA "public" TO "authenticated";
+GRANT USAGE ON SCHEMA "public" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "authenticated";
+GRANT ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."users" TO "service_role";
+GRANT SELECT ON TABLE "public"."users" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."archive_cash_close_version"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."business_today"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."can_write_business"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."can_write_business"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."can_write_business"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."cashea_advance_discount"("financed_usd" numeric, "advance_fee_pct" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."cashea_advance_discount"("financed_usd" numeric, "advance_fee_pct" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."cashea_deduction_breakdown"("p_total_usd" numeric, "p_financed_usd" numeric, "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_iva_pct" numeric, "p_islr_pct" numeric, "p_initial_coupon_usd" numeric) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."cashea_expected_net"("p_total_usd" numeric, "p_financed_usd" numeric, "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_iva_pct" numeric, "p_islr_pct" numeric, "p_initial_coupon_usd" numeric) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."cashea_pending_rate_groups"("p_business_id" "uuid", "p_from" "date", "p_to" "date", "p_order_ids" "uuid"[]) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "authenticated";
+GRANT ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."current_user_role"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."current_user_role"() TO "authenticated";
+GRANT ALL ON FUNCTION "private"."current_user_role"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."cash_closes" TO "service_role";
+GRANT SELECT ON TABLE "public"."cash_closes" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."generate_daily_cash_close"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."generate_daily_cash_close"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."generate_daily_cash_close"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_cashea_rates"("p_business_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_dashboard_daily_metrics"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_dashboard_daily_metrics"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_dashboard_daily_metrics"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_anchor_date" "date", "p_start_date" "date", "p_end_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_unclosed_cash_close_days"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_unclosed_cash_close_days"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_unclosed_cash_close_days"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."handle_new_user"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."has_business_access"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."has_business_access"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."has_business_access"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."has_operational_role"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."has_operational_role"() TO "authenticated";
+GRANT ALL ON FUNCTION "private"."has_operational_role"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."insert_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."is_active_user"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."is_active_user"() TO "authenticated";
+GRANT ALL ON FUNCTION "private"."is_active_user"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."is_admin"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."is_admin"() TO "authenticated";
+GRANT ALL ON FUNCTION "private"."is_admin"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."log_product_entry"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."process_return_item"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."process_sale_transaction"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."remember_cashea_order_deposit"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."require_business_admin_access"("p_business_id" "uuid", "p_error_message" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."require_business_read_access"("p_business_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."require_business_write_access"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."require_business_write_access"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."require_business_write_access"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."sync_stock_on_entry_movement"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "authenticated";
+GRANT ALL ON FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."validate_cashea_order_input"("p_cashea" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."validate_cashea_order_values"("p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."validate_cashea_receivable_cap"("p_financed_usd" numeric, "p_initial_coupon_usd" numeric, "p_sale_total_usd" numeric) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."admin_update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."attach_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."generate_daily_cash_close"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."generate_daily_cash_close"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."generate_daily_cash_close"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_cash_close_summary"("p_business_id" "uuid", "p_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_dashboard_daily_metrics"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_dashboard_daily_metrics"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_dashboard_daily_metrics"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_start_date" "date", "p_end_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_start_date" "date", "p_end_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_dashboard_sales_period"("p_business_id" "uuid", "p_period" "text", "p_start_date" "date", "p_end_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_start_date" "date", "p_end_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_start_date" "date", "p_end_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_start_date" "date", "p_end_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_created_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_created_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_created_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."app_settings" TO "service_role";
+GRANT SELECT ON TABLE "public"."app_settings" TO "authenticated";
+
+
+
+GRANT UPDATE("exchange_rate_mode") ON TABLE "public"."app_settings" TO "authenticated";
+
+
+
+GRANT UPDATE("updated_by") ON TABLE "public"."app_settings" TO "authenticated";
+
+
+
+GRANT UPDATE("updated_at") ON TABLE "public"."app_settings" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."businesses" TO "service_role";
+GRANT SELECT ON TABLE "public"."businesses" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."cash_close_previous_versions" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."cashea_deposits" TO "authenticated";
+GRANT ALL ON TABLE "public"."cashea_deposits" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."cashea_order_adjustments" TO "authenticated";
+GRANT ALL ON TABLE "public"."cashea_order_adjustments" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."cashea_order_deposit_reversals" TO "authenticated";
+GRANT ALL ON TABLE "public"."cashea_order_deposit_reversals" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."cashea_orders" TO "authenticated";
+GRANT ALL ON TABLE "public"."cashea_orders" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."exchange_rates" TO "service_role";
+GRANT SELECT,INSERT ON TABLE "public"."exchange_rates" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."inventory_movements" TO "service_role";
+GRANT SELECT,INSERT ON TABLE "public"."inventory_movements" TO "authenticated";
+
+
+
+GRANT ALL ON SEQUENCE "public"."new_user_fallback_seq" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."products" TO "service_role";
+GRANT SELECT,INSERT ON TABLE "public"."products" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."return_items" TO "service_role";
+GRANT SELECT ON TABLE "public"."return_items" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."returns" TO "service_role";
+GRANT SELECT ON TABLE "public"."returns" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."sales" TO "authenticated";
+GRANT ALL ON TABLE "public"."sales" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."transactions" TO "service_role";
+GRANT SELECT ON TABLE "public"."transactions" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."user_business_access" TO "service_role";
+GRANT SELECT ON TABLE "public"."user_business_access" TO "authenticated";
+
+
+
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQUENCES TO "postgres";
+
+
+
+
+
+
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "postgres";
+
+
+
+
+
+
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON TABLES TO "postgres";
+
+
+
+
+
+
+
