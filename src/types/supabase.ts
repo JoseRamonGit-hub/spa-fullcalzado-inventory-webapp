@@ -1340,6 +1340,14 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      get_sales_summary: {
+        Args: { p_business_id: string; p_from?: string; p_to?: string };
+        Returns: {
+          net_usd: number;
+          net_ves: number;
+          sales_count: number;
+        }[];
+      };
       get_unclosed_cash_close_days: {
         Args: { p_business_id: string };
         Returns: {

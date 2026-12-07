@@ -1,0 +1,68 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { supabase } from "@/lib/supabase";
+import { transactionsService } from "./transactionsService";
+
+const mockFrom = vi.mocked(supabase.from);
+const mockRpc = vi.mocked(supabase.rpc);
+
+describe("transactionsService", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("filtra getAll por defecto al día en curso de America/Caracas", async () => {
+    vi.useFakeTimers();
+    // 2026-12-07 02:30 UTC corresponde al 2026-12-06 22:30 en America/Caracas (UTC-4).
+    vi.setSystemTime(new Date("2026-12-07T02:30:00Z"));
+
+    const range = vi.fn().mockResolvedValue({ data: [], error: null });
+    const eq = vi.fn();
+    const order = vi.fn();
+    const chain = {
+      select: vi.fn(),
+      eq,
+      gte: vi.fn(),
+      lte: vi.fn(),
+      order,
+      range,
+    };
+    chain.select.mockReturnValue(chain);
+    eq.mockReturnValue(chain);
+    chain.gte.mockReturnValue(chain);
+    chain.lte.mockReturnValue(chain);
+    order.mockReturnValue(chain);
+    mockFrom.mockReturnValueOnce(chain as never);
+
+    await transactionsService.getAll("business-1");
+
+    expect(eq).toHaveBeenCalledWith("business_id", "business-1");
+    expect(eq).toHaveBeenCalledWith("date", "2026-12-06");
+    expect(chain.gte).not.toHaveBeenCalled();
+    expect(chain.lte).not.toHaveBeenCalled();
+  });
+
+  it("invoca get_sales_summary con el rango normalizado y mapea las métricas", async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ sales_count: 12, net_usd: 345.5, net_ves: 31_095 }],
+      error: null,
+    } as never);
+
+    await expect(
+      transactionsService.getSummary("business-1", { from: "2026-12-05", to: "2026-12-01" }),
+    ).resolves.toEqual({
+      salesCount: 12,
+      netUsd: 345.5,
+      netVes: 31_095,
+    });
+
+    expect(mockRpc).toHaveBeenCalledWith("get_sales_summary", {
+      p_business_id: "business-1",
+      p_from: "2026-12-01",
+      p_to: "2026-12-05",
+    });
+  });
+});

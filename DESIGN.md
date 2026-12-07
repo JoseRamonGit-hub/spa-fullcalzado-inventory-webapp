@@ -314,6 +314,21 @@ Los componentes son **compactos, claros y seguros**: estados visibles, objetivos
 - **Mobile:** barra inferior de 56 px con cinco posiciones; el activo combina Bronce Ámbar, trazo más firme y una línea superior de 2 px.
 - **Actions:** el FAB central de 56 px abre las operaciones frecuentes; su resplandor y escala activa comunican prioridad táctil.
 
+### Module Topbar & KPI Strip
+
+Los módulos operativos con tabla (como Cashea, Ventas y Devoluciones) siguen una anatomía vertical compacta y uniforme: **Topbar única → Franja de KPI (opcional) → Tabla**.
+
+- **Topbar de módulo:** una sola barra superior (`<header>`) sobre `bg-background` con borde inferior (`border-b`), altura de `44 px` en escritorio (`md:h-(--topbar-height)`) y padding horizontal de `12 px` en móvil / `16 px` en escritorio (`px-3 md:px-4`). A la izquierda lleva el título del módulo (`BusinessModuleTitle`) seguido opcionalmente del campo de búsqueda inline; a la derecha concentra todos los filtros y controles del módulo (`ToggleGroup`, `NativeSelect`, `DateRangeFilter` y acciones principales).
+- **Sin barras secundarias redundantes:** nunca insertes una segunda barra de subtítulo o filtros (como «Historial de ventas») entre la franja de KPI y la tabla. Todos los filtros viven en la topbar y la cabecera de la tabla comienza inmediatamente debajo de la franja de KPI (o debajo de la topbar si el módulo no tiene KPI).
+- **Franja de KPI (KPI Strip):** vive directamente debajo de la topbar y encima de la tabla, sobre la superficie de trabajo (`bg-card`) con borde inferior (`border-b`) y padding `px-3 py-2.5 md:px-4`.
+  - **Sin encabezado de sección ni kicker:** no agregues títulos como «Ventas de hoy» o «Resumen de los últimos 30 días» encima de las cifras; el filtro activo en la topbar ya declara el período y repetirlo desperdicia altura vertical.
+  - **Sin iconos decorativos:** cada celda KPI muestra solo su etiqueta textual y su cifra.
+  - **Tipografía y separación:** etiqueta en mayúsculas de `10 px`, `font-semibold`, `text-muted-foreground` y una sola línea (`truncate`); valor debajo (`mt-1`) en `14 px` (`text-sm`), `font-semibold`, `leading-tight` y cifras tabulares (`tabular-nums`), opcionalmente acompañado de un botón `icon-xs` con `Info` para desglose en tooltip cuando la cifra es calculada. Las métricas se separan únicamente con divisores verticales `border-l` (`grid-cols-3` para 3 KPI; `grid-cols-2 md:grid-cols-4` con divisor horizontal `border-b` entre filas en móvil para 4 KPI).
+  - **Acoplamiento dinámico:** toda franja de KPI responde a los filtros activos de la topbar (incluido el rango de fechas) y comparte su mismo período por defecto —nunca muestra una ventana estática desacoplada de la tabla. En módulos de operación diaria como Ventas, el filtro de fecha por defecto corresponde al día en curso en zona horaria `America/Caracas` («Día de hoy»).
+  - **Estados de carga y error:** durante la carga usa `MetricsSkeleton` con el mismo número de columnas para preservar la geometría; si falla el cálculo, muestra el fallback explícito `—` en cada métrica sin colapsar la franja ni insertar banners de error altos.
+
+**La Regla de la Cabecera Única.** Un módulo operativo tiene una sola topbar con título y controles; la franja de KPI es limpia, sin título propio ni iconos, y refleja siempre el mismo filtro que gobierna la tabla inferior.
+
 ### Data Tables
 
 - El estado de cobro Cashea se representa con badges y colores semánticos de la app: Pendiente en ámbar, Cobrada en verde y Anulada en gris neutro. La tabla Cashea siempre muestra Estado y comparte su badge con el detalle de la orden. El resumen diario de Cierres de caja usa Pendiente y Cobrado parcialmente en ámbar para señalar atención, y Cobrado en un badge neutro (`secondary`) para reducir su énfasis, sin conteos adicionales; cuando no aplica muestra `—`. Los guiones de ausencia de datos en el historial y el cuadre usan peso normal. Estos estados indican el depósito a la tienda, no el estado de la orden en la plataforma de Cashea. Los colores de marca se reservan para identificar Cashea. El cupón y el precio del plan usan un distintivo amarillo con los tokens `cashea-badge`, `cashea-badge-border` y `cashea-badge-foreground`.
@@ -351,6 +366,7 @@ Los componentes son **compactos, claros y seguros**: estados visibles, objetivos
 - **Do** conserva todas las columnas vitales de las tablas operativas en móvil y usa desplazamiento horizontal con sombra de continuidad.
 - **Do** muestra los eventos en una sola columna `Fecha y hora`, ordenada por el timestamp original, y reserva la fecha sola para entidades de día operativo.
 - **Do** distingue carga, vacío real, filtros sin coincidencias y error; ofrece reintento y muestra fallbacks explícitos cuando falten datos.
+- **Do** concentra título y filtros del módulo en una única topbar de 44 px y conecta la franja de KPI de forma dinámica a esos filtros (sin encabezados redundantes ni iconos decorativos).
 
 ### Don't:
 
@@ -363,3 +379,4 @@ Los componentes son **compactos, claros y seguros**: estados visibles, objetivos
 - **Don't** conviertas tablas operativas en tarjetas móviles ni ocultes columnas para evitar el desplazamiento horizontal; limita las excepciones a composiciones explícitas como confirmaciones o el drawer de inventario.
 - **Don't** fijes columnas antes de comprobar que la sombra de overflow y el desplazamiento horizontal son insuficientes.
 - **Don't** dividas fecha y hora de un evento en columnas separadas ni formatees fechas, monedas o cantidades fuera de los helpers centrales.
+- **Don't** agregues barras secundarias entre los KPI y la tabla (como «Historial de…»), rótulos de sección sobre la franja de KPI («Ventas de hoy») ni métricas estáticas desconectadas del filtro activo.

@@ -166,6 +166,12 @@ export type CashCloseSummary = {
   casheaVoidedReturnVes: number;
 };
 
+export type SalesSummaryMetrics = {
+  salesCount: number;
+  netUsd: number;
+  netVes: number;
+};
+
 export type UnclosedCashCloseDay = {
   date: string;
   summary: CashCloseSummary;

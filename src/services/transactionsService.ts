@@ -1,7 +1,12 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./readAllPages";
-import type { CalendarDateRange, ProcessSalePayload, TransactionWithRelations } from "@/types/index";
+import type {
+  CalendarDateRange,
+  ProcessSalePayload,
+  SalesSummaryMetrics,
+  TransactionWithRelations,
+} from "@/types/index";
 import type { Json } from "@/types/supabase";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 
@@ -35,26 +40,30 @@ export const transactionsService = {
       if (from) query = query.gte("date", from);
       if (to) query = query.lte("date", to);
     } else {
-      // Default: last 30 days
-      const cutoff = new Date();
-      cutoff.setDate(cutoff.getDate() - 30);
-      query = query.gte("date", formatDateForBackend(cutoff));
+      query = query.eq("date", formatDateForBackend(new Date()));
     }
 
     return readAllPages(query.order("id"));
   },
 
-  getToday: async (businessId: string): Promise<TransactionWithRelations[]> => {
-    const today = formatDateForBackend(new Date());
+  getSummary: async (businessId: string, range?: CalendarDateRange): Promise<SalesSummaryMetrics> => {
+    const { from, to } = normalizeCalendarDateRange(range);
+    const { data, error } = await supabase.rpc("get_sales_summary", {
+      p_business_id: businessId,
+      p_from: from,
+      p_to: to,
+    });
 
-    const query = supabase
-      .from("transactions")
-      .select(TRANSACTION_SELECT)
-      .eq("business_id", businessId)
-      .eq("date", today)
-      .order("time", { ascending: false });
+    if (error) throw toServiceError(error);
 
-    return readAllPages(query.order("id"));
+    const summary = data?.[0];
+    if (!summary) throw new Error("No se pudo obtener el resumen de ventas");
+
+    return {
+      salesCount: summary.sales_count,
+      netUsd: summary.net_usd,
+      netVes: summary.net_ves,
+    };
   },
 
   /** Registra la Venta; con `p_cashea` la registra como Venta Cashea junto con su Orden Cashea. */

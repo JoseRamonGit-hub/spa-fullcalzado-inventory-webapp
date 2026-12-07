@@ -7,7 +7,7 @@ type MetricsSkeletonProps = {
 
 export function MetricsSkeleton({ count }: MetricsSkeletonProps) {
   return (
-    <div className="border-b px-3 py-3 md:px-4">
+    <div className="border-b px-3 py-2.5 md:px-4">
       <div
         className={cn(
           "divide-border/50 grid divide-x",
@@ -18,9 +18,9 @@ export function MetricsSkeleton({ count }: MetricsSkeletonProps) {
           <div
             key={i}
             className={cn(
-              "flex min-w-0 flex-col gap-2 px-2 sm:px-4",
-              i === 0 ? "pl-0" : "",
-              i === count - 1 ? "pr-0" : "",
+              "flex min-w-0 flex-col gap-1.5 px-3 md:px-4",
+              i === 0 ? "pl-0 md:pl-0" : "",
+              i === count - 1 ? "pr-0 md:pr-0" : "",
             )}
           >
             <Skeleton className="h-3 w-20 rounded" />

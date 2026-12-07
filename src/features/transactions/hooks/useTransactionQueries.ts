@@ -2,10 +2,18 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { transactionsService } from "@/services/transactionsService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import type { CalendarDateRange } from "@/types";
+import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 
 type TransactionQueryOptions = {
   enabled?: boolean;
 };
+
+function shouldPollTransactionsRange(range?: CalendarDateRange) {
+  const { from, to } = normalizeCalendarDateRange(range);
+  if (!from && !to) return true;
+  const today = formatDateForBackend(new Date());
+  return (!from || from <= today) && (!to || to >= today);
+}
 
 export const transactionKeys = {
   all: ["transactions"] as const,
@@ -13,7 +21,9 @@ export const transactionKeys = {
   lists: (businessId: string | null) => [...transactionKeys.business(businessId), "list"] as const,
   list: (businessId: string | null, range?: CalendarDateRange) =>
     [...transactionKeys.lists(businessId), { from: range?.from, to: range?.to }] as const,
-  today: (businessId: string | null) => [...transactionKeys.business(businessId), "today"] as const,
+  summaries: (businessId: string | null) => [...transactionKeys.business(businessId), "summary"] as const,
+  summary: (businessId: string | null, range?: CalendarDateRange) =>
+    [...transactionKeys.summaries(businessId), { from: range?.from, to: range?.to }] as const,
   saleLines: (businessId: string | null, saleId: string) =>
     [...transactionKeys.business(businessId), "sale-lines", saleId] as const,
 };
@@ -35,16 +45,17 @@ export function useTransactions(range?: CalendarDateRange, options?: Transaction
     queryKey: transactionKeys.list(businessId, range),
     queryFn: businessId ? () => transactionsService.getAll(businessId, range) : skipToken,
     enabled: options?.enabled,
+    refetchInterval: shouldPollTransactionsRange(range) ? 30_000 : false,
   });
 }
 
-export function useTodayTransactions(options?: TransactionQueryOptions) {
+export function useSalesSummary(range?: CalendarDateRange, options?: TransactionQueryOptions) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: transactionKeys.today(businessId),
-    queryFn: businessId ? () => transactionsService.getToday(businessId) : skipToken,
+    queryKey: transactionKeys.summary(businessId, range),
+    queryFn: businessId ? () => transactionsService.getSummary(businessId, range) : skipToken,
     enabled: options?.enabled,
-    refetchInterval: 30_000,
+    refetchInterval: shouldPollTransactionsRange(range) ? 30_000 : false,
   });
 }

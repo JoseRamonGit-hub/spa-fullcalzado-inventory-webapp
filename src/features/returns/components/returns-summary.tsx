@@ -24,7 +24,6 @@ export function ReturnsSummary({ from, to, returns }: ReturnsSummaryProps) {
 
   return (
     <section className="shrink-0 border-b px-3 py-2.5 md:px-4" aria-label={label}>
-      <p className="text-muted-foreground mb-2 hidden text-[10px] font-semibold uppercase md:block">{label}</p>
       <div className="grid grid-cols-2 md:grid-cols-4">
         {metrics.map((metric, index) => (
           <div

@@ -11,19 +11,6 @@ const RETURN_WITH_RELATIONS_SELECT =
 export type ReturnsFilter = CalendarDateRange & { type?: Return["type"]; closedAt?: string };
 
 export const returnsService = {
-  getToday: async (businessId: string): Promise<Return[]> => {
-    const today = formatDateForBackend(new Date());
-    const { data, error } = await supabase
-      .from("returns")
-      .select("*")
-      .eq("business_id", businessId)
-      .eq("date", today)
-      .order("created_at", { ascending: false });
-
-    if (error) throw toServiceError(error);
-    return data;
-  },
-
   getAll: async (
     businessId: string,
     { from, to, type, closedAt }: ReturnsFilter = {},
