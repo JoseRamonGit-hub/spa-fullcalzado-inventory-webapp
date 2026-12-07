@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "bash scripts/setup-env.sh && vite --host",
+    "dev": "node scripts/setup-env.mjs && vite --host",
     "build": "npm run generate-routes && tsc -b && vite build",
     "lint": "eslint . && node scripts/check-architecture.mjs",
     "format": "prettier --write ./src",
@@ -15,7 +15,7 @@
     "test:all": "vitest run && npx supabase test db",
     "generate-routes": "tsr generate",
     "watch-routes": "tsr watch",
-    "supabase:env": "bash scripts/setup-env.sh",
+    "supabase:env": "node scripts/setup-env.mjs --force",
     "supabase:start": "npx supabase start",
     "supabase:functions": "npx supabase functions serve",
     "supabase:reset": "npx supabase db reset",

@@ -1,20 +1,20 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { useTransactions, useTodayTransactions, transactionKeys } from "./useTransactionQueries";
+import { useSalesSummary, useTransactions, transactionKeys } from "./useTransactionQueries";
 import { useCreateSale } from "./useTransactionMutations";
 import { transactionsService } from "@/services/transactionsService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { movementKeys } from "@/features/movements/hooks/useMovementQueries";
 import { cashCloseKeys } from "@/features/cash-closes/hooks/useCashCloseQueries";
-import type { TransactionWithRelations } from "@/types";
+import type { SalesSummaryMetrics, TransactionWithRelations } from "@/types";
 
 const BUSINESS_ID = "business-1";
 
 vi.mock("@/services/transactionsService", () => ({
   transactionsService: {
     getAll: vi.fn(),
-    getToday: vi.fn(),
+    getSummary: vi.fn(),
     createSale: vi.fn(),
   },
 }));
@@ -29,6 +29,12 @@ const fakeTransaction = {
   user_id: "user-1",
   created_at: "2026-03-16T10:00:00Z",
 } as TransactionWithRelations;
+
+const fakeSummary: SalesSummaryMetrics = {
+  salesCount: 3,
+  netUsd: 125.5,
+  netVes: 11_295,
+};
 
 let testQueryClient: QueryClient;
 
@@ -50,7 +56,7 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 
 describe("useTransactions Hook", () => {
   describe("Queries", () => {
-    it("debe obtener todas las transacciones usando list fetcher", async () => {
+    it("obtiene las ventas por defecto (día de hoy) usando getAll", async () => {
       vi.mocked(transactionsService.getAll).mockResolvedValueOnce([fakeTransaction]);
 
       const { result } = renderHook(() => useTransactions(), { wrapper });
@@ -61,7 +67,7 @@ describe("useTransactions Hook", () => {
       expect(result.current.data).toEqual([fakeTransaction]);
     });
 
-    it("debe obtener transacciones filtradas por rango de fechas", async () => {
+    it("obtiene transacciones filtradas por rango de fechas", async () => {
       vi.mocked(transactionsService.getAll).mockResolvedValueOnce([]);
 
       const testRange = { from: "2026-03-10", to: "2026-03-16" };
@@ -72,15 +78,16 @@ describe("useTransactions Hook", () => {
       expect(transactionsService.getAll).toHaveBeenCalledWith(BUSINESS_ID, testRange);
     });
 
-    it("debe obtener solo las transacciones del día actual", async () => {
-      vi.mocked(transactionsService.getToday).mockResolvedValueOnce([fakeTransaction]);
+    it("obtiene el resumen dinámico de ventas para el período seleccionado", async () => {
+      vi.mocked(transactionsService.getSummary).mockResolvedValueOnce(fakeSummary);
 
-      const { result } = renderHook(() => useTodayTransactions(), { wrapper });
+      const testRange = { from: "2026-03-10", to: "2026-03-16" };
+      const { result } = renderHook(() => useSalesSummary(testRange), { wrapper });
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(transactionsService.getToday).toHaveBeenCalledWith(BUSINESS_ID);
-      expect(result.current.data).toEqual([fakeTransaction]);
+      expect(transactionsService.getSummary).toHaveBeenCalledWith(BUSINESS_ID, testRange);
+      expect(result.current.data).toEqual(fakeSummary);
     });
   });
 
