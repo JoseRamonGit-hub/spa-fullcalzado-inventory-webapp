@@ -8,7 +8,10 @@ import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
+import { productsListQueryOptions } from "@/features/inventory/hooks/useProductQueries";
 import { useModalStore } from "@/components/modals/store/useModalStore";
+import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
+import { queryClient } from "@/lib/queryClient";
 import { formatCurrencyVES } from "@/utils/formatters";
 
 const ACTION_BUTTON_CLASS =
@@ -21,7 +24,14 @@ export function AppTopbar() {
   const { data: exchangeRate, isLoading: isExchangeRateLoading } = useExchangeRate();
   const { theme, setTheme } = useTheme();
   const user = useAuthStore((state) => state.user);
-  const hasActiveBusiness = useBusinessStore((state) => !!state.activeBusinessId);
+  const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
+  const hasActiveBusiness = !!activeBusinessId;
+
+  const prefetchProductsForModal = () => {
+    if (activeBusinessId) {
+      void queryClient.prefetchQuery(productsListQueryOptions(activeBusinessId));
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -56,6 +66,14 @@ export function AppTopbar() {
           variant="ghost"
           size="sm"
           onClick={() => setInModalOpen(true)}
+          onPointerEnter={() => {
+            void preloadInModal();
+            prefetchProductsForModal();
+          }}
+          onFocus={() => {
+            void preloadInModal();
+            prefetchProductsForModal();
+          }}
           disabled={!hasActiveBusiness}
           className={ACTION_BUTTON_CLASS}
         >
@@ -67,6 +85,14 @@ export function AppTopbar() {
           variant="ghost"
           size="sm"
           onClick={() => setOutModalOpen(true)}
+          onPointerEnter={() => {
+            void preloadOutModal();
+            prefetchProductsForModal();
+          }}
+          onFocus={() => {
+            void preloadOutModal();
+            prefetchProductsForModal();
+          }}
           disabled={!hasActiveBusiness}
           className={ACTION_BUTTON_CLASS}
         >
@@ -78,6 +104,14 @@ export function AppTopbar() {
           variant="ghost"
           size="sm"
           onClick={() => setReturnModalOpen(true)}
+          onPointerEnter={() => {
+            void preloadReturnModal();
+            prefetchProductsForModal();
+          }}
+          onFocus={() => {
+            void preloadReturnModal();
+            prefetchProductsForModal();
+          }}
           disabled={!hasActiveBusiness}
           className={ACTION_BUTTON_CLASS}
         >

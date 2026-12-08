@@ -15,7 +15,18 @@ export const productKeys = {
     [...productKeys.detail(businessId, productId), "history", range] as const,
 };
 
-const productDetailQueryOptions = (businessId: string | null, productId: string) =>
+export const productsListQueryOptions = (
+  businessId: string | null,
+  range?: CalendarDateRange,
+  stockStatus?: ProductStockAlertType,
+) =>
+  queryOptions({
+    queryKey: productKeys.list(businessId, range, stockStatus),
+    queryFn: businessId ? () => productsService.getAll(businessId, range, stockStatus) : skipToken,
+    staleTime: 60_000,
+  });
+
+export const productDetailQueryOptions = (businessId: string | null, productId: string) =>
   queryOptions({
     queryKey: productKeys.detail(businessId, productId),
     queryFn: businessId ? () => productsService.getDetail(businessId, productId) : skipToken,
@@ -24,10 +35,7 @@ const productDetailQueryOptions = (businessId: string | null, productId: string)
 export function useProducts(range?: CalendarDateRange, stockStatus?: ProductStockAlertType) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery({
-    queryKey: productKeys.list(businessId, range, stockStatus),
-    queryFn: businessId ? () => productsService.getAll(businessId, range, stockStatus) : skipToken,
-  });
+  return useQuery(productsListQueryOptions(businessId, range, stockStatus));
 }
 
 export function useProductDetail(productId: string) {

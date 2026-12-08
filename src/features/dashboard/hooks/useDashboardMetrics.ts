@@ -26,10 +26,47 @@ function retryDashboardQuery(failureCount: number, error: unknown) {
   return failureCount < 2;
 }
 
-const dashboardMetricsQueryOptions = (businessId: string | null) =>
+export const dashboardMetricsQueryOptions = (businessId: string | null) =>
   queryOptions({
     queryKey: dashboardKeys.dailyMetrics(businessId),
     queryFn: businessId ? ({ signal }) => dashboardService.getDailyMetrics(businessId, signal) : skipToken,
+    staleTime: 30_000,
+    retry: retryDashboardQuery,
+  });
+
+export const dashboardSalesPeriodQueryOptions = (
+  businessId: string | null,
+  request: DashboardSalesPeriodRequest | null,
+) =>
+  queryOptions({
+    queryKey: dashboardKeys.salesPeriod(businessId, request),
+    queryFn:
+      businessId && request ? ({ signal }) => dashboardService.getSalesPeriod(businessId, request, signal) : skipToken,
+    staleTime: 30_000,
+    retry: retryDashboardQuery,
+    placeholderData: keepPreviousData,
+  });
+
+export const dashboardTopProductsQueryOptions = (
+  businessId: string | null,
+  request: DashboardSalesPeriodRequest | null,
+  rankBy: DashboardTopProductsRankMode,
+) =>
+  queryOptions({
+    queryKey: dashboardKeys.topProducts(businessId, request, rankBy),
+    queryFn:
+      businessId && request
+        ? ({ signal }) => dashboardService.getTopProducts(businessId, request, rankBy, signal)
+        : skipToken,
+    staleTime: 30_000,
+    retry: retryDashboardQuery,
+    placeholderData: keepPreviousData,
+  });
+
+export const dashboardProductStockAlertsQueryOptions = (businessId: string | null, type: ProductStockAlertType) =>
+  queryOptions({
+    queryKey: dashboardKeys.productStockAlerts(businessId, type),
+    queryFn: businessId ? ({ signal }) => dashboardService.getProductStockAlerts(businessId, type, signal) : skipToken,
     staleTime: 30_000,
     retry: retryDashboardQuery,
   });
@@ -43,14 +80,7 @@ export function useDashboardMetrics() {
 export function useDashboardSalesPeriod(request: DashboardSalesPeriodRequest | null) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery({
-    queryKey: dashboardKeys.salesPeriod(businessId, request),
-    queryFn:
-      businessId && request ? ({ signal }) => dashboardService.getSalesPeriod(businessId, request, signal) : skipToken,
-    staleTime: 30_000,
-    retry: retryDashboardQuery,
-    placeholderData: keepPreviousData,
-  });
+  return useQuery(dashboardSalesPeriodQueryOptions(businessId, request));
 }
 
 export function useDashboardTopProducts(
@@ -59,25 +89,11 @@ export function useDashboardTopProducts(
 ) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery({
-    queryKey: dashboardKeys.topProducts(businessId, request, rankBy),
-    queryFn:
-      businessId && request
-        ? ({ signal }) => dashboardService.getTopProducts(businessId, request, rankBy, signal)
-        : skipToken,
-    staleTime: 30_000,
-    retry: retryDashboardQuery,
-    placeholderData: keepPreviousData,
-  });
+  return useQuery(dashboardTopProductsQueryOptions(businessId, request, rankBy));
 }
 
 export function useDashboardProductStockAlerts(type: ProductStockAlertType) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery({
-    queryKey: dashboardKeys.productStockAlerts(businessId, type),
-    queryFn: businessId ? ({ signal }) => dashboardService.getProductStockAlerts(businessId, type, signal) : skipToken,
-    staleTime: 30_000,
-    retry: retryDashboardQuery,
-  });
+  return useQuery(dashboardProductStockAlertsQueryOptions(businessId, type));
 }

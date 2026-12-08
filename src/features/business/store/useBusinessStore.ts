@@ -6,6 +6,7 @@ type BusinessState = {
   userId: string | null;
   activeBusinessId: string | null;
   selectedBusinessByUser: Record<string, string>;
+  hydratePreferredBusiness: (user: User) => string | null;
   syncBusinessContext: (user: User, businesses: readonly Business[]) => void;
   setActiveBusiness: (businessId: string, businesses: readonly Business[]) => boolean;
   clear: () => void;
@@ -35,6 +36,21 @@ export const useBusinessStore = create<BusinessState>()(
       userId: null,
       activeBusinessId: null,
       selectedBusinessByUser: {},
+
+      hydratePreferredBusiness: (user) => {
+        const current = get();
+        const preferredBusinessId = current.selectedBusinessByUser[user.id] ?? user.default_business_id ?? null;
+        if (!preferredBusinessId) return null;
+
+        if (current.userId !== user.id || current.activeBusinessId !== preferredBusinessId) {
+          set({
+            userId: user.id,
+            activeBusinessId: preferredBusinessId,
+          });
+        }
+
+        return preferredBusinessId;
+      },
 
       syncBusinessContext: (user, businesses) => {
         const current = get();

@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { transactionsService } from "@/services/transactionsService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import type { CalendarDateRange } from "@/types";
@@ -28,6 +28,18 @@ export const transactionKeys = {
     [...transactionKeys.business(businessId), "sale-lines", saleId] as const,
 };
 
+export const transactionsListQueryOptions = (businessId: string | null, range?: CalendarDateRange) =>
+  queryOptions({
+    queryKey: transactionKeys.list(businessId, range),
+    queryFn: businessId ? () => transactionsService.getAll(businessId, range) : skipToken,
+  });
+
+export const salesSummaryQueryOptions = (businessId: string | null, range?: CalendarDateRange) =>
+  queryOptions({
+    queryKey: transactionKeys.summary(businessId, range),
+    queryFn: businessId ? () => transactionsService.getSummary(businessId, range) : skipToken,
+  });
+
 export function useSaleLines(saleId: string, options?: TransactionQueryOptions) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
@@ -42,8 +54,7 @@ export function useTransactions(range?: CalendarDateRange, options?: Transaction
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: transactionKeys.list(businessId, range),
-    queryFn: businessId ? () => transactionsService.getAll(businessId, range) : skipToken,
+    ...transactionsListQueryOptions(businessId, range),
     enabled: options?.enabled,
     refetchInterval: shouldPollTransactionsRange(range) ? 30_000 : false,
   });
@@ -53,8 +64,7 @@ export function useSalesSummary(range?: CalendarDateRange, options?: Transaction
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: transactionKeys.summary(businessId, range),
-    queryFn: businessId ? () => transactionsService.getSummary(businessId, range) : skipToken,
+    ...salesSummaryQueryOptions(businessId, range),
     enabled: options?.enabled,
     refetchInterval: shouldPollTransactionsRange(range) ? 30_000 : false,
   });

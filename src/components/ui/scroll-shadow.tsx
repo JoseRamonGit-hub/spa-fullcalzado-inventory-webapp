@@ -14,38 +14,41 @@ function ScrollShadow({ className, containerClassName, children, ...props }: Scr
     const viewport = viewportRef.current;
     if (!viewport) return;
 
+    let frameId: number | null = null;
     const updateVisibleEdges = () => {
+      frameId = null;
       const maxScrollLeft = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-      const nextEdges = {
-        left: viewport.scrollLeft > 1,
-        right: viewport.scrollLeft < maxScrollLeft - 1,
-      };
+      const nextLeft = viewport.scrollLeft > 1;
+      const nextRight = viewport.scrollLeft < maxScrollLeft - 1;
 
       setVisibleEdges((currentEdges) =>
-        currentEdges.left === nextEdges.left && currentEdges.right === nextEdges.right ? currentEdges : nextEdges,
+        currentEdges.left === nextLeft && currentEdges.right === nextRight
+          ? currentEdges
+          : { left: nextLeft, right: nextRight },
       );
     };
 
-    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateVisibleEdges);
-    const observeContent = () => {
-      resizeObserver?.observe(viewport);
-      viewport
-        .querySelectorAll<HTMLElement>(":scope > *, table")
-        .forEach((element) => resizeObserver?.observe(element));
-      updateVisibleEdges();
+    const scheduleUpdate = () => {
+      if (frameId !== null) return;
+      frameId = window.requestAnimationFrame(updateVisibleEdges);
     };
-    const mutationObserver = typeof MutationObserver === "undefined" ? null : new MutationObserver(observeContent);
 
-    observeContent();
-    mutationObserver?.observe(viewport, { childList: true, subtree: true });
-    viewport.addEventListener("scroll", updateVisibleEdges, { passive: true });
-    window.addEventListener("resize", updateVisibleEdges);
+    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleUpdate);
+    resizeObserver?.observe(viewport);
+    const firstChild = viewport.firstElementChild;
+    if (firstChild instanceof HTMLElement) {
+      resizeObserver?.observe(firstChild);
+    }
+
+    updateVisibleEdges();
+    viewport.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
 
     return () => {
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
       resizeObserver?.disconnect();
-      mutationObserver?.disconnect();
-      viewport.removeEventListener("scroll", updateVisibleEdges);
-      window.removeEventListener("resize", updateVisibleEdges);
+      viewport.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
     };
   }, []);
 

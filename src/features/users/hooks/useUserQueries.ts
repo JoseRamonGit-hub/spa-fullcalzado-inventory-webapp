@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { usersService } from "@/services/usersService";
 
 export const userKeys = {
@@ -6,9 +6,13 @@ export const userKeys = {
   managed: () => [...userKeys.all, "managed"] as const,
 };
 
-export function useManagedUsers() {
-  return useQuery({
+export const managedUsersQueryOptions = () =>
+  queryOptions({
     queryKey: userKeys.managed(),
     queryFn: usersService.getManagedUsers,
+    staleTime: 60_000,
   });
+
+export function useManagedUsers() {
+  return useQuery(managedUsersQueryOptions());
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -10,6 +10,11 @@ type OverflowTooltipProps = Omit<ComponentProps<"span">, "children" | "content">
   side?: ComponentProps<typeof TooltipContent>["side"];
 };
 
+function checkOverflow(element: HTMLElement | null) {
+  if (!element) return false;
+  return element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight;
+}
+
 export function OverflowTooltip({
   children,
   content = children,
@@ -18,44 +23,58 @@ export function OverflowTooltip({
   focusable = true,
   side = "top",
   tabIndex,
+  onPointerEnter,
+  onFocus,
   ...props
 }: OverflowTooltipProps) {
   const textRef = useRef<HTMLSpanElement>(null);
   const [isOverflowing, setIsOverflowing] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
-  useEffect(() => {
-    const element = textRef.current;
-    if (!element) return;
+  const measureAndOpen = () => {
+    const overflowing = checkOverflow(textRef.current);
+    setIsOverflowing(overflowing);
+    if (overflowing) setIsOpen(true);
+  };
 
-    const updateOverflow = () => {
-      setIsOverflowing(element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight);
-    };
+  const spanProps: ComponentProps<"span"> = {
+    ...props,
+    ref: textRef,
+    tabIndex: tabIndex ?? (focusable && isOverflowing ? 0 : undefined),
+    className: cn(
+      "focus-visible:ring-ring/50 block min-w-0 truncate rounded-xs outline-none focus-visible:ring-2",
+      className,
+    ),
+    onPointerEnter: (event) => {
+      onPointerEnter?.(event);
+      measureAndOpen();
+    },
+    onFocus: (event) => {
+      onFocus?.(event);
+      measureAndOpen();
+    },
+  };
 
-    const frame = window.requestAnimationFrame(updateOverflow);
-    const observer = new ResizeObserver(updateOverflow);
-    observer.observe(element);
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [children]);
+  // Avoid mounting Radix Tooltip + ResizeObservers for every non-overflowing table cell.
+  if (!isOverflowing) {
+    return <span {...spanProps}>{children}</span>;
+  }
 
   return (
-    <Tooltip open={isOverflowing && isOpen} onOpenChange={(open) => setIsOpen(isOverflowing && open)}>
+    <Tooltip
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) {
+          setIsOpen(false);
+          return;
+        }
+        const overflowing = checkOverflow(textRef.current);
+        setIsOverflowing(overflowing);
+        setIsOpen(overflowing);
+      }}
+    >
       <TooltipTrigger asChild>
-        <span
-          ref={textRef}
-          tabIndex={tabIndex ?? (focusable && isOverflowing ? 0 : undefined)}
-          className={cn(
-            "focus-visible:ring-ring/50 block min-w-0 truncate rounded-xs outline-none focus-visible:ring-2",
-            className,
-          )}
-          {...props}
-        >
-          {children}
-        </span>
+        <span {...spanProps}>{children}</span>
       </TooltipTrigger>
       <TooltipContent side={side} sideOffset={4} className={cn("max-w-xs break-words", contentClassName)}>
         {content}

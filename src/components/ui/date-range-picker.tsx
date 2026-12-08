@@ -1,5 +1,4 @@
 import { useId, useState, type ReactElement, type ReactNode } from "react";
-import { parseISO, startOfMonth, subDays, subMonths } from "date-fns";
 import { es } from "react-day-picker/locale";
 import type { DateRange } from "react-day-picker";
 import { Button } from "@/components/ui/button";
@@ -24,7 +23,24 @@ import {
   formatCalendarDateString,
   formatDateForBackend,
   getCalendarRangeDays,
+  parseCalendarDate,
 } from "@/utils/formatters";
+
+function parseDate(value: string): Date {
+  return parseCalendarDate(value) ?? new Date(value);
+}
+
+function startOfMonth(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function subDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - days);
+}
+
+function subMonths(date: Date, months: number): Date {
+  return new Date(date.getFullYear(), date.getMonth() - months, 1);
+}
 
 export type CompleteDateRange = {
   from: Date;
@@ -48,7 +64,7 @@ export type DateRangePickerProps = {
 };
 
 const EARLIEST_DATE = "2015-01-01";
-const EARLIEST_MONTH = parseISO(EARLIEST_DATE);
+const EARLIEST_MONTH = parseDate(EARLIEST_DATE);
 
 type QuickPresetId = "today" | "yesterday" | "last-7-days" | "this-month";
 
@@ -106,7 +122,7 @@ export function DateRangePicker({
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange>();
-  const todayDate = parseISO(today);
+  const todayDate = parseDate(today);
   const [displayMonth, setDisplayMonth] = useState<Date>(() => getDisplayMonth(selected, todayDate));
   const startInputId = useId();
   const endInputId = useId();
@@ -220,7 +236,7 @@ export function DateRangePicker({
                   onChange={(event) => {
                     const value = event.target.value;
                     setDraft({
-                      from: value ? parseISO(value) : undefined,
+                      from: value ? parseDate(value) : undefined,
                       to: end && value && end >= value ? draft?.to : undefined,
                     });
                   }}
@@ -242,7 +258,7 @@ export function DateRangePicker({
                   max={today}
                   value={end}
                   onChange={(event) =>
-                    setDraft({ from: draft?.from, to: event.target.value ? parseISO(event.target.value) : undefined })
+                    setDraft({ from: draft?.from, to: event.target.value ? parseDate(event.target.value) : undefined })
                   }
                 />
               </Field>

@@ -8,7 +8,12 @@ import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { queryClient } from "@/lib/queryClient";
 import { authService } from "@/services/authService";
 
-const router = createRouter({ routeTree });
+const router = createRouter({
+  routeTree,
+  defaultPreload: "intent",
+  defaultPreloadStaleTime: 0,
+  scrollRestoration: true,
+});
 
 declare module "@tanstack/react-router" {
   interface Register {

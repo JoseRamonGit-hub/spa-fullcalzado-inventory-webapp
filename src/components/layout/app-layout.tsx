@@ -10,13 +10,12 @@ import { BusinessTransitionOverlay } from "@/features/business/components/busine
 import { useBusinessDocumentTitle } from "@/features/business/hooks/useBusinessDocumentTitle";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useModalStore } from "@/components/modals/store/useModalStore";
+import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
 import { useSidebarStore } from "@/components/layout/store/useSidebarStore";
 
-const InModal = lazy(() => import("@/components/modals/in-modal").then((module) => ({ default: module.InModal })));
-const OutModal = lazy(() => import("@/components/modals/out-modal").then((module) => ({ default: module.OutModal })));
-const ReturnModal = lazy(() =>
-  import("@/components/modals/return-modal").then((module) => ({ default: module.ReturnModal })),
-);
+const InModal = lazy(() => preloadInModal().then((module) => ({ default: module.InModal })));
+const OutModal = lazy(() => preloadOutModal().then((module) => ({ default: module.OutModal })));
+const ReturnModal = lazy(() => preloadReturnModal().then((module) => ({ default: module.ReturnModal })));
 
 function MountOnFirstOpen({ open, children }: { open: boolean; children: ReactNode }) {
   const [opened, setOpened] = useState(false);

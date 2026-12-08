@@ -1,5 +1,4 @@
 import { Check, ChevronRight, ChevronsUpDown, SportShoe } from "lucide-react";
-import { CommandItem } from "@/components/ui/command";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { getBusinessInitials } from "@/features/business/utils/business-display";
@@ -88,16 +87,17 @@ export function BusinessOption({
   const accentStyle = getBusinessAccentStyle(theme);
 
   return (
-    <CommandItem
-      value={`${business.name} ${business.slug}`}
-      onSelect={onSelect}
+    <button
+      type="button"
+      role="option"
+      aria-selected={isActive}
       aria-current={isActive ? "true" : undefined}
+      onClick={onSelect}
       style={isActive ? accentStyle : undefined}
       className={cn(
-        "min-h-16 cursor-pointer gap-3 rounded-lg border border-transparent px-2.5 py-2",
-        "hover:border-border hover:bg-accent/70",
-        "text-foreground data-[selected=true]:border-transparent data-[selected=true]:bg-transparent",
-        "data-[selected=true]:hover:border-border data-[selected=true]:hover:bg-accent/70",
+        "flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors outline-none",
+        "hover:border-border hover:bg-accent/70 focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-2",
+        "text-foreground",
         isActive && "shadow-sm",
       )}
     >
@@ -129,6 +129,6 @@ export function BusinessOption({
       ) : (
         <ChevronRight className="text-muted-foreground/60 size-4" />
       )}
-    </CommandItem>
+    </button>
   );
 }

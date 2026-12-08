@@ -6,8 +6,8 @@ import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import { useBusinessTransitionStore } from "@/features/business/store/useBusinessTransitionStore";
 import { getBusinessDotStyle, getBusinessIconStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 
-const MINIMUM_VISIBLE_TIME = 1000;
-const MAXIMUM_VISIBLE_TIME = 3000;
+const MINIMUM_VISIBLE_TIME = 120;
+const MAXIMUM_VISIBLE_TIME = 1500;
 const TENANT_QUERY_ROOTS = new Set([
   "dashboard",
   "products",

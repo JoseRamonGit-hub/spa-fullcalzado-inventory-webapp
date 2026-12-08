@@ -82,6 +82,14 @@ export const authService = {
     });
   },
 
+  getLocalSessionUserId: async (): Promise<string | null> => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    return session?.user?.id ?? null;
+  },
+
   getAuthenticatedProfile: async (): Promise<User | null> => {
     // 1. Fast path: check if we have a local session. If not, don't hit the network.
     const {
@@ -90,11 +98,17 @@ export const authService = {
 
     if (!session) return null;
 
-    // 2. Validate session with the server. This guarantees the JWT is not revoked.
+    // 2. Validate session with the server AND fetch profile in parallel when
+    //    session.user.id is already known (1 RTT instead of 2 sequential RTTs).
+    const sessionUserId = session.user?.id;
+    const [userResponse, prefetchedProfile] = await Promise.all([
+      supabase.auth.getUser(),
+      sessionUserId ? getProfile(sessionUserId).catch(() => null) : Promise.resolve(null),
+    ]);
     const {
       data: { user },
       error,
-    } = await supabase.auth.getUser();
+    } = userResponse;
 
     if (error) {
       // If it's a network error (fetch failed, offline), we throw it so the caller
@@ -106,6 +120,10 @@ export const authService = {
     }
 
     if (!user) return null;
+
+    if (sessionUserId === user.id && prefetchedProfile) {
+      return prefetchedProfile;
+    }
 
     return getProfile(user.id);
   },

@@ -131,6 +131,24 @@ describe("Auth Service", () => {
   });
 
   describe("getAuthenticatedProfile()", () => {
+    it("retorna el profile en paralelo cuando session ya incluye user.id", async () => {
+      mockGetSession.mockResolvedValueOnce({
+        data: { session: { user: { id: "user-123" } } as never },
+        error: null,
+      });
+      mockGetUser.mockResolvedValueOnce({
+        data: { user: { id: "user-123" } as never },
+        error: null,
+      });
+      mockProfileQuery(fakeUser);
+
+      const profile = await authService.getAuthenticatedProfile();
+
+      expect(profile).toEqual(fakeUser);
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+
     it("retorna el profile cuando hay sesión válida", async () => {
       mockGetSession.mockResolvedValueOnce({
         data: { session: {} as never },

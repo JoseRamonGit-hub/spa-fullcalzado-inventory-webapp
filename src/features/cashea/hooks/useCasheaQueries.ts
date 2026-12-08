@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { casheaService } from "@/services/casheaService";
 import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter } from "@/types";
@@ -33,6 +33,46 @@ export const casheaKeys = {
   settings: (businessId: string | null) => [...casheaKeys.business(businessId), "settings"] as const,
 };
 
+export const casheaOrdersQueryOptions = (businessId: string | null, filter: CasheaOrdersFilter) =>
+  queryOptions({
+    queryKey: casheaKeys.orderList(businessId, filter),
+    queryFn: businessId ? ({ signal }) => casheaService.getOrders(businessId, filter, signal) : skipToken,
+  });
+
+export const casheaOrderCountsQueryOptions = (businessId: string | null, range: CalendarDateRange) => {
+  const filters = resolveCasheaOrderCountFilters(range);
+  return queryOptions({
+    queryKey: casheaKeys.orderCounts(businessId, filters),
+    queryFn: businessId ? ({ signal }) => casheaService.getOrderCounts(businessId, filters, signal) : skipToken,
+  });
+};
+
+export const casheaCollectionStatusQueryOptions = (businessId: string | null, range?: CalendarDateRange) => {
+  const normalized = normalizeCalendarDateRange(range);
+  return queryOptions({
+    queryKey: casheaKeys.collectionStatus(businessId, normalized),
+    queryFn: businessId ? ({ signal }) => casheaService.getCollectionStatus(businessId, normalized, signal) : skipToken,
+  });
+};
+
+export const casheaReceivableSummaryQueryOptions = (businessId: string | null, range?: CalendarDateRange) => {
+  const normalized = normalizeCalendarDateRange(range);
+  return queryOptions({
+    queryKey: casheaKeys.receivableSummary(businessId, normalized),
+    queryFn: businessId
+      ? ({ signal }) => casheaService.getReceivableSummary(businessId, normalized, signal)
+      : skipToken,
+    staleTime: 30_000,
+  });
+};
+
+export const casheaSettingsQueryOptions = (businessId: string | null) =>
+  queryOptions({
+    queryKey: casheaKeys.settings(businessId),
+    queryFn: businessId ? ({ signal }) => casheaService.getSettings(businessId, signal) : skipToken,
+    staleTime: 5 * 60_000,
+  });
+
 export function useCasheaOrder(orderId?: string, listOrder?: CasheaOrder) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
@@ -47,8 +87,8 @@ export function useCasheaOrders(filter: CasheaOrdersFilter, enabled = true) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
+    ...casheaOrdersQueryOptions(enabled ? businessId : null, filter),
     queryKey: casheaKeys.orderList(businessId, filter),
-    queryFn: businessId && enabled ? ({ signal }) => casheaService.getOrders(businessId, filter, signal) : skipToken,
   });
 }
 
@@ -70,20 +110,15 @@ export function useCasheaOrderCounts(range: CalendarDateRange, enabled = true) {
   const filters = resolveCasheaOrderCountFilters(range);
 
   return useQuery({
+    ...casheaOrderCountsQueryOptions(enabled ? businessId : null, range),
     queryKey: casheaKeys.orderCounts(businessId, filters),
-    queryFn:
-      businessId && enabled ? ({ signal }) => casheaService.getOrderCounts(businessId, filters, signal) : skipToken,
   });
 }
 
 export function useCasheaCollectionStatus(range?: CalendarDateRange) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
-  const normalized = normalizeCalendarDateRange(range);
 
-  return useQuery({
-    queryKey: casheaKeys.collectionStatus(businessId, normalized),
-    queryFn: businessId ? ({ signal }) => casheaService.getCollectionStatus(businessId, normalized, signal) : skipToken,
-  });
+  return useQuery(casheaCollectionStatusQueryOptions(businessId, range));
 }
 
 export function useCasheaReceivableSummary(range?: CalendarDateRange, enabled = true) {
@@ -91,12 +126,8 @@ export function useCasheaReceivableSummary(range?: CalendarDateRange, enabled = 
   const normalized = normalizeCalendarDateRange(range);
 
   return useQuery({
+    ...casheaReceivableSummaryQueryOptions(enabled ? businessId : null, normalized),
     queryKey: casheaKeys.receivableSummary(businessId, normalized),
-    queryFn:
-      businessId && enabled
-        ? ({ signal }) => casheaService.getReceivableSummary(businessId, normalized, signal)
-        : skipToken,
-    staleTime: 30_000,
   });
 }
 
@@ -123,8 +154,5 @@ export function useCasheaDeposit(depositId: string, enabled = true) {
 export function useCasheaSettings() {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery({
-    queryKey: casheaKeys.settings(businessId),
-    queryFn: businessId ? ({ signal }) => casheaService.getSettings(businessId, signal) : skipToken,
-  });
+  return useQuery(casheaSettingsQueryOptions(businessId));
 }
