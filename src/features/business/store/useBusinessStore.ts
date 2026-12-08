@@ -6,6 +6,7 @@ type BusinessState = {
   userId: string | null;
   activeBusinessId: string | null;
   selectedBusinessByUser: Record<string, string>;
+  hydratePreferredBusiness: (user: User) => string | null;
   syncBusinessContext: (user: User, businesses: readonly Business[]) => void;
   setActiveBusiness: (businessId: string, businesses: readonly Business[]) => boolean;
   clear: () => void;
@@ -36,22 +37,43 @@ export const useBusinessStore = create<BusinessState>()(
       activeBusinessId: null,
       selectedBusinessByUser: {},
 
+      hydratePreferredBusiness: (user) => {
+        const current = get();
+        const preferredBusinessId = current.selectedBusinessByUser[user.id] ?? user.default_business_id ?? null;
+        if (!preferredBusinessId) return null;
+
+        if (current.userId !== user.id || current.activeBusinessId !== preferredBusinessId) {
+          set({
+            userId: user.id,
+            activeBusinessId: preferredBusinessId,
+          });
+        }
+
+        return preferredBusinessId;
+      },
+
       syncBusinessContext: (user, businesses) => {
         const current = get();
         const selectedBusinessByUser = current.selectedBusinessByUser;
         const activeBusinessId = resolvePreferredBusiness(user, businesses, selectedBusinessByUser[user.id]);
-        const selectionChanged = activeBusinessId !== null && selectedBusinessByUser[user.id] !== activeBusinessId;
+        const hasPersistedSelection = Object.prototype.hasOwnProperty.call(selectedBusinessByUser, user.id);
+        const selectionChanged =
+          activeBusinessId !== null ? selectedBusinessByUser[user.id] !== activeBusinessId : hasPersistedSelection;
 
         if (current.userId === user.id && current.activeBusinessId === activeBusinessId && !selectionChanged) {
           return;
         }
 
+        const nextSelectedBusinessByUser = !selectionChanged
+          ? selectedBusinessByUser
+          : activeBusinessId !== null
+            ? { ...selectedBusinessByUser, [user.id]: activeBusinessId }
+            : Object.fromEntries(Object.entries(selectedBusinessByUser).filter(([id]) => id !== user.id));
+
         set({
           userId: user.id,
           activeBusinessId,
-          selectedBusinessByUser: selectionChanged
-            ? { ...selectedBusinessByUser, [user.id]: activeBusinessId }
-            : selectedBusinessByUser,
+          selectedBusinessByUser: nextSelectedBusinessByUser,
         });
       },
 

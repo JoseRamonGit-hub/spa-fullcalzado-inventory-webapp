@@ -193,6 +193,7 @@ export function ProductDetailPage() {
             <DataTable
               key={`${historyPeriod}-${historyRange.startDate ?? ""}-${historyRange.endDate ?? ""}-${historyRange.showAll}`}
               columns={productHistoryColumns}
+              paginationNoun="movimientos"
               data={historyQuery.data ?? []}
               isLoading={historyQuery.isPending}
               getRowId={(row) => row.id}

@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { parseISO } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { CalendarDays, Info, RefreshCw, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -28,6 +27,7 @@ import {
   formatCurrencyUSD,
   formatDateForBackend,
   formatInteger,
+  parseCalendarDate,
 } from "@/utils/formatters";
 import { useDashboardSalesPeriod, useDashboardTopProducts } from "../hooks/useDashboardMetrics";
 import {
@@ -358,8 +358,8 @@ function CustomRangePicker({ selection, today, onSelectionChange }: SalesPeriodS
       trigger={trigger}
       today={today}
       selected={{
-        from: selection.customStartDate ? parseISO(selection.customStartDate) : undefined,
-        to: selection.customEndDate ? parseISO(selection.customEndDate) : undefined,
+        from: parseCalendarDate(selection.customStartDate),
+        to: parseCalendarDate(selection.customEndDate),
       }}
       review={(range) => {
         const analysis = analyzeCustomSalesRange(

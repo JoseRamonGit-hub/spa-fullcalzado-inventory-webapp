@@ -29,16 +29,60 @@ const CONTROL_CLASS_NAME =
 const INVALID_CLASS_NAME = "border-destructive ring-destructive/20 dark:ring-destructive/40";
 const VALID_CLASS_NAME = "border-input";
 
-/** Ranks how well a product code matches the query: exact (3) > prefix (2) > contains (1) > description-only (0). */
-function codeRelevance(code: string, query: string): number {
-  const lower = code.toLowerCase();
-  if (lower === query) return 3;
-  if (lower.startsWith(query)) return 2;
-  if (lower.includes(query)) return 1;
-  return 0;
+type ProductSearchIndex = {
+  byId: ReadonlyMap<string, Product>;
+  entries: readonly { product: Product; codeLower: string; descLower: string }[];
+};
+
+const productSearchIndexCache = new WeakMap<readonly Product[], ProductSearchIndex>();
+
+function getProductSearchIndex(products: readonly Product[]): ProductSearchIndex {
+  const cached = productSearchIndexCache.get(products);
+  if (cached) return cached;
+
+  const byId = new Map<string, Product>();
+  const entries = products.map((product) => {
+    byId.set(product.id, product);
+    return {
+      product,
+      codeLower: product.code.toLowerCase(),
+      descLower: product.description.toLowerCase(),
+    };
+  });
+
+  const index: ProductSearchIndex = { byId, entries };
+  productSearchIndexCache.set(products, index);
+  return index;
 }
 
-// ── Selected product chip ──────────────────────────────────────
+function findTopMatchingProducts(
+  index: ProductSearchIndex,
+  query: string,
+  requireStock: boolean,
+  limit: number,
+): Product[] {
+  const exact: Product[] = [];
+  const prefix: Product[] = [];
+  const contains: Product[] = [];
+  const descOnly: Product[] = [];
+
+  for (const entry of index.entries) {
+    if (requireStock && entry.product.stock <= 0) continue;
+
+    if (entry.codeLower === query) {
+      exact.push(entry.product);
+      if (exact.length === limit) return exact;
+    } else if (entry.codeLower.startsWith(query)) {
+      if (exact.length + prefix.length < limit) prefix.push(entry.product);
+    } else if (entry.codeLower.includes(query)) {
+      if (exact.length + prefix.length + contains.length < limit) contains.push(entry.product);
+    } else if (entry.descLower.includes(query)) {
+      if (exact.length + prefix.length + contains.length + descOnly.length < limit) descOnly.push(entry.product);
+    }
+  }
+
+  return [...exact, ...prefix, ...contains, ...descOnly].slice(0, limit);
+}
 
 function SelectedProductChip({
   product,
@@ -95,8 +139,6 @@ function SelectedProductChip({
   );
 }
 
-// ── Dropdown results list ──────────────────────────────────────
-
 function SearchDropdown({
   products,
   showPrice,
@@ -125,7 +167,9 @@ function SearchDropdown({
               <span className="product-code bg-primary/10 border-primary/20 inline-flex h-6 shrink-0 items-center rounded-sm border px-2 text-xs uppercase">
                 {product.code}
               </span>
-              <OverflowTooltip className="flex-1 text-sm">{product.description}</OverflowTooltip>
+              <OverflowTooltip focusable={false} className="flex-1 text-sm">
+                {product.description}
+              </OverflowTooltip>
               {!product.active && (
                 <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase">
                   Inactivo
@@ -144,8 +188,6 @@ function SearchDropdown({
     </div>
   );
 }
-
-// ── Main component ─────────────────────────────────────────────
 
 export function ProductSearch({
   value,
@@ -166,20 +208,12 @@ export function ProductSearch({
   const skipBlurRef = useRef(false);
   const commandRootRef = useRef<HTMLDivElement>(null);
 
-  const selectedProduct = products?.find((product: Product) => product.id === value) ?? null;
+  const productIndex = products ? getProductSearchIndex(products) : null;
+  const selectedProduct = productIndex && value ? (productIndex.byId.get(value) ?? null) : null;
 
   const query = search.trim().toLowerCase();
   const filteredProducts =
-    !products || !query
-      ? []
-      : products
-          .filter(
-            (product) =>
-              (!requireStock || product.stock > 0) &&
-              (product.code.toLowerCase().includes(query) || product.description.toLowerCase().includes(query)),
-          )
-          .sort((a, b) => codeRelevance(b.code, query) - codeRelevance(a.code, query))
-          .slice(0, RESULT_LIMIT);
+    !productIndex || !query ? [] : findTopMatchingProducts(productIndex, query, requireStock, RESULT_LIMIT);
 
   function focusInput() {
     requestAnimationFrame(() => {
@@ -193,7 +227,7 @@ export function ProductSearch({
   }
 
   function handleSelect(productId: string) {
-    const product = products?.find((item) => item.id === productId);
+    const product = productIndex?.byId.get(productId);
     if (!product) return;
 
     if (!product.active && !allowInactive) {

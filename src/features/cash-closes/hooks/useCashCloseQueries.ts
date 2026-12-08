@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { cashClosesService } from "@/services/cashClosesService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import type { CalendarDateRange } from "@/types";
@@ -20,12 +20,29 @@ export const cashCloseKeys = {
   unclosed: (businessId: string | null) => [...cashCloseKeys.business(businessId), "unclosed"] as const,
 };
 
+export const cashClosesListQueryOptions = (businessId: string | null, range?: CalendarDateRange) =>
+  queryOptions({
+    queryKey: cashCloseKeys.list(businessId, range),
+    queryFn: businessId ? () => cashClosesService.getAll(businessId, range) : skipToken,
+  });
+
+export const cashCloseSummaryQueryOptions = (businessId: string | null, date?: string) =>
+  queryOptions({
+    queryKey: cashCloseKeys.summary(businessId, date),
+    queryFn: businessId ? () => cashClosesService.getSummary(businessId, date) : skipToken,
+  });
+
+export const unclosedCashCloseDaysQueryOptions = (businessId: string | null) =>
+  queryOptions({
+    queryKey: cashCloseKeys.unclosed(businessId),
+    queryFn: businessId ? () => cashClosesService.getUnclosedDays(businessId) : skipToken,
+  });
+
 export function useCashCloses(range?: CalendarDateRange, options?: CashCloseQueryOptions) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: cashCloseKeys.list(businessId, range),
-    queryFn: businessId ? () => cashClosesService.getAll(businessId, range) : skipToken,
+    ...cashClosesListQueryOptions(businessId, range),
     enabled: options?.enabled,
   });
 }
@@ -34,8 +51,7 @@ export function useCashCloseSummary(date?: string) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: cashCloseKeys.summary(businessId, date),
-    queryFn: businessId ? () => cashClosesService.getSummary(businessId, date) : skipToken,
+    ...cashCloseSummaryQueryOptions(businessId, date),
     refetchInterval: !date || date === formatDateForBackend(new Date()) ? 30_000 : false,
   });
 }
@@ -58,12 +74,8 @@ export function useLedgerReturns(date: string, figures: CashCloseFigures, closed
   });
 }
 
-/** Siempre todos: el historial filtra por fecha y el panel cuenta los que quedaron tras el último cierre. */
 export function useUnclosedCashCloseDays() {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery({
-    queryKey: cashCloseKeys.unclosed(businessId),
-    queryFn: businessId ? () => cashClosesService.getUnclosedDays(businessId) : skipToken,
-  });
+  return useQuery(unclosedCashCloseDaysQueryOptions(businessId));
 }

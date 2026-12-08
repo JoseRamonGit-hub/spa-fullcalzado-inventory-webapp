@@ -430,7 +430,7 @@ export function CashCloseLedgerTable({
 
         <TableBody>{lines.map(renderLine)}</TableBody>
 
-        <TableFooter className="border-foreground/40 bg-card font-normal">
+        <TableFooter variant="ledger">
           <TableRow className="hover:bg-transparent">
             <TableCell
               className={cn(

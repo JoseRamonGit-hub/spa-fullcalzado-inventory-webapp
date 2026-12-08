@@ -1,4 +1,3 @@
-import { Command, CommandEmpty, CommandGroup, CommandList } from "@/components/ui/command";
 import {
   Popover,
   PopoverContent,
@@ -140,22 +139,47 @@ export function BusinessSwitcher({ variant = "sidebar", onBusinessChanged }: Bus
           </PopoverDescription>
         </PopoverHeader>
 
-        <Command aria-label="Negocios disponibles">
-          <CommandList className="max-h-72 p-2">
-            <CommandEmpty>No hay negocios disponibles.</CommandEmpty>
-            <CommandGroup className="p-0 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-1.5">
-              {businesses.map((business) => (
-                <BusinessOption
-                  key={business.id}
-                  business={business}
-                  isActive={business.id === activeBusinessId}
-                  onSelect={() => handleSelect(business.id)}
-                  theme={getBusinessTheme(business)}
-                />
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
+        <div
+          role="listbox"
+          aria-label="Negocios disponibles"
+          className="flex max-h-72 flex-col gap-1.5 overflow-y-auto p-2"
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") {
+              return;
+            }
+            const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+            if (options.length === 0) return;
+            event.preventDefault();
+            const currentIndex = options.indexOf(document.activeElement as HTMLButtonElement);
+            const nextIndex =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? options.length - 1
+                  : event.key === "ArrowDown"
+                    ? currentIndex < 0
+                      ? 0
+                      : (currentIndex + 1) % options.length
+                    : currentIndex <= 0
+                      ? options.length - 1
+                      : currentIndex - 1;
+            options[nextIndex]?.focus();
+          }}
+        >
+          {businesses.length === 0 ? (
+            <p className="text-muted-foreground py-6 text-center text-sm">No hay negocios disponibles.</p>
+          ) : (
+            businesses.map((business) => (
+              <BusinessOption
+                key={business.id}
+                business={business}
+                isActive={business.id === activeBusinessId}
+                onSelect={() => handleSelect(business.id)}
+                theme={getBusinessTheme(business)}
+              />
+            ))
+          )}
+        </div>
       </PopoverContent>
     </Popover>
   );

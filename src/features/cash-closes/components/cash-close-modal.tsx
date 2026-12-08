@@ -96,7 +96,7 @@ export function CashCloseModal({
               {!sameTotal && <AmountRow label="Diferencia" usd={update.deltaUsd} ves={update.deltaVes} difference />}
             </TableBody>
           )}
-          <TableFooter className={cn("bg-card", update ? "border-foreground/30" : "border-t-0")}>
+          <TableFooter variant="ledger" className={cn(!update && "border-t-0")}>
             <AmountRow label={update ? "Nuevo total producido" : "Total producido"} {...figures.produced} total />
           </TableFooter>
         </Table>

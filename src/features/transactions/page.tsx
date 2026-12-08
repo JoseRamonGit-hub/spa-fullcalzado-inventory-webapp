@@ -53,32 +53,30 @@ export function TransactionsPage() {
         isPending={summaryQuery.isPending}
         isError={summaryQuery.isError && !summaryQuery.data}
       />
-      <div className="flex min-h-0 flex-1 flex-col">
-        <DataTable
-          columns={columns}
-          paginationNoun="ventas"
-          initialSorting={[{ id: "created_at", desc: true }]}
-          data={saleRows}
-          getSubRows={(row) => row.lines}
-          getRowClassName={saleRowClassName}
-          isLoading={isLoading}
-          errorState={
-            isError && !transactions
-              ? { title: "No pudimos cargar las ventas", onRetry: refetch, isRetrying: isFetching }
-              : undefined
-          }
-          getRowId={(row) => row.id}
-          meta={tableMeta}
-          emptyMessage={
-            isSingleDay
-              ? "No hay ventas registradas para esta fecha."
-              : hasRange
-                ? "No hay ventas registradas en el rango seleccionado."
-                : "No hay ventas registradas hoy."
-          }
-          scrollAreaLabel="Ventas"
-        />
-      </div>
+      <DataTable
+        columns={columns}
+        paginationNoun="ventas"
+        initialSorting={[{ id: "created_at", desc: true }]}
+        data={saleRows}
+        getSubRows={(row) => row.lines}
+        getRowClassName={saleRowClassName}
+        isLoading={isLoading}
+        errorState={
+          isError && !transactions
+            ? { title: "No pudimos cargar las ventas", onRetry: refetch, isRetrying: isFetching }
+            : undefined
+        }
+        getRowId={(row) => row.id}
+        meta={tableMeta}
+        emptyMessage={
+          isSingleDay
+            ? "No hay ventas registradas para esta fecha."
+            : hasRange
+              ? "No hay ventas registradas en el rango seleccionado."
+              : "No hay ventas registradas hoy."
+        }
+        scrollAreaLabel="Ventas"
+      />
       {attachDialog.target && (
         <AttachCasheaOrderDialog
           key={attachDialog.key}

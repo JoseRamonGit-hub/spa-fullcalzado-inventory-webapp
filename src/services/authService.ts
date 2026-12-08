@@ -12,25 +12,20 @@ const LOGIN_ERROR_MESSAGES: Record<string, string> = {
 const NETWORK_ERROR_MESSAGE = "No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.";
 const GENERIC_ERROR_MESSAGE = "No pudimos iniciar sesión. Inténtalo de nuevo en unos segundos.";
 
-/** Translates Supabase auth errors into actionable Spanish copy for the login form. */
 function getLoginErrorMessage(error: AuthError): string {
   if (error.code && error.code in LOGIN_ERROR_MESSAGES) return LOGIN_ERROR_MESSAGES[error.code];
-  // Older GoTrue versions omit `code` and only send the English message.
   if (error.message === "Invalid login credentials") return LOGIN_ERROR_MESSAGES.invalid_credentials;
   if (error.name === "AuthRetryableFetchError" || error.status === 0) return NETWORK_ERROR_MESSAGE;
   return GENERIC_ERROR_MESSAGE;
 }
 
 async function getProfile(userId: string): Promise<User | null> {
-  const { data } = await supabase.from("users").select("*").eq("id", userId).single();
+  const { data, error } = await supabase.from("users").select("*").eq("id", userId).maybeSingle();
+  if (error) throw error;
   return data ?? null;
 }
 
 export const authService = {
-  /**
-   * Sign in with email + password.
-   * Returns the app user profile on success, or an error message.
-   */
   login: async (
     email: string,
     password: string,
@@ -60,45 +55,41 @@ export const authService = {
 
   getProfile,
 
-  /**
-   * Sign out the current user.
-   *
-   * Uses scope 'local' so it only terminates THIS browser's session.
-   * This avoids cross-tab/device issues and is faster than the default 'global'.
-   *
-   * IMPORTANT: This is best-effort and NEVER throws.
-   * The supabase-js client will always:
-   * 1. Clear the local storage (session tokens)
-   * 2. Fire the 'SIGNED_OUT' event on onAuthStateChange
-   * Even if the network request to revoke the server-side session fails.
-   *
-   * The onAuthStateChange listener in main.tsx handles all post-logout cleanup.
-   */
   logout: async (): Promise<void> => {
-    await supabase.auth.signOut({ scope: "local" }).catch(() => {
-      // Intentional no-op. signOut may fail if the token is already expired
-      // or the network is down. The supabase-js client still clears local
-      // storage and fires SIGNED_OUT, which our listener handles.
-    });
+    await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+  },
+
+  getLocalSessionUserId: async (): Promise<string | null> => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    return session?.user?.id ?? null;
   },
 
   getAuthenticatedProfile: async (): Promise<User | null> => {
-    // 1. Fast path: check if we have a local session. If not, don't hit the network.
     const {
       data: { session },
     } = await supabase.auth.getSession();
 
     if (!session) return null;
 
-    // 2. Validate session with the server. This guarantees the JWT is not revoked.
+    const sessionUserId = session.user?.id;
+    const [userResponse, prefetchedProfile] = await Promise.all([
+      supabase.auth.getUser(),
+      sessionUserId
+        ? getProfile(sessionUserId).then(
+            (profile) => ({ ok: true as const, profile }),
+            () => ({ ok: false as const, profile: null }),
+          )
+        : Promise.resolve({ ok: false as const, profile: null }),
+    ]);
     const {
       data: { user },
       error,
-    } = await supabase.auth.getUser();
+    } = userResponse;
 
     if (error) {
-      // If it's a network error (fetch failed, offline), we throw it so the caller
-      // can decide not to log the user out on offline scenarios.
       if (error.status === 0 || error.message.includes("Failed to fetch")) {
         throw error;
       }
@@ -106,6 +97,10 @@ export const authService = {
     }
 
     if (!user) return null;
+
+    if (sessionUserId === user.id && prefetchedProfile.ok) {
+      return prefetchedProfile.profile;
+    }
 
     return getProfile(user.id);
   },

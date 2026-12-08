@@ -213,6 +213,7 @@ export function CashClosesPage() {
         <DataTable
           tableClassName="[&_td]:px-2 [&_th]:px-2 [&_:is(th,td):nth-child(5)]:ps-6 [&_:is(th,td):first-child]:ps-3 md:[&_:is(th,td):first-child]:ps-4 md:[&_:is(th,td):last-child]:ps-4 [&_th_button]:leading-tight [&_th_button]:whitespace-nowrap [&_th_svg]:shrink-0"
           columns={columns}
+          paginationNoun="cierres"
           data={rows}
           isLoading={isHistoryLoading}
           errorState={

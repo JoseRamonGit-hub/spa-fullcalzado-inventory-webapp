@@ -68,17 +68,8 @@ export const productsService = {
   },
 
   getDetail: async (businessId: string, productId: string): Promise<ProductDetail | null> => {
-    const { data: product, error: productError } = await supabase
-      .from("products")
-      .select("*")
-      .eq("business_id", businessId)
-      .eq("id", productId)
-      .maybeSingle();
-
-    if (productError) throw toServiceError(productError);
-    if (!product) return null;
-
-    const [activityResult, saleResult, stagnationResult] = await Promise.all([
+    const [productResult, activityResult, saleResult, stagnationResult] = await Promise.all([
+      supabase.from("products").select("*").eq("business_id", businessId).eq("id", productId).maybeSingle(),
       supabase
         .from("inventory_movements")
         .select("*")
@@ -102,11 +93,13 @@ export const productsService = {
       supabase.rpc("get_product_stagnation", { p_business_id: businessId, p_product_id: productId }).maybeSingle(),
     ]);
 
+    if (productResult.error) throw toServiceError(productResult.error);
+    if (!productResult.data) return null;
     if (activityResult.error) throw toServiceError(activityResult.error);
     if (saleResult.error) throw toServiceError(saleResult.error);
     if (stagnationResult.error) throw toServiceError(stagnationResult.error);
     return {
-      product,
+      product: productResult.data,
       lastActivity: activityResult.data,
       lastSale: saleResult.data,
       stagnantSince: stagnationResult.data?.stagnant_since ?? null,

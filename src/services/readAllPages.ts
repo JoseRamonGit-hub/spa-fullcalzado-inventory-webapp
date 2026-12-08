@@ -1,7 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { toServiceError } from "@/lib/errors";
 
-const PAGE_SIZE = 500;
+const PAGE_SIZE = 1000;
 
 export async function readAllPages<Row>(query: {
   range: (

@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { returnsService, type ReturnsFilter } from "@/services/returnsService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 
@@ -13,12 +13,17 @@ export const returnKeys = {
   list: (businessId: string | null, filter: ReturnsFilter) => [...returnKeys.lists(businessId), filter] as const,
 };
 
+export const returnsListQueryOptions = (businessId: string | null, filter: ReturnsFilter = {}) =>
+  queryOptions({
+    queryKey: returnKeys.list(businessId, filter),
+    queryFn: businessId ? () => returnsService.getAll(businessId, filter) : skipToken,
+  });
+
 export function useReturns(filter: ReturnsFilter = {}, options?: ReturnQueryOptions) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: returnKeys.list(businessId, filter),
-    queryFn: businessId ? () => returnsService.getAll(businessId, filter) : skipToken,
+    ...returnsListQueryOptions(businessId, filter),
     enabled: options?.enabled,
   });
 }

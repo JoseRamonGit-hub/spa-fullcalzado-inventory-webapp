@@ -86,6 +86,7 @@ type DataTableProps<TData extends RowData> = {
   scrollAreaLabel?: string;
   emptyStateClassName?: string;
   scrollAreaHeader?: React.ReactNode;
+  footer?: React.ReactNode;
   density?: Extract<TableDensity, "operational" | "compact">;
   skeletonRowCount?: number;
   errorState?: {
@@ -120,6 +121,7 @@ export function DataTable<TData extends RowData>({
   scrollAreaLabel,
   emptyStateClassName,
   scrollAreaHeader,
+  footer,
   density = "operational",
   skeletonRowCount = 8,
   errorState,
@@ -336,6 +338,7 @@ export function DataTable<TData extends RowData>({
           canNextPage={table.getCanNextPage()}
         />
       )}
+      {footer}
     </div>
   );
 }

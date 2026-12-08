@@ -15,6 +15,7 @@ const TENANT_QUERY_ROOTS = new Set([
   "transactions",
   "returns",
   "cash-closes",
+  "cashea",
   "exchangeRate",
 ]);
 
@@ -65,12 +66,12 @@ export function BusinessTransitionOverlay() {
 
   return (
     <div
-      className="bg-background fixed inset-0 z-60 flex items-center justify-center px-6"
+      className="bg-background animate-in fade-in fixed inset-0 z-60 flex items-center justify-center px-6 duration-150"
       role="status"
       aria-live="polite"
       aria-label={`Cambiando a ${targetBusinessName}`}
     >
-      <div className="flex max-w-sm flex-col items-center gap-4 text-center">
+      <div className="animate-in fade-in zoom-in-95 flex max-w-sm flex-col items-center gap-4 text-center duration-200">
         <div className="relative">
           <div
             className="flex size-14 items-center justify-center rounded-2xl"

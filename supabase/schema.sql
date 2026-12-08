@@ -88,6 +88,27 @@ CREATE TYPE "public"."roles" AS ENUM (
 ALTER TYPE "public"."roles" OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."accessible_business_ids"() RETURNS "uuid"[]
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select coalesce(
+    array(
+      select uba.business_id
+      from public.users u
+      join public.user_business_access uba on uba.user_id = u.id
+      where u.id = (select auth.uid())
+        and u.is_active
+        and u.role in ('admin'::public.roles, 'employee'::public.roles)
+    ),
+    array[]::uuid[]
+  )
+$$;
+
+
+ALTER FUNCTION "private"."accessible_business_ids"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric DEFAULT NULL::numeric, "p_initial_coupon_usd" numeric DEFAULT NULL::numeric) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1420,6 +1441,13 @@ begin
     where transaction_line.business_id = p_business_id
       and transaction_line.date between least(v_comparison_start, v_current_start) and v_current_end
   ),
+  daily_totals as (
+    select
+      date,
+      sum(total_usd)::numeric as total_usd
+    from scoped_lines
+    group by date
+  ),
   period_summary as (
     select
       coalesce(sum(total_usd) filter (where date between v_current_start and v_current_end), 0)::numeric
@@ -1458,17 +1486,17 @@ begin
   from period_summary summary
   cross join comparable_buckets bucket
   left join lateral (
-    select sum(line.total_usd)::numeric as total_usd
-    from scoped_lines line
+    select sum(day_total.total_usd)::numeric as total_usd
+    from daily_totals day_total
     where bucket.is_available
-      and line.date between bucket.bucket_start and least(bucket.bucket_end, v_anchor_date)
+      and day_total.date between bucket.bucket_start and least(bucket.bucket_end, v_anchor_date)
   ) current_bucket on true
   left join lateral (
-    select sum(line.total_usd)::numeric as total_usd
-    from scoped_lines line
+    select sum(day_total.total_usd)::numeric as total_usd
+    from daily_totals day_total
     where bucket.is_available
       and bucket.comparison_bucket_start <= bucket.comparison_bucket_end
-      and line.date between bucket.comparison_bucket_start and bucket.comparison_bucket_end
+      and day_total.date between bucket.comparison_bucket_start and bucket.comparison_bucket_end
   ) previous_bucket on true
   order by bucket.bucket_index;
 end;
@@ -1482,20 +1510,53 @@ CREATE OR REPLACE FUNCTION "private"."get_dashboard_top_products"("p_business_id
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
+declare
+  v_anchor_date date := coalesce(p_anchor_date, (now() at time zone 'America/Caracas')::date);
+  v_current_start date;
+  v_current_end date := v_anchor_date;
 begin
   if p_rank_by not in ('units', 'gross_usd') then
     raise exception 'Modo de ranking inválido';
   end if;
 
+  if p_period not in ('today', 'week', 'month', 'custom') then
+    raise exception 'Período de facturación inválido';
+  end if;
+
+  if not private.has_business_access(p_business_id)
+    or not exists (
+      select 1
+      from public.businesses business
+      where business.id = p_business_id
+        and business.is_active
+    )
+  then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  if p_period = 'today' then
+    v_current_start := v_anchor_date;
+  elsif p_period = 'week' then
+    v_current_start := v_anchor_date - (extract(isodow from v_anchor_date)::integer - 1);
+  elsif p_period = 'month' then
+    v_current_start := date_trunc('month', v_anchor_date)::date;
+  else
+    if p_start_date is null or p_end_date is null then
+      raise exception 'Selecciona una fecha de inicio y una fecha de fin';
+    end if;
+    if p_end_date < p_start_date then
+      raise exception 'La fecha de fin no puede ser anterior al inicio';
+    end if;
+    if p_start_date > v_anchor_date or p_end_date > v_anchor_date then
+      raise exception 'El rango no puede incluir fechas futuras';
+    end if;
+
+    v_current_start := p_start_date;
+    v_current_end := p_end_date;
+  end if;
+
   return query
-  with period_bounds as (
-    select period.current_start, period.current_end
-    from private.get_dashboard_sales_period(
-      p_business_id, p_period, p_anchor_date, p_start_date, p_end_date
-    ) period
-    limit 1
-  ),
-  product_totals as (
+  with product_totals as (
     select
       product.id as product_id,
       product.code::text as code,
@@ -1503,13 +1564,12 @@ begin
       sum(transaction_line.quantity)::bigint as units,
       sum(coalesce(transaction_line.total_usd, transaction_line.price_usd * transaction_line.quantity))::numeric
         as gross_usd
-    from period_bounds period
-    join public.transactions transaction_line
-      on transaction_line.business_id = p_business_id
-      and transaction_line.date between period.current_start and period.current_end
+    from public.transactions transaction_line
     join public.products product
       on product.business_id = transaction_line.business_id
       and product.id = transaction_line.product_id
+    where transaction_line.business_id = p_business_id
+      and transaction_line.date between v_current_start and v_current_end
     group by product.id, product.code, product.description
   ),
   ranked_products as (
@@ -1569,6 +1629,39 @@ begin
     raise exception 'Negocio inexistente, inactivo o no autorizado';
   end if;
 
+  if p_product_id is not null then
+    return query
+    select
+      product.id,
+      coalesce(last_exit.date, first_pos.date),
+      (v_anchor_date - coalesce(last_exit.date, first_pos.date) - 1)::integer
+    from public.products product
+    left join lateral (
+      select movement.date
+      from public.inventory_movements movement
+      where movement.business_id = p_business_id
+        and movement.product_id = product.id
+        and movement.type = 'exit'::public.movement_types
+      order by movement.date desc
+      limit 1
+    ) last_exit on true
+    left join lateral (
+      select movement.date
+      from public.inventory_movements movement
+      where last_exit.date is null
+        and movement.business_id = p_business_id
+        and movement.product_id = product.id
+        and movement.type in ('entry'::public.movement_types, 'return'::public.movement_types, 'edit'::public.movement_types)
+        and coalesce(movement.stock_before, 0) + movement.quantity > 0
+      order by movement.date asc
+      limit 1
+    ) first_pos on true
+    where product.business_id = p_business_id
+      and product.id = p_product_id
+      and coalesce(last_exit.date, first_pos.date) is not null;
+    return;
+  end if;
+
   return query
   with movement_dates as (
     select
@@ -1580,7 +1673,6 @@ begin
       ) as first_positive_stock
     from public.inventory_movements movement
     where movement.business_id = p_business_id
-      and (p_product_id is null or movement.product_id = p_product_id)
     group by movement.product_id
   )
   select
@@ -1627,14 +1719,11 @@ begin
     raise exception 'Negocio inexistente, inactivo o no autorizado';
   end if;
 
-  return query
-  with product_stagnation as (
-    select *
-    from private.get_product_stagnation(p_business_id, null, v_anchor_date)
-  ),
-  candidates as (
+  if p_alert_type = 'low_stock' then
+    return query
     select
       'low_stock'::text as alert_type,
+      (row_number() over (order by product.stock, product.code, product.id))::integer as alert_rank,
       product.id as product_id,
       product.business_id,
       product.code::text,
@@ -1650,60 +1739,158 @@ begin
     where product.business_id = p_business_id
       and product.active
       and product.stock <= 3
-      and (p_alert_type is null or p_alert_type = 'low_stock')
+    order by product.stock, product.code, product.id
+    limit p_limit;
+    return;
+  end if;
 
-    union all
-
+  if p_alert_type = 'stagnant' then
+    return query
+    with in_stock_products as (
+      select
+        product.id,
+        product.business_id,
+        product.code::text as code,
+        product.description::text as description,
+        product.stock,
+        product.price_usd,
+        product.active,
+        product.created_at,
+        product.updated_at
+      from public.products product
+      where product.business_id = p_business_id
+        and product.stock > 0
+    ),
+    movement_dates as (
+      select
+        movement.product_id,
+        max(movement.date) filter (where movement.type = 'exit') as last_commercial_exit,
+        min(movement.date) filter (
+          where movement.type in ('entry', 'return', 'edit')
+            and coalesce(movement.stock_before, 0) + movement.quantity > 0
+        ) as first_positive_stock
+      from public.inventory_movements movement
+      join in_stock_products p on p.id = movement.product_id
+      where movement.business_id = p_business_id
+      group by movement.product_id
+    ),
+    stagnant_candidates as (
+      select
+        p.id as product_id,
+        p.business_id,
+        p.code,
+        p.description,
+        p.stock,
+        p.price_usd,
+        p.active,
+        p.created_at,
+        p.updated_at,
+        coalesce(md.last_commercial_exit, md.first_positive_stock) as stagnant_since,
+        (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1)::integer as stagnant_days
+      from in_stock_products p
+      join movement_dates md on md.product_id = p.id
+      where coalesce(md.last_commercial_exit, md.first_positive_stock) is not null
+        and (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1) >= 30
+    )
     select
-      'stagnant'::text,
-      product.id,
+      'stagnant'::text as alert_type,
+      (row_number() over (order by c.stagnant_since, c.code, c.product_id))::integer as alert_rank,
+      c.product_id,
+      c.business_id,
+      c.code,
+      c.description,
+      c.stock,
+      c.price_usd,
+      c.active,
+      c.created_at,
+      c.updated_at,
+      c.stagnant_since,
+      c.stagnant_days
+    from stagnant_candidates c
+    order by c.stagnant_since, c.code, c.product_id
+    limit p_limit;
+    return;
+  end if;
+
+  return query
+  with low_stock_ranked as (
+    select
+      'low_stock'::text as alert_type,
+      (row_number() over (order by product.stock, product.code, product.id))::integer as alert_rank,
+      product.id as product_id,
       product.business_id,
-      product.code::text,
-      product.description::text,
+      product.code::text as code,
+      product.description::text as description,
       product.stock,
       product.price_usd,
       product.active,
       product.created_at,
       product.updated_at,
-      stagnation.stagnant_since,
-      stagnation.stagnant_days
+      null::date as stagnant_since,
+      null::integer as stagnant_days
     from public.products product
-    join product_stagnation stagnation on stagnation.product_id = product.id
+    where product.business_id = p_business_id
+      and product.active
+      and product.stock <= 3
+    order by product.stock, product.code, product.id
+    limit p_limit
+  ),
+  in_stock_products as (
+    select
+      product.id,
+      product.business_id,
+      product.code::text as code,
+      product.description::text as description,
+      product.stock,
+      product.price_usd,
+      product.active,
+      product.created_at,
+      product.updated_at
+    from public.products product
     where product.business_id = p_business_id
       and product.stock > 0
-      and stagnation.stagnant_days >= 30
-      and (p_alert_type is null or p_alert_type = 'stagnant')
   ),
-  ranked as (
+  movement_dates as (
     select
-      candidate.*,
-      row_number() over (
-        partition by candidate.alert_type
-        order by
-          case when candidate.alert_type = 'low_stock' then candidate.stock end,
-          case when candidate.alert_type = 'stagnant' then candidate.stagnant_since end,
-          candidate.code,
-          candidate.product_id
-      )::integer as alert_rank
-    from candidates candidate
+      movement.product_id,
+      max(movement.date) filter (where movement.type = 'exit') as last_commercial_exit,
+      min(movement.date) filter (
+        where movement.type in ('entry', 'return', 'edit')
+          and coalesce(movement.stock_before, 0) + movement.quantity > 0
+      ) as first_positive_stock
+    from public.inventory_movements movement
+    join in_stock_products p on p.id = movement.product_id
+    where movement.business_id = p_business_id
+    group by movement.product_id
+  ),
+  stagnant_ranked as (
+    select
+      'stagnant'::text as alert_type,
+      (row_number() over (
+        order by coalesce(md.last_commercial_exit, md.first_positive_stock), p.code, p.id
+      ))::integer as alert_rank,
+      p.id as product_id,
+      p.business_id,
+      p.code,
+      p.description,
+      p.stock,
+      p.price_usd,
+      p.active,
+      p.created_at,
+      p.updated_at,
+      coalesce(md.last_commercial_exit, md.first_positive_stock) as stagnant_since,
+      (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1)::integer as stagnant_days
+    from in_stock_products p
+    join movement_dates md on md.product_id = p.id
+    where coalesce(md.last_commercial_exit, md.first_positive_stock) is not null
+      and (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1) >= 30
+    order by coalesce(md.last_commercial_exit, md.first_positive_stock), p.code, p.id
+    limit p_limit
   )
-  select
-    ranked.alert_type,
-    ranked.alert_rank,
-    ranked.product_id,
-    ranked.business_id,
-    ranked.code,
-    ranked.description,
-    ranked.stock,
-    ranked.price_usd,
-    ranked.active,
-    ranked.created_at,
-    ranked.updated_at,
-    ranked.stagnant_since,
-    ranked.stagnant_days
-  from ranked
-  where p_limit is null or ranked.alert_rank <= p_limit
-  order by ranked.alert_type, ranked.alert_rank;
+  select * from low_stock_ranked
+  union all
+  select * from stagnant_ranked
+  order by alert_type, alert_rank;
 end;
 $$;
 
@@ -1786,29 +1973,10 @@ begin
       )::integer as billed_operations,
       count(*)::integer as total_transactions,
       coalesce(sum(transaction_line.quantity), 0)::integer as total_units_sold,
-      coalesce(
-        sum(transaction_line.total_usd) filter (
-          where transaction_line.sale_id is null
-            or not exists (
-              select 1
-              from cashea_receivable_sales crs
-              where crs.sale_id = transaction_line.sale_id
-            )
-        ),
-        0
-      )::numeric as non_cashea_total_usd,
-      coalesce(
-        sum(transaction_line.total_ves) filter (
-          where transaction_line.sale_id is null
-            or not exists (
-              select 1
-              from cashea_receivable_sales crs
-              where crs.sale_id = transaction_line.sale_id
-            )
-        ),
-        0
-      )::numeric as non_cashea_total_ves
+      coalesce(sum(transaction_line.total_usd) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_usd,
+      coalesce(sum(transaction_line.total_ves) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_ves
     from public.transactions transaction_line
+    left join cashea_receivable_sales crs on crs.sale_id = transaction_line.sale_id
     where transaction_line.business_id = p_business_id
       and (v_from is null or transaction_line.date >= v_from)
       and (v_to is null or transaction_line.date <= v_to)
@@ -1895,42 +2063,142 @@ CREATE OR REPLACE FUNCTION "private"."get_unclosed_cash_close_days"("p_business_
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
+declare
+  v_today date := (now() at time zone 'America/Caracas')::date;
 begin
-  if not private.has_business_access(p_business_id) then
-    raise exception 'Negocio inexistente, inactivo o no autorizado';
-  end if;
+  perform private.require_business_read_access(p_business_id);
 
   return query
-  select
-    sale_day.date,
-    summary.billed_operations,
-    summary.total_transactions,
-    summary.total_units_sold,
-    summary.total_usd,
-    summary.total_ves,
-    summary.total_returns,
-    summary.total_returns_usd,
-    summary.total_returns_ves,
-    summary.net_usd,
-    summary.net_ves,
-    summary.cashea_receivable_usd,
-    summary.cashea_receivable_ves,
-    summary.cashea_voided_return_usd,
-    summary.cashea_voided_return_ves
-  from (
+  with unclosed_days as (
     select distinct transaction_line.date
     from public.transactions transaction_line
     where transaction_line.business_id = p_business_id
-      and transaction_line.date < (now() at time zone 'America/Caracas')::date
-  ) sale_day
-  cross join lateral private.get_cash_close_summary(p_business_id, sale_day.date) summary
-  where not exists (
-    select 1
-    from public.cash_closes cash_close
-    where cash_close.business_id = p_business_id
-      and cash_close.date = sale_day.date
+      and transaction_line.date < v_today
+      and not exists (
+        select 1
+        from public.cash_closes cash_close
+        where cash_close.business_id = p_business_id
+          and cash_close.date = transaction_line.date
+      )
+  ),
+  cashea_receivable_lines as (
+    select
+      cashea_order.sale_date as date,
+      cashea_order.sale_id,
+      cashea_order.paid_today_usd,
+      round(cashea_order.paid_today_usd * cashea_order.exchange_rate, 2) as paid_today_ves,
+      cashea_order.financed_usd + cashea_order.initial_coupon_usd as receivable_usd,
+      round(
+        (cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate,
+        2
+      ) as receivable_ves
+    from public.cashea_orders cashea_order
+    join unclosed_days day on day.date = cashea_order.sale_date
+    where cashea_order.business_id = p_business_id
+      and (
+        cashea_order.status <> 'voided'
+        or (
+          cashea_order.void_reason = 'customer_return'
+          and (cashea_order.voided_at at time zone 'America/Caracas')::date > cashea_order.sale_date
+        )
+      )
+  ),
+  cashea_receivable_sales as (
+    select distinct line.date, line.sale_id
+    from cashea_receivable_lines line
+  ),
+  cashea_receivable_by_day as (
+    select
+      line.date,
+      coalesce(sum(line.paid_today_usd), 0)::numeric as paid_today_usd,
+      coalesce(sum(line.paid_today_ves), 0)::numeric as paid_today_ves,
+      coalesce(sum(line.receivable_usd), 0)::numeric as receivable_usd,
+      coalesce(sum(line.receivable_ves), 0)::numeric as receivable_ves
+    from cashea_receivable_lines line
+    group by line.date
+  ),
+  cashea_voided_by_day as (
+    select
+      (cashea_order.voided_at at time zone 'America/Caracas')::date as date,
+      coalesce(sum(cashea_order.financed_usd + cashea_order.initial_coupon_usd), 0)::numeric as voided_return_usd,
+      coalesce(
+        sum(round((cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate, 2)),
+        0
+      )::numeric as voided_return_ves
+    from public.cashea_orders cashea_order
+    join unclosed_days day on day.date = (cashea_order.voided_at at time zone 'America/Caracas')::date
+    where cashea_order.business_id = p_business_id
+      and cashea_order.status = 'voided'
+      and cashea_order.void_reason = 'customer_return'
+      and cashea_order.sale_date < (cashea_order.voided_at at time zone 'America/Caracas')::date
+    group by (cashea_order.voided_at at time zone 'America/Caracas')::date
+  ),
+  tx_by_day as (
+    select
+      transaction_line.date,
+      (
+        count(distinct transaction_line.sale_id) filter (where transaction_line.sale_id is not null)
+        + count(*) filter (
+          where transaction_line.sale_id is null
+            and transaction_line.return_id is null
+        )
+        + count(distinct transaction_line.return_id) filter (where transaction_line.return_id is not null)
+      )::integer as billed_operations,
+      count(*)::integer as total_transactions,
+      coalesce(sum(transaction_line.quantity), 0)::integer as total_units_sold,
+      coalesce(sum(transaction_line.total_usd) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_usd,
+      coalesce(sum(transaction_line.total_ves) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_ves
+    from public.transactions transaction_line
+    join unclosed_days day on day.date = transaction_line.date
+    left join cashea_receivable_sales crs
+      on crs.date = transaction_line.date
+      and crs.sale_id = transaction_line.sale_id
+    where transaction_line.business_id = p_business_id
+    group by transaction_line.date
+  ),
+  returns_by_day as (
+    select
+      customer_return.date,
+      count(*)::integer as total_returns,
+      coalesce(sum(customer_return.credit_usd), 0)::numeric as total_returns_usd,
+      coalesce(sum(customer_return.credit_ves), 0)::numeric as total_returns_ves
+    from public.returns customer_return
+    join unclosed_days day on day.date = customer_return.date
+    where customer_return.business_id = p_business_id
+    group by customer_return.date
   )
-  order by sale_day.date desc;
+  select
+    day.date,
+    coalesce(tx.billed_operations, 0)::integer,
+    coalesce(tx.total_transactions, 0)::integer,
+    coalesce(tx.total_units_sold, 0)::integer,
+    coalesce(tx.non_cashea_total_usd, 0)
+      + coalesce(cr.paid_today_usd, 0)
+      + coalesce(cr.receivable_usd, 0) as total_usd,
+    coalesce(tx.non_cashea_total_ves, 0)
+      + coalesce(cr.paid_today_ves, 0)
+      + coalesce(cr.receivable_ves, 0) as total_ves,
+    coalesce(ret.total_returns, 0)::integer,
+    coalesce(ret.total_returns_usd, 0)::numeric,
+    coalesce(ret.total_returns_ves, 0)::numeric,
+    coalesce(tx.non_cashea_total_usd, 0)
+      + coalesce(cr.paid_today_usd, 0)
+      - coalesce(ret.total_returns_usd, 0)
+      + coalesce(cv.voided_return_usd, 0) as net_usd,
+    coalesce(tx.non_cashea_total_ves, 0)
+      + coalesce(cr.paid_today_ves, 0)
+      - coalesce(ret.total_returns_ves, 0)
+      + coalesce(cv.voided_return_ves, 0) as net_ves,
+    coalesce(cr.receivable_usd, 0)::numeric,
+    coalesce(cr.receivable_ves, 0)::numeric,
+    coalesce(cv.voided_return_usd, 0)::numeric,
+    coalesce(cv.voided_return_ves, 0)::numeric
+  from unclosed_days day
+  left join tx_by_day tx on tx.date = day.date
+  left join returns_by_day ret on ret.date = day.date
+  left join cashea_receivable_by_day cr on cr.date = day.date
+  left join cashea_voided_by_day cv on cv.date = day.date
+  order by day.date desc;
 end;
 $$;
 
@@ -1973,18 +2241,22 @@ CREATE OR REPLACE FUNCTION "private"."has_business_access"("p_business_id" "uuid
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select
-    (select auth.uid()) is not null
-    and private.has_operational_role()
-    and (
-      private.is_admin()
-      or exists (
-        select 1
-        from public.user_business_access uba
-        where uba.user_id = (select auth.uid())
-          and uba.business_id = p_business_id
+  select exists (
+    select 1
+    from public.users u
+    where u.id = (select auth.uid())
+      and u.is_active
+      and u.role in ('admin'::public.roles, 'employee'::public.roles)
+      and (
+        u.role = 'admin'::public.roles
+        or exists (
+          select 1
+          from public.user_business_access uba
+          where uba.user_id = u.id
+            and uba.business_id = p_business_id
+        )
       )
-    )
+  )
 $$;
 
 
@@ -1995,10 +2267,12 @@ CREATE OR REPLACE FUNCTION "private"."has_operational_role"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select coalesce(
-    private.is_active_user()
-    and private.current_user_role() in ('admin'::public.roles, 'employee'::public.roles),
-    false
+  select exists (
+    select 1
+    from public.users u
+    where u.id = (select auth.uid())
+      and u.is_active
+      and u.role in ('admin'::public.roles, 'employee'::public.roles)
   )
 $$;
 
@@ -2152,15 +2426,12 @@ CREATE OR REPLACE FUNCTION "private"."is_admin"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select coalesce(
-    private.current_user_role() = 'admin'::public.roles
-    and exists (
-      select 1
-      from public.users u
-      where u.id = (select auth.uid())
-        and u.is_active
-    ),
-    false
+  select exists (
+    select 1
+    from public.users u
+    where u.id = (select auth.uid())
+      and u.is_active
+      and u.role = 'admin'::public.roles
   )
 $$;
 
@@ -4282,11 +4553,19 @@ CREATE INDEX "inventory_movements_business_created_idx" ON "public"."inventory_m
 
 
 
+CREATE INDEX "inventory_movements_business_date_created_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "date" DESC, "created_at" DESC);
+
+
+
 CREATE INDEX "inventory_movements_business_product_created_id_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "product_id", "created_at" DESC, "id" DESC);
 
 
 
-CREATE INDEX "inventory_movements_business_product_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "product_id");
+CREATE INDEX "inventory_movements_business_product_exit_date_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "product_id", "date" DESC) WHERE ("type" = 'exit'::"public"."movement_types");
+
+
+
+CREATE INDEX "inventory_movements_business_product_pos_date_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "product_id", "date") WHERE (("type" = ANY (ARRAY['entry'::"public"."movement_types", 'return'::"public"."movement_types", 'edit'::"public"."movement_types"])) AND ((COALESCE("stock_before", 0) + "quantity") > 0));
 
 
 
@@ -4295,6 +4574,10 @@ CREATE INDEX "products_business_active_idx" ON "public"."products" USING "btree"
 
 
 CREATE INDEX "products_business_created_idx" ON "public"."products" USING "btree" ("business_id", "created_at" DESC);
+
+
+
+CREATE INDEX "products_business_low_stock_idx" ON "public"."products" USING "btree" ("business_id", "stock", "code", "id") WHERE ("active" AND ("stock" <= 3));
 
 
 
@@ -4563,7 +4846,7 @@ ALTER TABLE ONLY "public"."users"
 ALTER TABLE "public"."app_settings" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "app_settings_select" ON "public"."app_settings" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "app_settings_select" ON "public"."app_settings" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
@@ -4583,42 +4866,42 @@ CREATE POLICY "businesses_select" ON "public"."businesses" FOR SELECT TO "authen
 ALTER TABLE "public"."cash_close_previous_versions" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cash_close_previous_versions_select" ON "public"."cash_close_previous_versions" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "cash_close_previous_versions_select" ON "public"."cash_close_previous_versions" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."cash_closes" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cash_closes_select" ON "public"."cash_closes" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "cash_closes_select" ON "public"."cash_closes" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."cashea_deposits" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_deposits_select" ON "public"."cashea_deposits" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "cashea_deposits_select" ON "public"."cashea_deposits" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."cashea_order_adjustments" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_order_adjustments_select" ON "public"."cashea_order_adjustments" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "cashea_order_adjustments_select" ON "public"."cashea_order_adjustments" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."cashea_order_deposit_reversals" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_order_deposit_reversals_select" ON "public"."cashea_order_deposit_reversals" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "cashea_order_deposit_reversals_select" ON "public"."cashea_order_deposit_reversals" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."cashea_orders" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_orders_select" ON "public"."cashea_orders" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "cashea_orders_select" ON "public"."cashea_orders" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
@@ -4629,7 +4912,7 @@ CREATE POLICY "exchange_rates_insert" ON "public"."exchange_rates" FOR INSERT TO
 
 
 
-CREATE POLICY "exchange_rates_select" ON "public"."exchange_rates" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "exchange_rates_select" ON "public"."exchange_rates" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
@@ -4640,7 +4923,7 @@ CREATE POLICY "inventory_movements_insert_entry" ON "public"."inventory_movement
 
 
 
-CREATE POLICY "inventory_movements_select" ON "public"."inventory_movements" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "inventory_movements_select" ON "public"."inventory_movements" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
@@ -4651,35 +4934,35 @@ CREATE POLICY "products_insert" ON "public"."products" FOR INSERT TO "authentica
 
 
 
-CREATE POLICY "products_select" ON "public"."products" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "products_select" ON "public"."products" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."return_items" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "return_items_select" ON "public"."return_items" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "return_items_select" ON "public"."return_items" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."returns" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "returns_select" ON "public"."returns" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "returns_select" ON "public"."returns" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."sales" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "sales_select" ON "public"."sales" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "sales_select" ON "public"."sales" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
 ALTER TABLE "public"."transactions" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "transactions_select" ON "public"."transactions" FOR SELECT TO "authenticated" USING ("private"."has_business_access"("business_id"));
+CREATE POLICY "transactions_select" ON "public"."transactions" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
 
 
 
@@ -4706,6 +4989,12 @@ GRANT USAGE ON SCHEMA "public" TO "postgres";
 GRANT USAGE ON SCHEMA "public" TO "anon";
 GRANT USAGE ON SCHEMA "public" TO "authenticated";
 GRANT USAGE ON SCHEMA "public" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."accessible_business_ids"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "authenticated";
+GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "service_role";
 
 
 

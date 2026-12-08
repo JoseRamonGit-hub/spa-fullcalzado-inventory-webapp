@@ -57,6 +57,7 @@ export function ReturnsPage() {
     return (
       <DataTable
         columns={columns}
+        paginationNoun="operaciones"
         data={returns || []}
         isLoading={isLoading}
         errorState={

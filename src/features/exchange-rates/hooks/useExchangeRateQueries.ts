@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { exchangeRatesService } from "@/services/exchangeRatesService";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 
@@ -9,21 +9,31 @@ export const exchangeRateKeys = {
   history: (businessId: string | null) => [...exchangeRateKeys.business(businessId), "history"] as const,
 };
 
+export const exchangeRateQueryOptions = (businessId: string | null) =>
+  queryOptions({
+    queryKey: exchangeRateKeys.current(businessId),
+    queryFn: businessId ? () => exchangeRatesService.getCurrent(businessId) : skipToken,
+    staleTime: 5 * 60_000,
+  });
+
+export const exchangeRateHistoryQueryOptions = (businessId: string | null) =>
+  queryOptions({
+    queryKey: exchangeRateKeys.history(businessId),
+    queryFn: businessId ? () => exchangeRatesService.getHistory(businessId) : skipToken,
+    staleTime: 5 * 60_000,
+  });
+
 export function useExchangeRate() {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery({
-    queryKey: exchangeRateKeys.current(businessId),
-    queryFn: businessId ? () => exchangeRatesService.getCurrent(businessId) : skipToken,
-  });
+  return useQuery(exchangeRateQueryOptions(businessId));
 }
 
 export function useExchangeRateHistory(options?: { enabled?: boolean }) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    queryKey: exchangeRateKeys.history(businessId),
-    queryFn: businessId ? () => exchangeRatesService.getHistory(businessId) : skipToken,
+    ...exchangeRateHistoryQueryOptions(businessId),
     enabled: options?.enabled,
   });
 }

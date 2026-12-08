@@ -98,6 +98,30 @@ describe("useBusinessStore", () => {
     expect(useBusinessStore.getState().activeBusinessId).toBe(FULL_ID);
   });
 
+  it("hidrata el negocio preferido persistido o por defecto sin esperar la red", () => {
+    useBusinessStore.setState({
+      selectedBusinessByUser: { [admin.id]: ESTILOS_ID },
+    });
+
+    expect(useBusinessStore.getState().hydratePreferredBusiness(admin)).toBe(ESTILOS_ID);
+    expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
+
+    useBusinessStore.getState().clear();
+    expect(useBusinessStore.getState().hydratePreferredBusiness(employee)).toBe(ESTILOS_ID);
+    expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
+  });
+
+  it("elimina la selección persistida cuando el usuario pierde acceso a todos los negocios", () => {
+    useBusinessStore.setState({
+      selectedBusinessByUser: { [employee.id]: FULL_ID, [admin.id]: ESTILOS_ID },
+    });
+
+    useBusinessStore.getState().syncBusinessContext(employee, []);
+
+    expect(useBusinessStore.getState().activeBusinessId).toBeNull();
+    expect(useBusinessStore.getState().selectedBusinessByUser).toEqual({ [admin.id]: ESTILOS_ID });
+  });
+
   it("limpia el contexto en memoria sin borrar la preferencia persistida", () => {
     useBusinessStore.getState().syncBusinessContext(admin, businesses);
     useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, businesses);
