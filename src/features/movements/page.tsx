@@ -25,6 +25,7 @@ export function MovementsPage() {
       <Topbar from={from} to={to} onRangeChange={setRange} />
       <DataTable
         columns={columns}
+        paginationNoun="movimientos"
         data={movements || []}
         isLoading={isLoading}
         errorState={

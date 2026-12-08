@@ -75,6 +75,7 @@ export function UsersPage() {
 
       <DataTable
         columns={columns}
+        paginationNoun="usuarios"
         data={filteredUsers}
         isLoading={isLoading}
         errorState={

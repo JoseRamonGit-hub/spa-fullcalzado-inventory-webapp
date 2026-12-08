@@ -566,3 +566,54 @@ describe("barra superior de saldo pendiente Cashea", () => {
     expect(within(summary).getByText("2")).toBeInTheDocument();
   });
 });
+
+describe("pie de selección de la tabla Cashea", () => {
+  it("no muestra el pie mientras no haya selección y lo muestra solo al seleccionar órdenes", async () => {
+    const secondPending: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000024",
+      order_number: "6400700",
+      invoice_number: "1002",
+      expected_net_usd: 15.5,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([order, secondPending]);
+
+    await renderCasheaEntry("/receivables/cashea?status=pending");
+    await screen.findByRole("row", { name: `Ver detalle de la orden Cashea ${order.order_number}` });
+
+    expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
+    expect(screen.queryByLabelText("Totales de la lista")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: `Seleccionar la orden Cashea ${order.order_number}` }));
+
+    const footer = screen.getByLabelText("Órdenes seleccionadas");
+    expect(footer).toHaveAttribute("data-slot", "data-table-footer");
+    expect(footer).toHaveAttribute("data-variant", "selection");
+    expect(footer).toHaveTextContent("1 orden seleccionada");
+    expect(footer).toHaveTextContent("Neto esperado $26.52");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: `Seleccionar la orden Cashea ${secondPending.order_number}` }),
+    );
+
+    expect(footer).toHaveTextContent("2 órdenes seleccionadas");
+    expect(footer).toHaveTextContent("Neto esperado $53.04");
+
+    fireEvent.click(within(footer).getByRole("button", { name: "Registrar depósito" }));
+    expect(await screen.findByRole("alertdialog", { name: /Registrar depósito Cashea/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    fireEvent.click(within(footer).getAllByRole("button", { name: "Quitar selección" })[0]);
+
+    expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
+  });
+
+  it("no muestra el pie de tabla para un empleado", async () => {
+    await renderCashea("pending", "employee");
+
+    expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
+    expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
+  });
+});

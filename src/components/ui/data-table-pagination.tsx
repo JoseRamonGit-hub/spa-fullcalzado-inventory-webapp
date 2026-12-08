@@ -2,6 +2,7 @@ import type { RowData } from "@tanstack/react-table";
 import type { DataTableFeatures } from "@/types/table";
 import type { Table } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
+import { DataTableFooter } from "@/components/ui/data-table-footer";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 
@@ -33,8 +34,8 @@ export function DataTablePagination<TData extends RowData>({
   const to = Math.min((pageIndex + 1) * pageSize, totalRows);
 
   return (
-    <div className="border-border/60 flex shrink-0 items-center justify-between border-t px-3 py-1.5 md:px-4">
-      <p className="text-muted-foreground text-xs" aria-live="polite">
+    <DataTableFooter aria-label="Paginación de la tabla">
+      <p className="text-muted-foreground" aria-live="polite">
         <span className="tabular-value">{from}</span>–<span className="tabular-value">{to}</span> de{" "}
         <span className="tabular-value">{totalRows}</span>
         {noun && ` ${noun}`}
@@ -107,6 +108,6 @@ export function DataTablePagination<TData extends RowData>({
           </Button>
         </div>
       </div>
-    </div>
+    </DataTableFooter>
   );
 }

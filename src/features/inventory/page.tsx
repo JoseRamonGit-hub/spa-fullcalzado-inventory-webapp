@@ -126,6 +126,7 @@ export function InventoryPage() {
 
       <DataTable
         columns={columns}
+        paginationNoun="productos"
         data={filteredProducts}
         isLoading={isLoading}
         errorState={

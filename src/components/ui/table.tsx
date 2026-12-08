@@ -1,4 +1,5 @@
 import * as React from "react";
+import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 import { ScrollShadow } from "@/components/ui/scroll-shadow";
@@ -69,11 +70,28 @@ function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
   return <tbody data-slot="table-body" className={cn("[&_tr:last-child]:border-0", className)} {...props} />;
 }
 
-function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {
+const tableFooterVariants = cva("border-t [&>tr]:last:border-b-0", {
+  variants: {
+    variant: {
+      default: "bg-muted/50 font-medium",
+      ledger: "border-foreground/40 bg-card font-normal",
+    },
+  },
+  defaultVariants: {
+    variant: "default",
+  },
+});
+
+function TableFooter({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"tfoot"> & VariantProps<typeof tableFooterVariants>) {
   return (
     <tfoot
       data-slot="table-footer"
-      className={cn("bg-muted/50 border-t font-medium [&>tr]:last:border-b-0", className)}
+      data-variant={variant}
+      className={cn(tableFooterVariants({ variant }), className)}
       {...props}
     />
   );

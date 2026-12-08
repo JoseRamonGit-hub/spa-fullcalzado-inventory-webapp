@@ -57,6 +57,7 @@ export function CasheaPage() {
       />
       <DataTable
         columns={getCasheaColumns({ isAdmin })}
+        paginationNoun="órdenes"
         data={model.visibleOrders}
         initialSorting={[{ id: "created_at", desc: true }]}
         isLoading={model.tableQuery.isLoading}
@@ -78,16 +79,16 @@ export function CasheaPage() {
         getRowAriaLabel={(row) => `Ver detalle de la orden Cashea ${row.order_number}`}
         getRowClassName={(row) => (model.selectedOrderIds.has(row.id) ? "bg-primary/5 hover:bg-primary/8" : undefined)}
         scrollAreaLabel="Cuentas por cobrar Cashea"
+        footer={
+          isAdmin ? (
+            <CasheaListFooter
+              selectedOrders={model.selectedOrders}
+              onClearSelection={model.clearSelection}
+              onRegisterDeposit={() => depositDialog.open(model.selectedOrders)}
+            />
+          ) : undefined
+        }
       />
-      {!model.tableError && (
-        <CasheaListFooter
-          orders={model.visibleOrders}
-          selectedOrders={isAdmin ? model.selectedOrders : []}
-          isLoading={model.tableQuery.isLoading}
-          onClearSelection={model.clearSelection}
-          onRegisterDeposit={() => depositDialog.open(model.selectedOrders)}
-        />
-      )}
       <CasheaOrderSheet
         order={model.sheetOrder}
         isOpen={model.isOrderSheetOpen}
