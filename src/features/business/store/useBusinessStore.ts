@@ -56,18 +56,24 @@ export const useBusinessStore = create<BusinessState>()(
         const current = get();
         const selectedBusinessByUser = current.selectedBusinessByUser;
         const activeBusinessId = resolvePreferredBusiness(user, businesses, selectedBusinessByUser[user.id]);
-        const selectionChanged = activeBusinessId !== null && selectedBusinessByUser[user.id] !== activeBusinessId;
+        const hasPersistedSelection = Object.prototype.hasOwnProperty.call(selectedBusinessByUser, user.id);
+        const selectionChanged =
+          activeBusinessId !== null ? selectedBusinessByUser[user.id] !== activeBusinessId : hasPersistedSelection;
 
         if (current.userId === user.id && current.activeBusinessId === activeBusinessId && !selectionChanged) {
           return;
         }
 
+        const nextSelectedBusinessByUser = !selectionChanged
+          ? selectedBusinessByUser
+          : activeBusinessId !== null
+            ? { ...selectedBusinessByUser, [user.id]: activeBusinessId }
+            : Object.fromEntries(Object.entries(selectedBusinessByUser).filter(([id]) => id !== user.id));
+
         set({
           userId: user.id,
           activeBusinessId,
-          selectedBusinessByUser: selectionChanged
-            ? { ...selectedBusinessByUser, [user.id]: activeBusinessId }
-            : selectedBusinessByUser,
+          selectedBusinessByUser: nextSelectedBusinessByUser,
         });
       },
 

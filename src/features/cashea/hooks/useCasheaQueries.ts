@@ -87,8 +87,8 @@ export function useCasheaOrders(filter: CasheaOrdersFilter, enabled = true) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
   return useQuery({
-    ...casheaOrdersQueryOptions(enabled ? businessId : null, filter),
-    queryKey: casheaKeys.orderList(businessId, filter),
+    ...casheaOrdersQueryOptions(businessId, filter),
+    enabled,
   });
 }
 
@@ -107,11 +107,10 @@ export function useCasheaOrdersForCashClose(date?: string, closedAt?: string) {
 
 export function useCasheaOrderCounts(range: CalendarDateRange, enabled = true) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
-  const filters = resolveCasheaOrderCountFilters(range);
 
   return useQuery({
-    ...casheaOrderCountsQueryOptions(enabled ? businessId : null, range),
-    queryKey: casheaKeys.orderCounts(businessId, filters),
+    ...casheaOrderCountsQueryOptions(businessId, range),
+    enabled,
   });
 }
 
@@ -123,11 +122,10 @@ export function useCasheaCollectionStatus(range?: CalendarDateRange) {
 
 export function useCasheaReceivableSummary(range?: CalendarDateRange, enabled = true) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
-  const normalized = normalizeCalendarDateRange(range);
 
   return useQuery({
-    ...casheaReceivableSummaryQueryOptions(enabled ? businessId : null, normalized),
-    queryKey: casheaKeys.receivableSummary(businessId, normalized),
+    ...casheaReceivableSummaryQueryOptions(businessId, range),
+    enabled,
   });
 }
 

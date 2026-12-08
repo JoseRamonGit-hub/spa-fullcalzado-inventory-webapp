@@ -20,7 +20,8 @@ function getLoginErrorMessage(error: AuthError): string {
 }
 
 async function getProfile(userId: string): Promise<User | null> {
-  const { data } = await supabase.from("users").select("*").eq("id", userId).single();
+  const { data, error } = await supabase.from("users").select("*").eq("id", userId).maybeSingle();
+  if (error) throw error;
   return data ?? null;
 }
 

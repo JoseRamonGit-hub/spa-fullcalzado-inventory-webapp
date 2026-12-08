@@ -33,8 +33,15 @@ export const Route = createFileRoute("/_app")({
           })
           .catch(() => {});
       } else {
-        const businesses = await queryClient.ensureQueryData(accessibleBusinessesQueryOptions(user.id));
-        useBusinessStore.getState().syncBusinessContext(user, businesses);
+        try {
+          const businesses = await queryClient.ensureQueryData(accessibleBusinessesQueryOptions(user.id));
+          const latestUser = useAuthStore.getState().user;
+          if (latestUser?.id === user.id) {
+            useBusinessStore.getState().syncBusinessContext(latestUser, businesses);
+          }
+        } catch {
+          return;
+        }
       }
     }
 

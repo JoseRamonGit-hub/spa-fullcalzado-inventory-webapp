@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { routeTree } from "./routeTree.gen";
+import { registerSessionExpiredHandler, resetAuthBootstrapState } from "@/routes/__root";
 import { supabase } from "@/lib/supabase";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
@@ -13,6 +14,15 @@ const router = createRouter({
   defaultPreload: "intent",
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+});
+
+registerSessionExpiredHandler(() => {
+  const { location } = router.state;
+  void router.navigate({
+    to: "/login",
+    search: { reason: "expired", redirect: location.href },
+    replace: true,
+  });
 });
 
 declare module "@tanstack/react-router" {
@@ -28,6 +38,7 @@ const {
     const sessionExpired = useAuthStore.getState().user !== null;
     const { location } = router.state;
 
+    resetAuthBootstrapState();
     useAuthStore.getState().clearAuth();
     useBusinessStore.getState().clear();
     queryClient.clear();
@@ -41,12 +52,17 @@ const {
   }
 
   if (event === "TOKEN_REFRESHED" && session?.user) {
+    const refreshedUserId = session.user.id;
+    const expectedEpoch = useAuthStore.getState().sessionEpoch;
     setTimeout(async () => {
       try {
-        const profile = await authService.getProfile(session.user.id);
+        const beforeFetch = useAuthStore.getState();
+        if (beforeFetch.sessionEpoch !== expectedEpoch || beforeFetch.user?.id !== refreshedUserId) return;
+        const profile = await authService.getProfile(refreshedUserId);
 
-        if (profile) {
-          useAuthStore.getState().setAuth(profile);
+        const afterFetch = useAuthStore.getState();
+        if (profile && afterFetch.sessionEpoch === expectedEpoch && afterFetch.user?.id === refreshedUserId) {
+          afterFetch.setAuth(profile);
         }
       } catch {
         return;

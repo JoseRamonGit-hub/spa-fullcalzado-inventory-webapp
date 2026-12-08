@@ -7,40 +7,70 @@ import { accessibleBusinessesQueryOptions } from "@/features/business/hooks/useB
 import { queryClient } from "@/lib/queryClient";
 
 let authBootstrapPromise: Promise<void> | null = null;
-let backgroundRevalidationStarted = false;
+let revalidatedEpoch: number | null = null;
+let needsBackgroundRevalidation = false;
+let sessionExpiredHandler: (() => void) | null = null;
 
-function revalidateSessionInBackground(expectedUserId: string) {
-  if (backgroundRevalidationStarted) return;
-  backgroundRevalidationStarted = true;
+export function registerSessionExpiredHandler(handler: () => void) {
+  sessionExpiredHandler = handler;
+}
+
+export function resetAuthBootstrapState() {
+  revalidatedEpoch = null;
+  needsBackgroundRevalidation = false;
+}
+
+function revalidateSessionInBackground(expectedUserId: string, expectedEpoch: number) {
+  if (revalidatedEpoch === expectedEpoch) return;
+  revalidatedEpoch = expectedEpoch;
+  needsBackgroundRevalidation = false;
 
   void (async () => {
     const { setAuth, clearAuth } = useAuthStore.getState();
 
     try {
       const profile = await authService.getAuthenticatedProfile();
-      if (useAuthStore.getState().user?.id !== expectedUserId) return;
+      const currentAuth = useAuthStore.getState();
+      if (currentAuth.sessionEpoch !== expectedEpoch || currentAuth.user?.id !== expectedUserId) return;
 
       if (profile) {
         setAuth(profile);
       } else {
         await authService.logout();
-        if (useAuthStore.getState().user?.id === expectedUserId) {
+        const postLogoutAuth = useAuthStore.getState();
+        if (postLogoutAuth.sessionEpoch === expectedEpoch && postLogoutAuth.user?.id === expectedUserId) {
           clearAuth();
           useBusinessStore.getState().clear();
           queryClient.clear();
+          revalidatedEpoch = null;
+          sessionExpiredHandler?.();
         }
       }
     } catch (error) {
+      if (useAuthStore.getState().sessionEpoch === expectedEpoch && revalidatedEpoch === expectedEpoch) {
+        revalidatedEpoch = null;
+        needsBackgroundRevalidation = true;
+      }
       console.warn("Autenticación en segundo plano falló (offline)", error);
     }
   })();
 }
 
 function bootstrapAuth() {
-  if (authBootstrapPromise) return authBootstrapPromise;
+  if (authBootstrapPromise) {
+    if (needsBackgroundRevalidation) {
+      const { user, sessionEpoch } = useAuthStore.getState();
+      if (user) {
+        revalidateSessionInBackground(user.id, sessionEpoch);
+      } else {
+        needsBackgroundRevalidation = false;
+      }
+    }
+    return authBootstrapPromise;
+  }
 
   authBootstrapPromise = (async () => {
-    const { user: persistedUser, setAuth, clearAuth } = useAuthStore.getState();
+    const { user: persistedUser, sessionEpoch, setAuth, clearAuth } = useAuthStore.getState();
 
     if (persistedUser) {
       const localUserId = await authService.getLocalSessionUserId();
@@ -52,7 +82,7 @@ function bootstrapAuth() {
 
       if (localUserId === persistedUser.id) {
         void queryClient.prefetchQuery(accessibleBusinessesQueryOptions(persistedUser.id));
-        revalidateSessionInBackground(persistedUser.id);
+        revalidateSessionInBackground(persistedUser.id, sessionEpoch);
         return;
       }
     }
@@ -67,6 +97,7 @@ function bootstrapAuth() {
         useBusinessStore.getState().clear();
       }
     } catch (error) {
+      authBootstrapPromise = null;
       console.warn("Autenticación en segundo plano falló (offline)", error);
     }
   })();

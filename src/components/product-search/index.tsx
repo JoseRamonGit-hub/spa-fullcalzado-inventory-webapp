@@ -167,7 +167,9 @@ function SearchDropdown({
               <span className="product-code bg-primary/10 border-primary/20 inline-flex h-6 shrink-0 items-center rounded-sm border px-2 text-xs uppercase">
                 {product.code}
               </span>
-              <OverflowTooltip className="flex-1 text-sm">{product.description}</OverflowTooltip>
+              <OverflowTooltip focusable={false} className="flex-1 text-sm">
+                {product.description}
+              </OverflowTooltip>
               {!product.active && (
                 <span className="bg-muted text-muted-foreground shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase">
                   Inactivo
