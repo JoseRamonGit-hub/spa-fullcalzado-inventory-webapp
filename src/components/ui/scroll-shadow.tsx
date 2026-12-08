@@ -33,13 +33,44 @@ function ScrollShadow({ className, containerClassName, children, ...props }: Scr
       frameId = window.requestAnimationFrame(updateVisibleEdges);
     };
 
+    const observedElements = new WeakSet<HTMLElement>();
     const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleUpdate);
-    resizeObserver?.observe(viewport);
-    const firstChild = viewport.firstElementChild;
-    if (firstChild instanceof HTMLElement) {
-      resizeObserver?.observe(firstChild);
-    }
 
+    const observeElement = (element: Element | null) => {
+      if (!(element instanceof HTMLElement) || observedElements.has(element)) return;
+      observedElements.add(element);
+      resizeObserver?.observe(element);
+    };
+
+    const syncObservedElements = () => {
+      observeElement(viewport);
+      viewport.querySelectorAll(":scope > *, table").forEach(observeElement);
+    };
+
+    const mutationObserver =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver((records) => {
+            let needsSync = false;
+            for (const record of records) {
+              if (record.target === viewport) {
+                needsSync = true;
+                break;
+              }
+              for (const node of record.addedNodes) {
+                if (node instanceof HTMLElement && (node.tagName === "TABLE" || node.querySelector("table"))) {
+                  needsSync = true;
+                  break;
+                }
+              }
+              if (needsSync) break;
+            }
+            if (needsSync) syncObservedElements();
+            scheduleUpdate();
+          });
+
+    syncObservedElements();
+    mutationObserver?.observe(viewport, { childList: true, subtree: true });
     updateVisibleEdges();
     viewport.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate, { passive: true });
@@ -47,6 +78,7 @@ function ScrollShadow({ className, containerClassName, children, ...props }: Scr
     return () => {
       if (frameId !== null) window.cancelAnimationFrame(frameId);
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       viewport.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
     };

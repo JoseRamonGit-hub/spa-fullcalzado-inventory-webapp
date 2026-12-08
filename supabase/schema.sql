@@ -2066,9 +2066,7 @@ CREATE OR REPLACE FUNCTION "private"."get_unclosed_cash_close_days"("p_business_
 declare
   v_today date := (now() at time zone 'America/Caracas')::date;
 begin
-  if not private.has_business_access(p_business_id) then
-    raise exception 'Negocio inexistente, inactivo o no autorizado';
-  end if;
+  perform private.require_business_read_access(p_business_id);
 
   return query
   with unclosed_days as (

@@ -157,8 +157,12 @@ export function BusinessSwitcher({ variant = "sidebar", onBusinessChanged }: Bus
                 : event.key === "End"
                   ? options.length - 1
                   : event.key === "ArrowDown"
-                    ? (currentIndex + 1 + options.length) % options.length
-                    : (currentIndex - 1 + options.length) % options.length;
+                    ? currentIndex < 0
+                      ? 0
+                      : (currentIndex + 1) % options.length
+                    : currentIndex <= 0
+                      ? options.length - 1
+                      : currentIndex - 1;
             options[nextIndex]?.focus();
           }}
         >

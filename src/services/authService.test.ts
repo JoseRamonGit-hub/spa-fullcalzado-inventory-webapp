@@ -149,6 +149,24 @@ describe("Auth Service", () => {
       expect(mockFrom).toHaveBeenCalledTimes(1);
     });
 
+    it("no consulta el profile dos veces cuando la lectura paralela retorna null", async () => {
+      mockGetSession.mockResolvedValueOnce({
+        data: { session: { user: { id: "user-123" } } as never },
+        error: null,
+      });
+      mockGetUser.mockResolvedValueOnce({
+        data: { user: { id: "user-123" } as never },
+        error: null,
+      });
+      mockProfileQuery(null);
+
+      const profile = await authService.getAuthenticatedProfile();
+
+      expect(profile).toBeNull();
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
+      expect(mockFrom).toHaveBeenCalledTimes(1);
+    });
+
     it("retorna el profile cuando hay sesión válida", async () => {
       mockGetSession.mockResolvedValueOnce({
         data: { session: {} as never },

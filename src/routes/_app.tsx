@@ -11,7 +11,6 @@ export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ location }) => {
     const user = useAuthStore.getState().user;
     if (!user) {
-      // Remember deep links so login can send the user back where they were headed.
       throw redirect({
         to: "/login",
         search: location.pathname === "/dashboard" ? {} : { redirect: location.href },
@@ -24,18 +23,15 @@ export const Route = createFileRoute("/_app")({
     } else {
       const preferredBusinessId = useBusinessStore.getState().hydratePreferredBusiness(user);
       if (preferredBusinessId) {
-        // Hydrate activeBusinessId immediately so child route loaders & queries run in
-        // parallel with accessibleBusinesses, then reconcile as soon as it resolves.
         void queryClient
           .ensureQueryData(accessibleBusinessesQueryOptions(user.id))
           .then((businesses) => {
-            if (useAuthStore.getState().user?.id === user.id) {
-              useBusinessStore.getState().syncBusinessContext(user, businesses);
+            const latestUser = useAuthStore.getState().user;
+            if (latestUser?.id === user.id) {
+              useBusinessStore.getState().syncBusinessContext(latestUser, businesses);
             }
           })
-          .catch(() => {
-            // Query error is surfaced by useBusinesses / module views.
-          });
+          .catch(() => {});
       } else {
         const businesses = await queryClient.ensureQueryData(accessibleBusinessesQueryOptions(user.id));
         useBusinessStore.getState().syncBusinessContext(user, businesses);

@@ -30,10 +30,29 @@ describe("ProductStockChart", () => {
       value: () => ({ left: 0, width: 300, top: 0, height: 64, right: 300, bottom: 64, x: 0, y: 0, toJSON: () => {} }),
     });
 
-    fireEvent.pointerMove(wrapper, { clientX: 295 });
+    fireEvent.pointerMove(wrapper, { clientX: 250 });
+    expect(screen.getByText("Stock: 10")).toBeInTheDocument();
+
+    fireEvent.pointerMove(wrapper, { clientX: 298 });
     expect(screen.getByText("Stock: 7")).toBeInTheDocument();
 
     fireEvent.pointerLeave(wrapper);
     expect(screen.queryByText("Stock: 7")).not.toBeInTheDocument();
+  });
+
+  it("spreads points horizontally when all timestamps are equal", () => {
+    const timestamp = Date.UTC(2026, 7, 1, 14, 0);
+    const { container } = render(
+      <ProductStockChart
+        points={[
+          { time: timestamp, stock: 3 },
+          { time: timestamp, stock: 8 },
+        ]}
+        isLoading={false}
+      />,
+    );
+
+    const linePath = container.querySelectorAll("svg path")[1];
+    expect(linePath?.getAttribute("d")).toContain("H 297.00");
   });
 });

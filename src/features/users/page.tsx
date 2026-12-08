@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { DataTable } from "@/components/ui/data-table";
+import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import type { Business, ManagedUser } from "@/types";
 import { columns } from "./columns";
@@ -38,6 +40,21 @@ function filterUsers(users: ManagedUser[], businesses: Business[], search: strin
 }
 
 export function UsersPage() {
+  const role = useAuthStore((state) => state.user?.role);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (role && role !== "admin") {
+      void navigate({ to: "/inventory", replace: true });
+    }
+  }, [navigate, role]);
+
+  if (role !== "admin") return null;
+
+  return <UsersPageContent />;
+}
+
+function UsersPageContent() {
   const [search, setSearch] = useState("");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);

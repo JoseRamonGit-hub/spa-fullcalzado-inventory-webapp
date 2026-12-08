@@ -1,11 +1,3 @@
--- ============================================================================
--- Performance optimization: O(1) InitPlan RLS policies, single-lookup auth
--- helpers, composite/partial indexes, and set-based RPC query rewrites.
--- ============================================================================
-
--- 1. Single-lookup auth helper functions + accessible_business_ids() for O(1)
---    InitPlan evaluation inside tenant SELECT RLS policies.
-
 CREATE OR REPLACE FUNCTION "private"."is_admin"() RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -75,10 +67,6 @@ ALTER FUNCTION "private"."accessible_business_ids"() OWNER TO "postgres";
 REVOKE ALL ON FUNCTION "private"."accessible_business_ids"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "authenticated";
 GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "service_role";
-
--- 2. Rewrite tenant SELECT RLS policies to evaluate auth once per query
---    (InitPlan) instead of calling private.has_business_access(business_id)
---    for every scanned row.
 
 DROP POLICY "app_settings_select" ON "public"."app_settings";
 CREATE POLICY "app_settings_select" ON "public"."app_settings"
@@ -192,8 +180,6 @@ CREATE POLICY "transactions_select" ON "public"."transactions"
     OR ("business_id" = ANY ((SELECT "private"."accessible_business_ids"())::uuid[]))
   );
 
--- 3. Composite & partial indexes matching hot query access patterns.
-
 CREATE INDEX IF NOT EXISTS "inventory_movements_business_date_created_idx"
   ON "public"."inventory_movements" USING "btree" ("business_id", "date" DESC, "created_at" DESC);
 
@@ -212,12 +198,8 @@ CREATE INDEX IF NOT EXISTS "inventory_movements_business_product_pos_date_idx"
     AND ((COALESCE("stock_before", 0) + "quantity") > 0)
   );
 
--- Strict prefix of inventory_movements_business_product_created_id_idx.
 DROP INDEX IF EXISTS "public"."inventory_movements_business_product_idx";
 
--- 4. RPC optimizations.
-
--- 4a. get_dashboard_sales_period: pre-aggregate daily totals before bucket joins.
 CREATE OR REPLACE FUNCTION "private"."get_dashboard_sales_period"(
   "p_business_id" "uuid",
   "p_period" "text",
@@ -470,8 +452,6 @@ begin
 end;
 $$;
 
--- 4b. get_dashboard_top_products: compute period bounds directly instead of
---     running the entire get_dashboard_sales_period query and discarding it.
 CREATE OR REPLACE FUNCTION "private"."get_dashboard_top_products"(
   "p_business_id" "uuid",
   "p_period" "text",
@@ -588,8 +568,6 @@ begin
 end;
 $$;
 
--- 4c. get_product_stagnation: use partial indexes when querying a single
---     product, avoiding a full scan of that product's movement history.
 CREATE OR REPLACE FUNCTION "private"."get_product_stagnation"(
   "p_business_id" "uuid",
   "p_product_id" "uuid" DEFAULT NULL::"uuid",
@@ -672,8 +650,6 @@ begin
 end;
 $$;
 
--- 4d. get_product_stock_alerts: branch by alert type so low_stock never scans
---     inventory_movements, and stagnant only inspects products with stock > 0.
 CREATE OR REPLACE FUNCTION "private"."get_product_stock_alerts"(
   "p_business_id" "uuid",
   "p_alert_type" "text" DEFAULT NULL::"text",
@@ -894,8 +870,6 @@ begin
 end;
 $$;
 
--- 4e. get_sales_period_summary: replace two correlated NOT EXISTS subqueries
---     inside SUM(...) FILTER (...) with a single LEFT JOIN.
 CREATE OR REPLACE FUNCTION "private"."get_sales_period_summary"(
   "p_business_id" "uuid",
   "p_from" "date",
@@ -1051,8 +1025,6 @@ begin
 end;
 $$;
 
--- 4f. get_unclosed_cash_close_days: replace N+1 LATERAL get_cash_close_summary
---     calls with a single set-based aggregation filtered to unclosed days first.
 CREATE OR REPLACE FUNCTION "private"."get_unclosed_cash_close_days"("p_business_id" "uuid") RETURNS TABLE(
   "date" "date",
   "billed_operations" integer,

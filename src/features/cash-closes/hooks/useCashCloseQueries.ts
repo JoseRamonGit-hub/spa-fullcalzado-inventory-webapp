@@ -74,7 +74,6 @@ export function useLedgerReturns(date: string, figures: CashCloseFigures, closed
   });
 }
 
-/** Siempre todos: el historial filtra por fecha y el panel cuenta los que quedaron tras el último cierre. */
 export function useUnclosedCashCloseDays() {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 

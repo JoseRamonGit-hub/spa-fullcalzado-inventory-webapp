@@ -27,7 +27,13 @@ import {
 } from "@/utils/formatters";
 
 function parseDate(value: string): Date {
-  return parseCalendarDate(value) ?? new Date(value);
+  const parsed = parseCalendarDate(value);
+  if (parsed) return parsed;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  return new Date(value);
 }
 
 function startOfMonth(date: Date): Date {

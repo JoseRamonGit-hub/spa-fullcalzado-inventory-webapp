@@ -5,7 +5,6 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import babel from "@rolldown/plugin-babel";
 
-// https://vite.dev/config/
 export default defineConfig({
   server: {
     allowedHosts: ["promotion-instructional-forever-kidney.trycloudflare.com"],

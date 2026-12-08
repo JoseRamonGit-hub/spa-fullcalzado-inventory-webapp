@@ -55,7 +55,6 @@ function getProductSearchIndex(products: readonly Product[]): ProductSearchIndex
   return index;
 }
 
-/** Single-pass O(N) top-k search ranked by code relevance: exact > prefix > contains > description-only. */
 function findTopMatchingProducts(
   index: ProductSearchIndex,
   query: string,
@@ -84,8 +83,6 @@ function findTopMatchingProducts(
 
   return [...exact, ...prefix, ...contains, ...descOnly].slice(0, limit);
 }
-
-// ── Selected product chip ──────────────────────────────────────
 
 function SelectedProductChip({
   product,
@@ -142,8 +139,6 @@ function SelectedProductChip({
   );
 }
 
-// ── Dropdown results list ──────────────────────────────────────
-
 function SearchDropdown({
   products,
   showPrice,
@@ -191,8 +186,6 @@ function SearchDropdown({
     </div>
   );
 }
-
-// ── Main component ─────────────────────────────────────────────
 
 export function ProductSearch({
   value,

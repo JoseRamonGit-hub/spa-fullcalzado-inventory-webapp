@@ -14,7 +14,6 @@ const PADDING_RIGHT = 3;
 const PADDING_BOTTOM = 3;
 const PADDING_LEFT = 3;
 
-/** Compact step chart of how the stock moved during the selected history period. */
 export function ProductStockChart({ points, isLoading }: ProductStockChartProps) {
   const gradientId = useId();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -44,19 +43,19 @@ export function ProductStockChart({ points, isLoading }: ProductStockChartProps)
     if (point.stock > maxStock) maxStock = point.stock;
   }
 
-  const timeSpan = maxTime - minTime || 1;
-  // Headroom keeps the line off the top edge when the stock barely moves
+  const timeSpan = maxTime - minTime;
   const yDomainMax = Math.ceil(maxStock * 1.25) || 1;
 
-  const coords = points.map((point) => ({
-    x: PADDING_LEFT + ((point.time - minTime) / timeSpan) * plotWidth,
+  const coords = points.map((point, index) => ({
+    x:
+      PADDING_LEFT +
+      (timeSpan > 0 ? (point.time - minTime) / timeSpan : index / Math.max(1, points.length - 1)) * plotWidth,
     y: baselineY - (Math.max(0, point.stock) / yDomainMax) * plotHeight,
     point,
   }));
 
   let linePath = `M ${coords[0].x.toFixed(2)} ${coords[0].y.toFixed(2)}`;
   for (let i = 1; i < coords.length; i++) {
-    // stepAfter: hold previous y horizontally until next x, then step vertically to next y
     linePath += ` H ${coords[i].x.toFixed(2)} V ${coords[i].y.toFixed(2)}`;
   }
 
@@ -70,15 +69,11 @@ export function ProductStockChart({ points, isLoading }: ProductStockChartProps)
     if (rect.width <= 0) return;
 
     const relativeX = ((event.clientX - rect.left) / rect.width) * VIEWBOX_WIDTH;
-    // For stepAfter, find the latest point at or before relativeX (falling back to nearest).
     let chosen = 0;
     for (let i = 0; i < coords.length; i++) {
       if (coords[i].x <= relativeX) {
         chosen = i;
       } else {
-        if (i === 0 || coords[i].x - relativeX < relativeX - coords[chosen].x) {
-          chosen = i;
-        }
         break;
       }
     }
