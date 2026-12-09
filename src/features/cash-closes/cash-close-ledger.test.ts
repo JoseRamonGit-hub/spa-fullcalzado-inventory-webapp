@@ -132,3 +132,157 @@ it("marca el cierre de hoy como desactualizado si solo cambió el total en bolí
     deltaVes: 100,
   });
 });
+
+it("reconcilia el desglose Cashea en devolución del mismo día con cambio de tasa intradía y cupón inicial", () => {
+  const savedClose: CashClose = {
+    id: "close-same-day",
+    business_id: "business-1",
+    date: "2026-11-19",
+    closed_at: "2026-11-19T19:00:00Z",
+    closed_by: "user-1",
+    exchange_rate: 50,
+    total_billed_operations: 1,
+    total_transactions: 1,
+    total_units_sold: 1,
+    total_usd: 0,
+    total_ves: -360,
+    total_returns: 1,
+    total_returns_usd: 100,
+    total_returns_ves: 5000,
+    cashea_receivable_usd: 64,
+    cashea_receivable_ves: 2560,
+    cashea_voided_return_usd: 64,
+    cashea_voided_return_ves: 3200,
+  };
+  const figures = getCashCloseFigures(savedClose);
+  expect(figures.billed).toEqual({ usd: 100, ves: 4000 });
+
+  const sameDayVoidedOrder = {
+    sale_id: "sale-same-day",
+    paid_today_usd: 36,
+    financed_usd: 60,
+    initial_coupon_usd: 4,
+    exchange_rate: 40,
+    sale: { transactions: [{ quantity: 1, total_usd: 100, total_ves: 4000 }] },
+  };
+  const cashea = getCasheaBreakdown(figures.casheaReceivable, [sameDayVoidedOrder]);
+  expect(cashea).toEqual({
+    count: 1,
+    units: 1,
+    billed: { usd: 100, ves: 4000 },
+    initial: { usd: 36, ves: 1440 },
+  });
+
+  const exchanges = getExchangeBreakdown(figures, [
+    { type: "refund", credit_usd: 100, credit_ves: 5000, transactions: [] },
+  ]);
+  const lines = getLedgerLines(figures, exchanges, cashea);
+
+  expect(lines.map(({ id, amount }) => [id, amount])).toEqual([
+    ["sales", { usd: 0, ves: 0 }],
+    ["exchanges", { usd: 0, ves: 0 }],
+    ["returns", { usd: -100, ves: -5000 }],
+    ["cashea", { usd: 100, ves: 4640 }],
+  ]);
+  expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
+    { label: "Iniciales cobradas en caja", amount: { usd: 36, ves: 1440 } },
+    { label: "Monto financiado · fuera del total", amount: { usd: 64, ves: 2560 }, reference: true },
+    { label: "Cashea anulado por devolución", amount: { usd: 64, ves: 3200 } },
+  ]);
+  expect(lines.reduce((sum, line) => sum + line.amount.usd, 0)).toBe(figures.produced.usd);
+  expect(lines.reduce((sum, line) => sum + line.amount.ves, 0)).toBe(figures.produced.ves);
+});
+
+describe("detección de cierre desactualizado y actividad en días pasados sin cierre", () => {
+  const baseClose: CashClose = {
+    id: "close-2",
+    business_id: "business-1",
+    date: "2026-11-19",
+    closed_at: "2026-11-19T18:00:00Z",
+    closed_by: "user-1",
+    exchange_rate: 50,
+    total_billed_operations: 2,
+    total_transactions: 2,
+    total_units_sold: 2,
+    total_usd: 40,
+    total_ves: 2000,
+    total_returns: 1,
+    total_returns_usd: 50,
+    total_returns_ves: 2500,
+    cashea_receivable_usd: 60,
+    cashea_receivable_ves: 3000,
+    cashea_voided_return_usd: 50,
+    cashea_voided_return_ves: 2500,
+  };
+  const saved = getCashCloseFigures(baseClose);
+
+  it.each([
+    ["casheaReceivable USD", { casheaReceivable: { usd: 70, ves: 3000 } }],
+    ["casheaReceivable Bs.", { casheaReceivable: { usd: 60, ves: 3100 } }],
+    ["casheaVoidedReturn USD", { casheaVoidedReturn: { usd: 55, ves: 2500 } }],
+    ["casheaVoidedReturn Bs.", { casheaVoidedReturn: { usd: 50, ves: 2750 } }],
+    ["returnsCredit USD", { returnsCredit: { usd: 55, ves: 2500 } }],
+    ["returnsCredit Bs.", { returnsCredit: { usd: 50, ves: 2600 } }],
+  ])("marca el cierre de hoy como desactualizado si cambia %s aunque el Total producido sea igual", (_, patch) => {
+    const state = getCashCloseDayState({
+      viewedDate: baseClose.date,
+      todayKey: baseClose.date,
+      cashClose: baseClose,
+      figures: { ...saved, ...patch },
+      unclosedDates: [],
+    });
+    expect(state).toMatchObject({ kind: "outdated", deltaUsd: 0, deltaVes: 0 });
+  });
+
+  it("mantiene un cierre pasado como cerrado aunque varíen las cifras en vivo", () => {
+    const state = getCashCloseDayState({
+      viewedDate: baseClose.date,
+      todayKey: "2026-11-20",
+      cashClose: baseClose,
+      figures: { ...saved, casheaReceivable: { usd: 99, ves: 4950 } },
+      unclosedDates: [],
+    });
+    expect(state.kind).toBe("closed");
+  });
+
+  it("clasifica la actividad de días pasados sin cierre distinguiendo ventas, devoluciones, Cashea y sin actividad", () => {
+    const empty: CashCloseFigures = {
+      billedOperations: 0,
+      units: 0,
+      returnsCount: 0,
+      billed: { usd: 0, ves: 0 },
+      returnsCredit: { usd: 0, ves: 0 },
+      casheaReceivable: { usd: 0, ves: 0 },
+      casheaVoidedReturn: { usd: 0, ves: 0 },
+      produced: { usd: 0, ves: 0 },
+    };
+    const common = { viewedDate: "2026-11-18", todayKey: "2026-11-19", unclosedDates: [] };
+
+    expect(getCashCloseDayState({ ...common, figures: empty })).toEqual({ kind: "unclosed", activity: "none" });
+    expect(getCashCloseDayState({ ...common, figures: { ...empty, billedOperations: 1 } })).toEqual({
+      kind: "unclosed",
+      activity: "sales",
+    });
+    expect(
+      getCashCloseDayState({
+        ...common,
+        figures: {
+          ...empty,
+          returnsCount: 1,
+          returnsCredit: { usd: 40, ves: 3600 },
+          produced: { usd: -40, ves: -3600 },
+        },
+      }),
+    ).toEqual({ kind: "unclosed", activity: "returns" });
+    expect(
+      getCashCloseDayState({
+        ...common,
+        figures: {
+          ...empty,
+          casheaVoidedReturn: { usd: 57.4, ves: 5740 },
+          produced: { usd: 57.4, ves: 5740 },
+        },
+      }),
+    ).toEqual({ kind: "unclosed", activity: "cashea" });
+  });
+});

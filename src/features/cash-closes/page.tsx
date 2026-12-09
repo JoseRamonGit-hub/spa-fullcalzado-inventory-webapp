@@ -241,7 +241,7 @@ export function CashClosesPage() {
           getRowAriaLabel={(row) =>
             row.kind === "closed"
               ? `Ver el cierre del ${formatDate(`${row.date}T12:00:00`)}`
-              : `Ver el ${formatDate(`${row.date}T12:00:00`)}, día con ventas sin cierre`
+              : `Ver el ${formatDate(`${row.date}T12:00:00`)}, día sin cierre`
           }
           scrollAreaLabel="Tabla del historial de cierres"
         />

@@ -47,6 +47,7 @@ const order: CasheaOrder = {
   exchange_rate: 90,
   collected_at: null,
   deposit_id: null,
+  void_exchange_rate: null,
   void_note: null,
   void_reason: null,
   voided_at: null,

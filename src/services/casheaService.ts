@@ -103,7 +103,7 @@ export const casheaService = {
     const dayStart = JSON.stringify(`${date} 00:00:00 ${TIMEZONE_CCS}`);
     const dayEnd = JSON.stringify(`${nextCalendarDate(date)} 00:00:00 ${TIMEZONE_CCS}`);
     const cutoff = closedAt ? JSON.stringify(closedAt) : undefined;
-    const saleStatuses = ["status.neq.voided", `and(void_reason.eq.customer_return,voided_at.gte.${dayEnd})`];
+    const saleStatuses = ["status.neq.voided", "void_reason.eq.customer_return"];
     if (cutoff) saleStatuses.push(`voided_at.gt.${cutoff}`);
 
     const sales = `and(sale_date.eq.${JSON.stringify(date)},or(${saleStatuses.join(",")}))`;

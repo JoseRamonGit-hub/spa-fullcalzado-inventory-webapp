@@ -333,9 +333,9 @@ SELECT is_empty(
 );
 
 SELECT results_eq(
-  $$ SELECT cashea_receivable_usd, cashea_receivable_ves, cashea_voided_return_usd FROM public.get_cash_close_summary('3a000000-0000-0000-0000-000000000001', current_setting('test.today')::date - 10) $$,
-  $$ VALUES (10::numeric, 500::numeric, 0::numeric) $$,
-  'Una orden anulada el mismo día de su venta deja de contar, con cualquier motivo'
+  $$ SELECT cashea_receivable_usd, cashea_receivable_ves, cashea_voided_return_usd, cashea_voided_return_ves FROM public.get_cash_close_summary('3a000000-0000-0000-0000-000000000001', current_setting('test.today')::date - 10) $$,
+  $$ VALUES (30::numeric, 1500::numeric, 20::numeric, 1000::numeric) $$,
+  'Una orden anulada por devolución el mismo día mantiene Por cobrar y suma Cashea anulado; Error de registro no cuenta'
 );
 
 SELECT results_eq(

@@ -446,6 +446,7 @@ export type Database = {
           service_fee_pct: number;
           status: Database["public"]["Enums"]["cashea_order_status"];
           total_usd: number;
+          void_exchange_rate: number | null;
           void_note: string | null;
           void_reason: Database["public"]["Enums"]["cashea_void_reason"] | null;
           voided_at: string | null;
@@ -476,6 +477,7 @@ export type Database = {
           service_fee_pct: number;
           status?: Database["public"]["Enums"]["cashea_order_status"];
           total_usd: number;
+          void_exchange_rate?: number | null;
           void_note?: string | null;
           void_reason?: Database["public"]["Enums"]["cashea_void_reason"] | null;
           voided_at?: string | null;
@@ -506,6 +508,7 @@ export type Database = {
           service_fee_pct?: number;
           status?: Database["public"]["Enums"]["cashea_order_status"];
           total_usd?: number;
+          void_exchange_rate?: number | null;
           void_note?: string | null;
           void_reason?: Database["public"]["Enums"]["cashea_void_reason"] | null;
           voided_at?: string | null;

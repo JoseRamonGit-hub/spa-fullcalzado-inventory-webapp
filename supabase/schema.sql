@@ -1919,20 +1919,22 @@ begin
         (cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate,
         2
       ) as receivable_ves,
+      round(
+        (cashea_order.financed_usd + cashea_order.initial_coupon_usd)
+          * coalesce(cashea_order.void_exchange_rate, cashea_order.exchange_rate),
+        2
+      ) as voided_return_ves,
       (v_from is null or cashea_order.sale_date >= v_from)
         and (v_to is null or cashea_order.sale_date <= v_to)
         and (
           cashea_order.status <> 'voided'
-          or (
-            cashea_order.void_reason = 'customer_return'
-            and (cashea_order.voided_at at time zone 'America/Caracas')::date > cashea_order.sale_date
-          )
+          or cashea_order.void_reason = 'customer_return'
         ) as is_receivable,
       cashea_order.status = 'voided'
         and cashea_order.void_reason = 'customer_return'
         and (v_from is null or (cashea_order.voided_at at time zone 'America/Caracas')::date >= v_from)
         and (v_to is null or (cashea_order.voided_at at time zone 'America/Caracas')::date <= v_to)
-        and cashea_order.sale_date < (cashea_order.voided_at at time zone 'America/Caracas')::date as is_voided_return
+        as is_voided_return
     from public.cashea_orders cashea_order
     where cashea_order.business_id = p_business_id
       and (
@@ -1945,7 +1947,6 @@ begin
           and cashea_order.void_reason = 'customer_return'
           and (v_from is null or (cashea_order.voided_at at time zone 'America/Caracas')::date >= v_from)
           and (v_to is null or (cashea_order.voided_at at time zone 'America/Caracas')::date <= v_to)
-          and cashea_order.sale_date < (cashea_order.voided_at at time zone 'America/Caracas')::date
         )
       )
   ),
@@ -1998,7 +1999,7 @@ begin
       coalesce(sum(line.receivable_usd) filter (where line.is_receivable), 0)::numeric as cashea_receivable_usd,
       coalesce(sum(line.receivable_ves) filter (where line.is_receivable), 0)::numeric as cashea_receivable_ves,
       coalesce(sum(line.receivable_usd) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_usd,
-      coalesce(sum(line.receivable_ves) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_ves
+      coalesce(sum(line.voided_return_ves) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_ves
     from cashea_order_line line
   )
   select
@@ -2069,17 +2070,37 @@ begin
   perform private.require_business_read_access(p_business_id);
 
   return query
-  with unclosed_days as (
-    select distinct transaction_line.date
+  with activity_days as (
+    select transaction_line.date
     from public.transactions transaction_line
     where transaction_line.business_id = p_business_id
       and transaction_line.date < v_today
-      and not exists (
-        select 1
-        from public.cash_closes cash_close
-        where cash_close.business_id = p_business_id
-          and cash_close.date = transaction_line.date
-      )
+
+    union
+
+    select customer_return.date
+    from public.returns customer_return
+    where customer_return.business_id = p_business_id
+      and customer_return.date < v_today
+
+    union
+
+    select (cashea_order.voided_at at time zone 'America/Caracas')::date as date
+    from public.cashea_orders cashea_order
+    where cashea_order.business_id = p_business_id
+      and cashea_order.status = 'voided'
+      and cashea_order.void_reason = 'customer_return'
+      and (cashea_order.voided_at at time zone 'America/Caracas')::date < v_today
+  ),
+  unclosed_days as (
+    select activity_day.date
+    from activity_days activity_day
+    where not exists (
+      select 1
+      from public.cash_closes cash_close
+      where cash_close.business_id = p_business_id
+        and cash_close.date = activity_day.date
+    )
   ),
   cashea_receivable_lines as (
     select
@@ -2097,10 +2118,7 @@ begin
     where cashea_order.business_id = p_business_id
       and (
         cashea_order.status <> 'voided'
-        or (
-          cashea_order.void_reason = 'customer_return'
-          and (cashea_order.voided_at at time zone 'America/Caracas')::date > cashea_order.sale_date
-        )
+        or cashea_order.void_reason = 'customer_return'
       )
   ),
   cashea_receivable_sales as (
@@ -2122,7 +2140,13 @@ begin
       (cashea_order.voided_at at time zone 'America/Caracas')::date as date,
       coalesce(sum(cashea_order.financed_usd + cashea_order.initial_coupon_usd), 0)::numeric as voided_return_usd,
       coalesce(
-        sum(round((cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate, 2)),
+        sum(
+          round(
+            (cashea_order.financed_usd + cashea_order.initial_coupon_usd)
+              * coalesce(cashea_order.void_exchange_rate, cashea_order.exchange_rate),
+            2
+          )
+        ),
         0
       )::numeric as voided_return_ves
     from public.cashea_orders cashea_order
@@ -2130,7 +2154,6 @@ begin
     where cashea_order.business_id = p_business_id
       and cashea_order.status = 'voided'
       and cashea_order.void_reason = 'customer_return'
-      and cashea_order.sale_date < (cashea_order.voided_at at time zone 'America/Caracas')::date
     group by (cashea_order.voided_at at time zone 'America/Caracas')::date
   ),
   tx_by_day as (
@@ -3583,6 +3606,8 @@ CREATE OR REPLACE FUNCTION "private"."void_cashea_order"("p_business_id" "uuid",
     AS $$
 declare
   v_status public.cashea_order_status;
+  v_order_exchange_rate numeric(12,4);
+  v_void_exchange_rate numeric(12,4);
 begin
   perform private.require_business_admin_access(
     p_business_id,
@@ -3597,8 +3622,8 @@ begin
     raise exception 'La nota de la anulación es requerida';
   end if;
 
-  select o.status
-  into v_status
+  select o.status, o.exchange_rate
+  into v_status, v_order_exchange_rate
   from public.cashea_orders o
   where o.business_id = p_business_id
     and o.id = p_order_id
@@ -3616,12 +3641,26 @@ begin
     raise exception 'La Orden Cashea ya está anulada';
   end if;
 
+  if p_reason = 'customer_return' then
+    select er.rate
+    into v_void_exchange_rate
+    from public.exchange_rates er
+    where er.business_id = p_business_id
+    order by er.updated_at desc, er.id desc
+    limit 1;
+
+    v_void_exchange_rate := coalesce(v_void_exchange_rate, v_order_exchange_rate);
+  else
+    v_void_exchange_rate := null;
+  end if;
+
   update public.cashea_orders
   set status = 'voided',
       voided_at = now(),
       voided_by = (select auth.uid()),
       void_reason = p_reason,
-      void_note = btrim(p_note)
+      void_note = btrim(p_note),
+      void_exchange_rate = v_void_exchange_rate
   where business_id = p_business_id
     and id = p_order_id;
 end;
@@ -4117,6 +4156,7 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
     "islr_pct" numeric(5,2) DEFAULT 2,
     "advance_discount_usd" numeric(12,2) GENERATED ALWAYS AS ("private"."cashea_advance_discount"("financed_usd", "advance_fee_pct")) STORED NOT NULL,
     "initial_coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "void_exchange_rate" numeric(12,4),
     CONSTRAINT "cashea_orders_amounts_sum_check" CHECK (("abs"(((("paid_today_usd" + "initial_coupon_usd") + "financed_usd") - "total_usd")) <= 0.01)),
     CONSTRAINT "cashea_orders_coupon_usd_check" CHECK (((("coupon_usd" >= (0)::numeric) AND ("coupon_usd" <= "total_usd")) AND ("coupon_usd" = "round"("coupon_usd", 2)))),
     CONSTRAINT "cashea_orders_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
@@ -4130,7 +4170,9 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
     CONSTRAINT "cashea_orders_paid_today_usd_check" CHECK (("paid_today_usd" >= (0)::numeric)),
     CONSTRAINT "cashea_orders_status_check" CHECK (((("status" = 'pending'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'collected'::"public"."cashea_order_status") AND ("deposit_id" IS NOT NULL) AND ("collected_at" IS NOT NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NOT NULL) AND ("voided_by" IS NOT NULL) AND ("void_reason" IS NOT NULL) AND ("void_note" IS NOT NULL) AND ("btrim"("void_note") <> ''::"text")))),
     CONSTRAINT "cashea_orders_tax_rates_check" CHECK (((("iva_pct" IS NOT NULL) AND ("islr_pct" IS NOT NULL)) OR (("status" <> 'pending'::"public"."cashea_order_status") AND ("iva_pct" IS NULL) AND ("islr_pct" IS NULL)))),
-    CONSTRAINT "cashea_orders_total_usd_check" CHECK (("total_usd" > (0)::numeric))
+    CONSTRAINT "cashea_orders_total_usd_check" CHECK (("total_usd" > (0)::numeric)),
+    CONSTRAINT "cashea_orders_void_exchange_rate_check" CHECK ((("void_exchange_rate" IS NULL) OR ("void_exchange_rate" > (0)::numeric))),
+    CONSTRAINT "cashea_orders_void_exchange_rate_reason_check" CHECK ((("void_exchange_rate" IS NULL) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("void_reason" = 'customer_return'::"public"."cashea_void_reason"))))
 );
 
 
@@ -4150,6 +4192,10 @@ COMMENT ON COLUMN "public"."cashea_orders"."coupon_usd" IS 'Importe total del cu
 
 
 COMMENT ON COLUMN "public"."cashea_orders"."initial_coupon_usd" IS 'Porción del cupón que Cashea cubre en la cuota inicial y reembolsa a la tienda sin comisión de adelanto; forma parte del Por cobrar Cashea junto con financed_usd.';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."void_exchange_rate" IS 'Tasa de cambio vigente al anular la Orden Cashea por devolución del cliente; valora Cashea anulado por devolución en bolívares.';
 
 
 

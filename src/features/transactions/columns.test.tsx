@@ -201,6 +201,7 @@ describe("columnas de Ventas", () => {
       exchange_rate: 90,
       collected_at: "2026-11-20T14:00:00Z",
       deposit_id: "deposit-1",
+      void_exchange_rate: null,
       void_note: null,
       void_reason: null,
       voided_at: null,

@@ -280,11 +280,13 @@ export function buildCashCloseHistory({ cashCloses, unclosedDays, casheaStatuses
   return rows.sort((a, b) => b.date.localeCompare(a.date));
 }
 
+export type UnclosedDayActivity = "none" | "sales" | "returns" | "cashea";
+
 export type CashCloseDayState<T extends CashClose = CashClose> =
   | { kind: "open"; lastClose?: T; isLastCloseYesterday: boolean; skippedDays: number }
   | { kind: "closed"; cashClose: T }
   | { kind: "outdated"; cashClose: T; deltaUsd: number; deltaVes: number }
-  | { kind: "unclosed"; hadSales: boolean };
+  | { kind: "unclosed"; activity: UnclosedDayActivity };
 
 type DayStateInput<T extends CashClose> = {
   viewedDate: string;
@@ -295,13 +297,27 @@ type DayStateInput<T extends CashClose> = {
   unclosedDates: string[];
 };
 
+function isMoneyEqual(a: Money, b: Money) {
+  return roundCents(a.usd) === roundCents(b.usd) && roundCents(a.ves) === roundCents(b.ves);
+}
+
+function getUnclosedDayActivity(figures: CashCloseFigures): UnclosedDayActivity {
+  if (figures.billedOperations > 0) return "sales";
+  if (figures.returnsCount > 0 || !isZero(figures.returnsCredit)) return "returns";
+  if (!isZero(figures.casheaVoidedReturn)) return "cashea";
+  return "none";
+}
+
 function isCashCloseOutdated(cashClose: CashClose, figures: CashCloseFigures) {
+  const saved = getCashCloseFigures(cashClose);
   return (
-    roundCents(cashClose.total_usd) !== roundCents(figures.produced.usd) ||
-    roundCents(cashClose.total_ves) !== roundCents(figures.produced.ves) ||
-    getCashCloseBilledOperations(cashClose) !== figures.billedOperations ||
-    cashClose.total_units_sold !== figures.units ||
-    cashClose.total_returns !== figures.returnsCount
+    !isMoneyEqual(saved.produced, figures.produced) ||
+    !isMoneyEqual(saved.returnsCredit, figures.returnsCredit) ||
+    !isMoneyEqual(saved.casheaReceivable, figures.casheaReceivable) ||
+    !isMoneyEqual(saved.casheaVoidedReturn, figures.casheaVoidedReturn) ||
+    saved.billedOperations !== figures.billedOperations ||
+    saved.units !== figures.units ||
+    saved.returnsCount !== figures.returnsCount
   );
 }
 
@@ -316,7 +332,7 @@ export function getCashCloseDayState<T extends CashClose>({
   const isToday = viewedDate === todayKey;
 
   if (!cashClose) {
-    if (!isToday) return { kind: "unclosed", hadSales: figures.billedOperations > 0 };
+    if (!isToday) return { kind: "unclosed", activity: getUnclosedDayActivity(figures) };
 
     return {
       kind: "open",
