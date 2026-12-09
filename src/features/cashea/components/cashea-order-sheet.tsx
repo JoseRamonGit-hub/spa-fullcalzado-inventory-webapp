@@ -243,43 +243,49 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
   if (order.status === "voided") return null;
 
   return (
-    <SheetFooter className="grid shrink-0 grid-cols-2 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:flex @sm:flex-wrap @sm:items-center @sm:justify-end @sm:px-6">
+    <SheetFooter className="shrink-0 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:px-6">
       {order.status === "collected" ? (
         <Button
           variant="ghost"
-          className={cn("col-span-full justify-self-end", DESTRUCTIVE_GHOST_CLASS_NAME)}
+          className={cn("self-end", DESTRUCTIVE_GHOST_CLASS_NAME)}
           onClick={() => actions.onRevertDeposit(order)}
         >
           <Undo2 data-icon="inline-start" aria-hidden="true" />
           Revertir depósito
         </Button>
       ) : (
-        <>
-          <Button
-            variant="ghost"
-            className={cn("@sm:me-auto", DESTRUCTIVE_GHOST_CLASS_NAME)}
-            onClick={() => actions.onVoidOrder(order)}
-          >
-            <Ban data-icon="inline-start" aria-hidden="true" />
-            Anular
-          </Button>
-          <Button variant="outline" onClick={() => actions.onAdjustOrder(order)}>
-            <Pencil data-icon="inline-start" aria-hidden="true" />
-            Ajustar
-          </Button>
-          <Button
-            variant="outline"
-            className="col-span-full @sm:col-span-1"
-            onClick={() => actions.onReturnOrder(order)}
-          >
-            <IterationCcw data-icon="inline-start" aria-hidden="true" />
-            Devolución / Cambio
-          </Button>
-          <Button className="col-span-full @sm:col-span-1" onClick={() => actions.onCollectOrder(order)}>
-            <Check data-icon="inline-start" aria-hidden="true" />
-            Cobrar orden
-          </Button>
-        </>
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-1 gap-2 @min-[27rem]:grid-cols-2">
+            <Button variant="outline" onClick={() => actions.onReturnOrder(order)}>
+              <IterationCcw data-icon="inline-start" aria-hidden="true" />
+              Devolución / Cambio
+            </Button>
+            <Button onClick={() => actions.onCollectOrder(order)}>
+              <Check data-icon="inline-start" aria-hidden="true" />
+              Cobrar orden
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn("-ms-2.5", DESTRUCTIVE_GHOST_CLASS_NAME)}
+              onClick={() => actions.onVoidOrder(order)}
+            >
+              <Ban data-icon="inline-start" aria-hidden="true" />
+              Anular
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-foreground -me-2.5"
+              onClick={() => actions.onAdjustOrder(order)}
+            >
+              <Pencil data-icon="inline-start" aria-hidden="true" />
+              Ajustar
+            </Button>
+          </div>
+        </div>
       )}
     </SheetFooter>
   );

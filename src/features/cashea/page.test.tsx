@@ -709,7 +709,7 @@ describe("avisos preventivos en diálogos de Orden Cashea", () => {
     const dialog = await screen.findByRole("alertdialog", { name: /Anular orden Cashea/ });
     fireEvent.click(within(dialog).getByRole("radio", { name: /Devolución del cliente/i }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Abrir asistente de Devolución / Cambio" }));
-    const wizard = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    const wizard = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ });
     expect(within(wizard).getByRole("radio", { name: "La orden se canceló en Cashea" })).toBeChecked();
     expect(casheaService.voidOrder).not.toHaveBeenCalled();
 
@@ -1023,16 +1023,16 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
     fireEvent.click(
       within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${order.order_number}` }),
     );
-    expect(await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ })).toBeInTheDocument();
     expect(router.state.location.search).toEqual({ status: "pending" });
 
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-    expect(screen.queryByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(row).getByText(order.invoice_number));
     const detail = await screen.findByRole("dialog", { name: /6400685/ });
     fireEvent.click(within(detail).getByRole("button", { name: "Devolución / Cambio" }));
-    expect(await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ })).toBeInTheDocument();
   });
 
   it("oculta la acción Devolución / Cambio para órdenes en estado Cobrada en fila y detalle", async () => {
@@ -1101,7 +1101,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
       within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${order.order_number}` }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ });
     fireEvent.click(within(dialog).getByRole("radio", { name: "La orden se canceló en Cashea" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
     expect(await within(dialog).findByText("ZAP-01")).toBeInTheDocument();
@@ -1178,7 +1178,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
     fireEvent.click(
       within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${order.order_number}` }),
     );
-    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ });
     fireEvent.click(within(dialog).getByRole("radio", { name: "La orden se canceló en Cashea" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
     expect(within(dialog).getByRole("radio", { name: "Devolución total" })).toBeChecked();
@@ -1273,7 +1273,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
       within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${mismatchOrder.order_number}` }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ });
     fireEvent.click(within(dialog).getByRole("radio", { name: "La orden se canceló en Cashea" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
     expect(await within(dialog).findByText(/difiere del total de los Productos de la Venta/i)).toBeInTheDocument();
@@ -1294,7 +1294,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar devolución" }));
 
     await vi.waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ })).not.toBeInTheDocument();
     });
 
     expect(casheaService.processReturn).toHaveBeenCalledWith(order.business_id, {
@@ -1351,7 +1351,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
       within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${couponOrder.order_number}` }),
     );
 
-    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden #6400685/ });
     fireEvent.click(within(dialog).getByRole("radio", { name: "La orden se canceló en Cashea" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
     expect(await within(dialog).findByText("CUP-01")).toBeInTheDocument();

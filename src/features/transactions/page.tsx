@@ -1,11 +1,10 @@
 import { useSalesSummary, useTransactions } from "./hooks/useTransactionQueries";
 import { Topbar } from "./components/topbar";
 import { DataTable } from "@/components/ui/data-table";
-import { Button } from "@/components/ui/button";
 import { columns, saleRowClassName } from "./columns";
 import { SalesSummary } from "./components/sales-summary";
 import { Route } from "@/routes/_app/transactions";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { AttachCasheaOrderDialog } from "@/features/cashea/components/attach-cashea-order-dialog";
@@ -56,16 +55,8 @@ export function TransactionsPage() {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <Topbar from={from} to={to} onRangeChange={setRange} />
-      {saleId ? (
-        <div className="border-b px-3 py-2 md:px-4">
-          <Button asChild size="sm" variant="outline">
-            <Link to="/transactions" search={range}>
-              Ver todas las ventas del período
-            </Link>
-          </Button>
-        </div>
-      ) : (
+      <Topbar from={from} to={to} onlySale={Boolean(saleId)} onRangeChange={setRange} />
+      {!saleId && (
         <SalesSummary
           summary={summaryQuery.data}
           isPending={summaryQuery.isPending}

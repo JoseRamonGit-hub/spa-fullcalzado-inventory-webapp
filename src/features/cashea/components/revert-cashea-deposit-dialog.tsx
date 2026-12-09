@@ -2,14 +2,13 @@ import { useStore } from "@tanstack/react-form";
 import { Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
-import { Button } from "@/components/ui/button";
 import { useAppForm } from "@/hooks/form";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { formatCalendarDateString, formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
 import { requiredFieldOptions } from "@/utils/form-validators";
 import { useRevertCasheaDeposit } from "../hooks/useCasheaMutations";
 import { useCasheaDeposit } from "../hooks/useCasheaQueries";
-import { CasheaDialogSummary } from "./cashea-dialog-summary";
+import { CasheaDialogError, CasheaDialogSummary } from "./cashea-dialog-summary";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
 import { CasheaOrderNumber } from "./cashea-order-primitives";
 
@@ -64,21 +63,9 @@ export function RevertCasheaDepositDialog({ isOpen, onOpenChange, depositId }: R
       variant="danger"
     >
       {depositQuery.isError && (
-        <div
-          role="alert"
-          className="border-destructive/30 bg-destructive/8 text-destructive flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
-        >
-          <span>No pudimos cargar los datos del depósito.</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={depositQuery.isFetching}
-            onClick={() => void depositQuery.refetch()}
-          >
-            Reintentar
-          </Button>
-        </div>
+        <CasheaDialogError onRetry={() => void depositQuery.refetch()} isRetrying={depositQuery.isFetching}>
+          No pudimos cargar los datos del depósito.
+        </CasheaDialogError>
       )}
 
       <CasheaDialogSummary

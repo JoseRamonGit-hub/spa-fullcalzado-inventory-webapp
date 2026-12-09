@@ -12,9 +12,8 @@ import type { CasheaOrder, CasheaVoidReason } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { requiredFieldOptions } from "@/utils/form-validators";
 import { casheaVoidReasonLabels } from "../cashea-constants";
-import { getCasheaReceivableUsd } from "../cashea-receivables";
 import { useVoidCasheaOrder } from "../hooks/useCasheaMutations";
-import { CasheaDialogSummary, CasheaDialogWarning, CasheaOrderInvoice } from "./cashea-dialog-summary";
+import { CasheaDialogWarning, CasheaOrderSummary } from "./cashea-dialog-summary";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
 import { CasheaOrderNumber } from "./cashea-order-primitives";
 
@@ -55,7 +54,6 @@ export function VoidCasheaOrderDialog({
   const { reason, note } = useStore(form.store, (state) => state.values);
   const opensAssistant = reason === "customer_return" && !isRescue;
   const orderVoid = reason && !opensAssistant && note.trim() ? { orderId: order.id, reason, note: note.trim() } : null;
-  const receivableUsd = getCasheaReceivableUsd(order);
 
   async function voidOrder() {
     if (!orderVoid) return;
@@ -101,21 +99,9 @@ export function VoidCasheaOrderDialog({
       confirmDisabled={!opensAssistant && !orderVoid}
       variant={opensAssistant ? "default" : "danger"}
     >
-      <CasheaDialogSummary
-        label="Datos de la orden"
-        rows={[
-          { label: "Factura", value: <CasheaOrderInvoice order={order} /> },
-          { label: "Total de la orden", value: formatCurrencyUSD(order.total_usd) },
-          { label: "Inicial", value: formatCurrencyUSD(order.paid_today_usd) },
-          { label: "Monto financiado", value: formatCurrencyUSD(order.financed_usd) },
-          ...(order.initial_coupon_usd > 0
-            ? [{ label: "Cupón de cuota inicial", value: formatCurrencyUSD(order.initial_coupon_usd) }]
-            : []),
-          { label: "Por cobrar Cashea", value: formatCurrencyUSD(receivableUsd), isKey: true },
-        ]}
-      />
+      <CasheaOrderSummary order={order} label="Datos de la orden" />
 
-      <FieldGroup className="gap-4">
+      <FieldGroup className="gap-3.5">
         <form.AppField
           name="reason"
           {...VOID_REASON_FIELD}
@@ -126,30 +112,32 @@ export function VoidCasheaOrderDialog({
           )}
         </form.AppField>
 
-        {opensAssistant && (
-          <CasheaDialogWarning role="status">
-            <p>
-              La Inicial registrada fue de{" "}
-              <strong className="data-value">{formatCurrencyUSD(order.paid_today_usd)}</strong>. El asistente calcula
-              cuánto entregar o cobrar según los productos y la modalidad elegida.
-            </p>
-            <p>Si ya generaste el Cierre de caja de hoy, actualízalo después de registrar la operación.</p>
-          </CasheaDialogWarning>
-        )}
-
         {reason === "customer_return" && (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto min-h-9 self-start px-0 text-left whitespace-normal"
-            disabled={voidMutation.isPending}
-            onClick={() => setIsRescue(!isRescue)}
-          >
-            {isRescue
-              ? "Volver a la opción del asistente"
-              : "Ya registré la devolución o cambio aparte: solo anular orden"}
-          </Button>
+          <div className="flex flex-col gap-2">
+            {opensAssistant && (
+              <CasheaDialogWarning role="status">
+                <p>
+                  La Inicial registrada fue de{" "}
+                  <strong className="data-value">{formatCurrencyUSD(order.paid_today_usd)}</strong>. El asistente
+                  calcula cuánto entregar o cobrar según los productos y la modalidad elegida.
+                </p>
+                <p>Si ya generaste el Cierre de caja de hoy, actualízalo después de registrar la operación.</p>
+              </CasheaDialogWarning>
+            )}
+
+            <Button
+              type="button"
+              variant="link"
+              size="xs"
+              className="h-auto self-start px-0 py-0.5 text-left text-xs whitespace-normal"
+              disabled={voidMutation.isPending}
+              onClick={() => setIsRescue(!isRescue)}
+            >
+              {isRescue
+                ? "Volver a la opción del asistente"
+                : "Ya registré la devolución o cambio aparte: solo anular orden"}
+            </Button>
+          </div>
         )}
 
         {(reason === "registration_error" || isRescue) && (

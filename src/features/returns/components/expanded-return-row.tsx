@@ -2,29 +2,32 @@ import type { ReactNode } from "react";
 import type { DataTableFeatures } from "@/types/table";
 import type { Row } from "@tanstack/react-table";
 import { Link } from "@tanstack/react-router";
+import { ArrowUpRight, ReceiptText } from "lucide-react";
 import type { ReturnWithRelations } from "@/types";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { ScrollShadow } from "@/components/ui/scroll-shadow";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ReturnMovementBadge } from "@/components/modals/return-modal/components/return-movement-badge";
+import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
+import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-primitives";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
 import { getCasheaReturnCredit, getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
 
-const SUMMARY_LABEL_CLASS_NAME = "text-[11px] leading-none font-semibold tracking-[0.05em] uppercase";
-const RELATED_LINK_CLASS_NAME = "text-primary font-medium underline-offset-4 hover:underline";
+const RELATED_LINK_CLASS_NAME =
+  "text-primary inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline";
 
 function SummaryCell({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0 px-3 py-2">
-      <p className={cn("text-muted-foreground", SUMMARY_LABEL_CLASS_NAME)}>{label}</p>
+      <p className="operational-label text-muted-foreground">{label}</p>
       {children}
     </div>
   );
 }
 
 function CurrencyPair({ usd, ves, className }: { usd: number; ves: number; className?: string }) {
-  const unitClassName = cn(SUMMARY_LABEL_CLASS_NAME, className ? "opacity-70" : "text-muted-foreground");
+  const unitClassName = cn("operational-label", className ? "opacity-70" : "text-muted-foreground");
 
   return (
     <div className={cn("mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs", className)}>
@@ -128,12 +131,12 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                   {sale || data.transactions.length > 0 ? (
                     <CurrencyPair usd={purchase.usd} ves={purchase.ves} />
                   ) : (
-                    <p className="text-muted-foreground mt-0.5 font-medium">No aplica</p>
+                    <p className="text-muted-foreground mt-1 text-xs font-medium">No aplica</p>
                   )}
                 </SummaryCell>
 
                 <SummaryCell label={order ? "Movimiento en caja" : "Resultado"}>
-                  <p className="text-foreground mt-0.5 text-xs font-medium">{outcome.label}</p>
+                  <p className="text-foreground mt-1 text-xs font-medium">{outcome.label}</p>
                   <CurrencyPair usd={outcome.usd} ves={outcome.ves} className={outcome.className} />
                 </SummaryCell>
 
@@ -145,7 +148,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
               </div>
 
               {adjustment && (
-                <div className="grid grid-cols-4 divide-x border-t">
+                <div className="bg-muted/15 grid grid-cols-2 divide-x border-t">
                   <SummaryCell label="Ajuste al total de la Orden Cashea">
                     <CurrencyPair usd={adjustment.usd} ves={adjustment.ves} />
                   </SummaryCell>
@@ -167,7 +170,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
         {(order || sale) && (
           <nav
             aria-label="Operaciones vinculadas"
-            className="flex flex-wrap gap-x-4 gap-y-2 border-t px-3 py-2 text-xs"
+            className="bg-muted/20 flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-3 py-2 text-xs"
           >
             {order && (
               <Link
@@ -175,7 +178,11 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                 search={{ orderId: order.id, onlyOrder: true }}
                 className={RELATED_LINK_CLASS_NAME}
               >
-                Orden Cashea anulada #{order.order_number}
+                <CasheaLogoIcon className="size-3.5 rounded-[3px]" />
+                <span>
+                  Orden Cashea anulada <CasheaOrderNumber value={order.order_number} />
+                </span>
+                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
               </Link>
             )}
             {sale && (
@@ -184,7 +191,9 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                 search={{ from: sale.date, to: sale.date, saleId: sale.id }}
                 className={RELATED_LINK_CLASS_NAME}
               >
-                Venta de reemplazo
+                <ReceiptText className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
+                <span>Venta de reemplazo</span>
+                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
               </Link>
             )}
           </nav>

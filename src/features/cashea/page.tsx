@@ -61,11 +61,17 @@ export function CasheaPage() {
         onStatusChange={model.setStatus}
         onRangeChange={model.setRange}
       />
+      <CasheaPendingSummary
+        totalSalesUsd={model.totalSalesUsd}
+        summary={model.pendingSummary}
+        isPending={model.isPendingSummaryLoading || model.tableQuery.isPending}
+        isError={model.isPendingSummaryError}
+      />
       {showCashCloseReminder && (
         <div
           role="status"
           aria-label="Recordatorio de Cierre de caja"
-          className="border-warning/40 bg-warning/10 mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs sm:mx-6"
+          className="border-warning/35 bg-warning/10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:px-4"
         >
           <p className="text-warning-foreground dark:text-warning flex items-center gap-2 font-medium">
             <TriangleAlert className="text-warning size-4 shrink-0" aria-hidden="true" />
@@ -87,12 +93,6 @@ export function CasheaPage() {
           </div>
         </div>
       )}
-      <CasheaPendingSummary
-        totalSalesUsd={model.totalSalesUsd}
-        summary={model.pendingSummary}
-        isPending={model.isPendingSummaryLoading || model.tableQuery.isPending}
-        isError={model.isPendingSummaryError}
-      />
       <DataTable
         columns={getCasheaColumns({ isAdmin })}
         paginationNoun="órdenes"
