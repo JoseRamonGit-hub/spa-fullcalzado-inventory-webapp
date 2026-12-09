@@ -86,10 +86,10 @@ Parte de una Venta Cashea que Cashea adeuda a la tienda. Es una Cuenta por cobra
 Monto financiado de una Orden Cashea mientras Cashea no lo haya depositado. Estados: Pendiente, Cobrada, Anulada. El estado indica si Cashea ya depositó esa orden a la tienda y es independiente del estado de la orden en el panel de Cashea.
 
 **Por cobrar Cashea**:
-Importe que el cierre de caja muestra como «Monto financiado». Suma el Monto financiado más el cupón de cuota inicial de las Órdenes Cashea no anuladas de las Ventas del período, aunque Cashea las deposite después. Se descuenta del Total producido. También cuenta la orden anulada por «Devolución del cliente» en un día posterior al de su venta: su compensación se registra el día de la anulación (Cashea anulado por devolución).
+Importe que el cierre de caja muestra como «Monto financiado». Suma el Monto financiado más el cupón de cuota inicial de las Órdenes Cashea no anuladas de las Ventas del período, aunque Cashea las deposite después. Se descuenta del Total producido. También cuenta la orden anulada por «Devolución del cliente»: su compensación se registra el día de la anulación (Cashea anulado por devolución).
 
 **Cashea anulado por devolución**:
-Etiqueta del cierre de caja: suma del Monto financiado más el cupón de cuota inicial de las Órdenes Cashea anuladas ese día con el motivo «Devolución del cliente» cuya Venta es de un día anterior. Se suma al Total producido para compensar que la Devolución resta el crédito completo aunque de caja solo salió el reembolso de la Inicial.
+Etiqueta del cierre de caja: suma del Monto financiado más el cupón de cuota inicial de las Órdenes Cashea anuladas ese día con el motivo «Devolución del cliente», valorada en bolívares a la tasa del día de la anulación. Se suma al Total producido para compensar que la Devolución resta el crédito completo aunque de caja solo salió el reembolso de la Inicial.
 
 **Depósito Cashea**:
 Pago agrupado que Cashea hace a la tienda, en bolívares y neto de deducciones, por una o varias Órdenes Cashea.
