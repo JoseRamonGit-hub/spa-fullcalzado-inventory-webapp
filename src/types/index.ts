@@ -214,10 +214,23 @@ export type ReturnTransactionWithProduct = Transaction & {
   products: Pick<Product, "code" | "description">;
 };
 
+type ReturnCasheaOrder = Pick<
+  CasheaOrder,
+  "id" | "order_number" | "paid_today_usd" | "financed_usd" | "initial_coupon_usd" | "total_usd" | "void_exchange_rate"
+>;
+
+type ReturnReplacementSale = Pick<Tables<"sales">, "id" | "date"> & {
+  total_usd: number;
+  total_ves: number;
+  cashea_order: Pick<CasheaOrder, "id" | "order_number" | "paid_today_usd" | "exchange_rate"> | null;
+};
+
 export type ReturnWithRelations = Return & {
   users: Pick<User, "fullname">;
   return_items: ReturnItemWithProduct[];
   transactions: ReturnTransactionWithProduct[];
+  origin_cashea_order: ReturnCasheaOrder | null;
+  replacement_sale: ReturnReplacementSale | null;
 };
 
 export type UpdateProductCatalogPayload = {

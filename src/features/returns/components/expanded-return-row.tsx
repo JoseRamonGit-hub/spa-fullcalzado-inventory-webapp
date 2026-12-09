@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { DataTableFeatures } from "@/types/table";
 import type { Row } from "@tanstack/react-table";
+import { Link } from "@tanstack/react-router";
 import type { ReturnWithRelations } from "@/types";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { ScrollShadow } from "@/components/ui/scroll-shadow";
@@ -8,9 +9,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ReturnMovementBadge } from "@/components/modals/return-modal/components/return-movement-badge";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
-import { getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
+import { getCasheaReturnCredit, getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
 
 const SUMMARY_LABEL_CLASS_NAME = "text-[11px] leading-none font-semibold tracking-[0.05em] uppercase";
+const RELATED_LINK_CLASS_NAME = "text-primary font-medium underline-offset-4 hover:underline";
 
 function SummaryCell({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -41,7 +43,12 @@ function CurrencyPair({ usd, ves, className }: { usd: number; ves: number; class
 export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnWithRelations> }) {
   const data = row.original;
   const outcome = getReturnOutcome(data);
-  const purchase = getReturnPurchaseTotals(data);
+  const order = data.origin_cashea_order;
+  const sale = data.replacement_sale;
+  const casheaCredit = order ? getCasheaReturnCredit(data) : null;
+  const credit = casheaCredit?.items ?? { usd: data.credit_usd, ves: data.credit_ves };
+  const adjustment = casheaCredit?.adjustment;
+  const purchase = sale ? { usd: sale.total_usd, ves: sale.total_ves } : getReturnPurchaseTotals(data);
   const movements = [
     ...data.return_items.map((item) => ({
       id: item.id,
@@ -59,20 +66,6 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
       totalUsd: transaction.total_usd ?? 0,
       totalVes: transaction.total_ves ?? 0,
     })),
-  ];
-
-  const summaryItems = [
-    {
-      label: "Crédito",
-      usd: data.credit_usd,
-      ves: data.credit_ves,
-    },
-    {
-      label: "Nueva compra",
-      usd: purchase.usd,
-      ves: purchase.ves,
-      empty: data.transactions.length === 0,
-    },
   ];
 
   return (
@@ -127,25 +120,40 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
 
             <footer aria-label="Resumen de la devolución" className="border-t">
               <div className="bg-muted/10 grid grid-cols-4 divide-x">
-                {summaryItems.map((item) => (
-                  <SummaryCell key={item.label} label={item.label}>
-                    {item.empty ? (
-                      <p className="text-muted-foreground mt-0.5 font-medium">No aplica</p>
-                    ) : (
-                      <CurrencyPair usd={item.usd} ves={item.ves} />
-                    )}
-                  </SummaryCell>
-                ))}
+                <SummaryCell label={order ? "Crédito bruto de Productos" : "Crédito"}>
+                  <CurrencyPair usd={credit.usd} ves={credit.ves} />
+                </SummaryCell>
 
-                <SummaryCell label="Resultado">
+                <SummaryCell label={sale ? "Total de la Venta de reemplazo" : "Nueva compra"}>
+                  {sale || data.transactions.length > 0 ? (
+                    <CurrencyPair usd={purchase.usd} ves={purchase.ves} />
+                  ) : (
+                    <p className="text-muted-foreground mt-0.5 font-medium">No aplica</p>
+                  )}
+                </SummaryCell>
+
+                <SummaryCell label={order ? "Movimiento en caja" : "Resultado"}>
                   <p className="text-foreground mt-0.5 text-xs font-medium">{outcome.label}</p>
                   <CurrencyPair usd={outcome.usd} ves={outcome.ves} className={outcome.className} />
                 </SummaryCell>
 
                 <SummaryCell label="Tasa aplicada">
-                  <p className="data-value mt-1 text-xs font-semibold">{formatCurrencyVES(data.exchange_rate)}</p>
+                  <p className="data-value mt-1 text-xs font-semibold">
+                    {formatCurrencyVES(order?.void_exchange_rate ?? data.exchange_rate)}
+                  </p>
                 </SummaryCell>
               </div>
+
+              {adjustment && (
+                <div className="grid grid-cols-4 divide-x border-t">
+                  <SummaryCell label="Ajuste al total de la Orden Cashea">
+                    <CurrencyPair usd={adjustment.usd} ves={adjustment.ves} />
+                  </SummaryCell>
+                  <SummaryCell label="Crédito registrado">
+                    <CurrencyPair usd={data.credit_usd} ves={data.credit_ves} />
+                  </SummaryCell>
+                </div>
+              )}
 
               {data.notes && (
                 <div className="border-t px-3 py-2 text-xs">
@@ -156,6 +164,31 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
             </footer>
           </div>
         </ScrollShadow>
+        {(order || sale) && (
+          <nav
+            aria-label="Operaciones vinculadas"
+            className="flex flex-wrap gap-x-4 gap-y-2 border-t px-3 py-2 text-xs"
+          >
+            {order && (
+              <Link
+                to="/receivables/cashea"
+                search={{ orderId: order.id, onlyOrder: true }}
+                className={RELATED_LINK_CLASS_NAME}
+              >
+                Orden Cashea anulada #{order.order_number}
+              </Link>
+            )}
+            {sale && (
+              <Link
+                to="/transactions"
+                search={{ from: sale.date, to: sale.date, saleId: sale.id }}
+                className={RELATED_LINK_CLASS_NAME}
+              >
+                Venta de reemplazo
+              </Link>
+            )}
+          </nav>
+        )}
       </div>
     </div>
   );

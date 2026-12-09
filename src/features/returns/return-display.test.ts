@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { ReturnWithRelations } from "@/types";
 import {
+  getCasheaReturnCredit,
   getReturnMovementTotals,
   getReturnOutcome,
   getReturnPurchaseTotals,
   getReturnsSummary,
 } from "./return-display";
+
+const canceledOrder = {
+  id: "order-1",
+  order_number: "1001",
+  total_usd: 50,
+  paid_today_usd: 20,
+  financed_usd: 25,
+  initial_coupon_usd: 5,
+  void_exchange_rate: 100,
+};
 
 function makeReturn(overrides: Partial<ReturnWithRelations> = {}): ReturnWithRelations {
   return {
@@ -25,6 +36,8 @@ function makeReturn(overrides: Partial<ReturnWithRelations> = {}): ReturnWithRel
     origin_sale_id: null,
     origin_cashea_order_id: null,
     replacement_sale_id: null,
+    origin_cashea_order: null,
+    replacement_sale: null,
     users: { fullname: "María Admin" },
     return_items: [
       {
@@ -81,6 +94,140 @@ describe("return display helpers", () => {
       ves: 450,
       className: "text-destructive",
     });
+  });
+
+  it("muestra el reembolso estándar con la diferencia registrada", () => {
+    expect(getReturnOutcome(makeReturn({ type: "refund", difference_usd: -20, difference_ves: -1800 }))).toEqual({
+      label: "Tienda devuelve",
+      usd: 20,
+      ves: 1800,
+      className: "text-destructive",
+    });
+  });
+
+  it.each([
+    { financed: 30, coupon: 0 },
+    { financed: 25, coupon: 5 },
+  ])("reembolsa la Inicial al anular Cashea con $coupon USD de cupón de cuota inicial", ({ financed, coupon }) => {
+    const record = makeReturn({
+      type: "refund",
+      credit_usd: 50,
+      credit_ves: 5000,
+      difference_usd: -50,
+      difference_ves: -5000,
+      exchange_rate: 90,
+      origin_cashea_order_id: "order-1",
+      origin_cashea_order: {
+        ...canceledOrder,
+        financed_usd: financed,
+        initial_coupon_usd: coupon,
+      },
+    });
+
+    expect(getReturnOutcome(record)).toEqual({
+      label: "Tienda devuelve",
+      usd: 20,
+      ves: 2000,
+      className: "text-destructive",
+    });
+  });
+
+  it("cobra el saldo del reemplazo de contado después de compensar el crédito y Cashea", () => {
+    const record = makeReturn({
+      type: "refund",
+      credit_usd: 45,
+      credit_ves: 4500,
+      exchange_rate: 100,
+      origin_cashea_order: canceledOrder,
+      replacement_sale: { id: "sale-2", date: "2026-07-05", total_usd: 30, total_ves: 3000.01, cashea_order: null },
+    });
+
+    expect(getReturnOutcome(record)).toEqual({
+      label: "Cliente paga",
+      usd: 15,
+      ves: 1500.01,
+      className: "text-success",
+    });
+  });
+
+  it("usa solo la Inicial de la nueva Orden Cashea para obtener la diferencia en caja", () => {
+    const record = makeReturn({
+      type: "refund",
+      credit_usd: 50,
+      credit_ves: 5000,
+      origin_cashea_order: canceledOrder,
+      replacement_sale: {
+        id: "sale-2",
+        date: "2026-07-05",
+        total_usd: 40,
+        total_ves: 4000,
+        cashea_order: { id: "order-2", order_number: "1002", paid_today_usd: 12, exchange_rate: 100 },
+      },
+    });
+
+    expect(getReturnOutcome(record)).toEqual({
+      label: "Tienda devuelve",
+      usd: 8,
+      ves: 800,
+      className: "text-destructive",
+    });
+  });
+
+  it("muestra cuando la nueva Inicial cubre exactamente el saldo", () => {
+    const record = makeReturn({
+      type: "refund",
+      credit_usd: 50,
+      credit_ves: 5000,
+      origin_cashea_order: canceledOrder,
+      replacement_sale: {
+        id: "sale-2",
+        date: "2026-07-05",
+        total_usd: 40,
+        total_ves: 4000,
+        cashea_order: { id: "order-2", order_number: "1002", paid_today_usd: 20, exchange_rate: 100 },
+      },
+    });
+
+    expect(getReturnOutcome(record)).toEqual({
+      label: "Sin movimiento en caja",
+      usd: 0,
+      ves: 0,
+      className: "text-foreground",
+    });
+  });
+
+  it("aplica el crédito ajustado a la caja y conserva el valor bruto de los Productos", () => {
+    const record = makeReturn({
+      type: "refund",
+      credit_usd: 50,
+      credit_ves: 5000,
+      exchange_rate: 100,
+      origin_cashea_order: { ...canceledOrder, void_exchange_rate: null },
+    });
+
+    expect(getReturnOutcome(record)).toMatchObject({ label: "Tienda devuelve", usd: 20, ves: 2000 });
+    expect(getCasheaReturnCredit(record)).toEqual({
+      items: { usd: 20, ves: 2000 },
+      adjustment: { usd: 30, ves: 3000 },
+    });
+  });
+
+  it("redondea los bolívares del Cashea anulado al medio centavo como Postgres", () => {
+    const record = makeReturn({
+      type: "refund",
+      credit_usd: 2,
+      credit_ves: 2.01,
+      origin_cashea_order: {
+        ...canceledOrder,
+        total_usd: 2,
+        financed_usd: 1,
+        paid_today_usd: 1,
+        initial_coupon_usd: 0,
+        void_exchange_rate: 1.005,
+      },
+    });
+
+    expect(getReturnOutcome(record)).toMatchObject({ usd: 1, ves: 1 });
   });
 
   it("calcula compra nueva y resumen del período", () => {

@@ -13,6 +13,8 @@ import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/format
 const TRANSACTION_SELECT =
   "*, products(code, description), users(fullname), sales(cashea_orders(id, order_number, status, void_reason))" as const;
 
+export type TransactionsFilter = CalendarDateRange & { saleId?: string };
+
 export const transactionsService = {
   getSaleLines: async (businessId: string, saleId: string, signal: AbortSignal) => {
     const { data, error } = await supabase
@@ -28,14 +30,16 @@ export const transactionsService = {
     return data;
   },
 
-  getAll: async (businessId: string, range?: CalendarDateRange): Promise<TransactionWithRelations[]> => {
+  getAll: async (businessId: string, filter?: TransactionsFilter): Promise<TransactionWithRelations[]> => {
     let query = supabase
       .from("transactions")
       .select(TRANSACTION_SELECT)
       .eq("business_id", businessId)
       .order("created_at", { ascending: false });
 
-    const { from, to } = normalizeCalendarDateRange(range);
+    if (filter?.saleId) return readAllPages(query.eq("sale_id", filter.saleId).order("id"));
+
+    const { from, to } = normalizeCalendarDateRange(filter);
     if (from || to) {
       if (from) query = query.gte("date", from);
       if (to) query = query.lte("date", to);
