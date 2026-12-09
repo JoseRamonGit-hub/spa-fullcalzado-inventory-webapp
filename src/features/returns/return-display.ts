@@ -35,9 +35,9 @@ export function getReturnOutcome(record: ReturnOutcomeSource): ReturnOutcome {
     const rate = order.void_exchange_rate ?? record.exchange_rate;
     const sale = record.replacement_sale;
     const newOrder = sale?.cashea_order;
-    const replacementUsd = newOrder?.paid_today_usd ?? sale?.total_usd ?? 0;
+    const replacementUsd = newOrder?.original_paid_today_usd ?? sale?.total_usd ?? 0;
     const replacementVes = newOrder
-      ? convertUsdToVes(newOrder.paid_today_usd, newOrder.exchange_rate)
+      ? convertUsdToVes(newOrder.original_paid_today_usd, newOrder.exchange_rate)
       : (sale?.total_ves ?? 0);
     const usd = fromCents(toCents(receivableUsd) - toCents(record.credit_usd) + toCents(replacementUsd));
     const ves = fromCents(
@@ -45,11 +45,17 @@ export function getReturnOutcome(record: ReturnOutcomeSource): ReturnOutcome {
     );
     const direction = Math.sign(usd) || Math.sign(ves);
 
+    const presentation: Pick<ReturnOutcome, "label" | "className"> =
+      direction < 0
+        ? { label: "Tienda devuelve", className: "text-destructive" }
+        : direction > 0
+          ? { label: "Cliente paga", className: "text-success" }
+          : { label: "Sin movimiento en caja", className: "text-foreground" };
+
     return {
-      label: direction < 0 ? "Tienda devuelve" : direction > 0 ? "Cliente paga" : "Sin movimiento en caja",
+      ...presentation,
       usd: Math.abs(usd),
       ves: direction < 0 && ves !== 0 ? -ves : ves,
-      className: direction < 0 ? "text-destructive" : direction > 0 ? "text-success" : "text-foreground",
     };
   }
 
@@ -69,20 +75,22 @@ export function getReturnOutcome(record: ReturnOutcomeSource): ReturnOutcome {
   };
 }
 
-export function getCasheaReturnCredit(
-  record: Pick<ReturnWithRelations, "return_items" | "credit_usd" | "credit_ves" | "exchange_rate">,
-) {
-  const itemsCents = record.return_items.reduce((total, item) => total + toCents(item.price_usd) * item.quantity, 0);
-  const usd = fromCents(itemsCents);
-  const ves = convertUsdToVes(usd, record.exchange_rate);
-  const adjustmentCents = toCents(record.credit_usd) - itemsCents;
+export function getCasheaReturnCredit(record: Pick<ReturnWithRelations, "return_items" | "credit_usd" | "credit_ves">) {
+  const itemsCents = record.return_items.reduce(
+    (total, item) => ({
+      usd: total.usd + toCents(item.price_usd) * item.quantity,
+      ves: total.ves + toCents(item.price_ves) * item.quantity,
+    }),
+    { usd: 0, ves: 0 },
+  );
+  const adjustmentUsdCents = toCents(record.credit_usd) - itemsCents.usd;
 
   return {
-    items: { usd, ves },
+    items: { usd: fromCents(itemsCents.usd), ves: fromCents(itemsCents.ves) },
     adjustment:
-      adjustmentCents === 0
+      adjustmentUsdCents === 0
         ? null
-        : { usd: fromCents(adjustmentCents), ves: fromCents(toCents(record.credit_ves) - toCents(ves)) },
+        : { usd: fromCents(adjustmentUsdCents), ves: fromCents(toCents(record.credit_ves) - itemsCents.ves) },
   };
 }
 

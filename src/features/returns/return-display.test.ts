@@ -161,7 +161,7 @@ describe("return display helpers", () => {
         date: "2026-07-05",
         total_usd: 40,
         total_ves: 4000,
-        cashea_order: { id: "order-2", order_number: "1002", paid_today_usd: 12, exchange_rate: 100 },
+        cashea_order: { id: "order-2", order_number: "1002", original_paid_today_usd: 12, exchange_rate: 100 },
       },
     });
 
@@ -184,7 +184,7 @@ describe("return display helpers", () => {
         date: "2026-07-05",
         total_usd: 40,
         total_ves: 4000,
-        cashea_order: { id: "order-2", order_number: "1002", paid_today_usd: 20, exchange_rate: 100 },
+        cashea_order: { id: "order-2", order_number: "1002", original_paid_today_usd: 20, exchange_rate: 100 },
       },
     });
 
@@ -197,18 +197,20 @@ describe("return display helpers", () => {
   });
 
   it("aplica el crédito ajustado a la caja y conserva el valor bruto de los Productos", () => {
+    const [returnedItem] = makeReturn().return_items;
     const record = makeReturn({
       type: "refund",
       credit_usd: 50,
       credit_ves: 5000,
       exchange_rate: 100,
       origin_cashea_order: { ...canceledOrder, void_exchange_rate: null },
+      return_items: [{ ...returnedItem, price_ves: 1000.01 }],
     });
 
     expect(getReturnOutcome(record)).toMatchObject({ label: "Tienda devuelve", usd: 20, ves: 2000 });
     expect(getCasheaReturnCredit(record)).toEqual({
-      items: { usd: 20, ves: 2000 },
-      adjustment: { usd: 30, ves: 3000 },
+      items: { usd: 20, ves: 2000.02 },
+      adjustment: { usd: 30, ves: 2999.98 },
     });
   });
 

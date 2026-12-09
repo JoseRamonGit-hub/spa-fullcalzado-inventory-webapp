@@ -10,24 +10,71 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { CasheaPage } from "@/features/cashea/page";
 import { TransactionsPage } from "@/features/transactions/page";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { Route as ReturnsRoute } from "@/routes/_app/returns";
 import { Route as TransactionsRoute } from "@/routes/_app/transactions";
-import { returnsService } from "@/services/returnsService";
+import { casheaService } from "@/services/casheaService";
 import { transactionsService } from "@/services/transactionsService";
-import type { ReturnWithRelations, TransactionWithRelations } from "@/types";
+import type { CasheaOrder, ReturnWithRelations, TransactionWithRelations } from "@/types";
 import { ReturnsPage } from "./page";
 
 vi.unmock("@tanstack/react-router");
 vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
-vi.mock("@/services/returnsService", () => ({ returnsService: { getAll: vi.fn() } }));
-vi.mock("@/services/transactionsService", () => ({ transactionsService: { getAll: vi.fn(), getSummary: vi.fn() } }));
+const { fetchReturns } = vi.hoisted(() => ({ fetchReturns: vi.fn<typeof fetch>() }));
+vi.mock("@/lib/supabase", async () => {
+  const { createClient } = await import("@supabase/supabase-js");
+  return {
+    supabase: createClient("http://supabase.test", "test-key", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchReturns },
+    }),
+  };
+});
+vi.mock("@/services/casheaService", () => ({
+  casheaService: { getOrder: vi.fn(), getOrderCounts: vi.fn(), getReceivableSummary: vi.fn() },
+}));
+vi.mock("@/services/transactionsService", () => ({
+  transactionsService: { getAll: vi.fn(), getSummary: vi.fn(), getSaleLines: vi.fn() },
+}));
 
 const BUSINESS_ID = "business-1";
 const ORDER_ID = "10000000-0000-4000-8000-000000000001";
 const SALE_ID = "10000000-0000-4000-8000-000000000002";
 const DATE = "2026-07-05";
+
+const canceledOrder: CasheaOrder = {
+  id: ORDER_ID,
+  business_id: BUSINESS_ID,
+  sale_id: "original-sale",
+  sale_date: DATE,
+  order_number: "6400685",
+  invoice_number: "1001",
+  status: "voided",
+  exchange_rate: 90,
+  total_usd: 50,
+  paid_today_usd: 20,
+  financed_usd: 25,
+  coupon_usd: 5,
+  initial_coupon_usd: 5,
+  expected_net_usd: 25,
+  advance_fee_pct: 4,
+  advance_discount_usd: 1,
+  service_fee_pct: 4,
+  iva_pct: 16,
+  islr_pct: 2,
+  attached_at: null,
+  created_at: `${DATE}T13:00:00Z`,
+  created_by: "user-1",
+  collected_at: null,
+  deposit_id: null,
+  voided_at: `${DATE}T14:00:00Z`,
+  voided_by: "user-1",
+  void_reason: "customer_return",
+  void_note: "Cancelada en Cashea",
+  void_exchange_rate: 100,
+};
 
 const replacementLine: TransactionWithRelations = {
   id: "replacement-line",
@@ -50,7 +97,7 @@ const replacementLine: TransactionWithRelations = {
   sales: { cashea_orders: [] },
 };
 
-const record: ReturnWithRelations = {
+const record: Omit<ReturnWithRelations, "replacement_sale"> = {
   id: "return-1",
   business_id: BUSINESS_ID,
   user_id: "user-1",
@@ -68,16 +115,7 @@ const record: ReturnWithRelations = {
   origin_sale_id: "original-sale",
   origin_cashea_order_id: ORDER_ID,
   replacement_sale_id: SALE_ID,
-  origin_cashea_order: {
-    id: ORDER_ID,
-    order_number: "6400685",
-    total_usd: 50,
-    paid_today_usd: 20,
-    financed_usd: 25,
-    initial_coupon_usd: 5,
-    void_exchange_rate: 100,
-  },
-  replacement_sale: { id: SALE_ID, date: DATE, total_usd: 60, total_ves: 6000, cashea_order: null },
+  origin_cashea_order: canceledOrder,
   return_items: [
     {
       id: "return-item-1",
@@ -103,8 +141,44 @@ afterEach(() => {
 
 it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devolución Cashea", async () => {
   useBusinessStore.setState({ userId: "user-1", activeBusinessId: BUSINESS_ID });
-  vi.mocked(returnsService.getAll).mockResolvedValue([record]);
+  fetchReturns.mockImplementation(async () =>
+    Response.json([
+      {
+        ...record,
+        replacement_sale: {
+          id: SALE_ID,
+          date: DATE,
+          transactions: [{ total_usd: 60, total_ves: 6000 }],
+          cashea_orders: [
+            {
+              id: "replacement-order",
+              order_number: "6400686",
+              paid_today_usd: 45,
+              exchange_rate: 100,
+              cashea_order_adjustments: [{ previous_paid_today_usd: 30 }],
+            },
+          ],
+        },
+      },
+    ]),
+  );
+  vi.mocked(casheaService.getOrder).mockResolvedValue(canceledOrder);
+  vi.mocked(casheaService.getOrderCounts).mockResolvedValue({ all: 1, voided: 1, pending: 0, collected: 0 });
+  vi.mocked(casheaService.getReceivableSummary).mockResolvedValue({
+    orders_count: 0,
+    total_usd: 0,
+    paid_today_usd: 0,
+    financed_usd: 0,
+    initial_coupon_usd: 0,
+    expected_net_usd: 0,
+    service_fee_usd: 0,
+    advance_discount_usd: 0,
+    iva_usd: 0,
+    islr_usd: 0,
+    oldest_sale_date: null,
+  });
   vi.mocked(transactionsService.getAll).mockResolvedValue([replacementLine]);
+  vi.mocked(transactionsService.getSaleLines).mockResolvedValue([]);
   const root = createRootRoute();
   const app = createRoute({ getParentRoute: () => root, id: "_app" });
   const returns = createRoute({
@@ -117,6 +191,7 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci�
     getParentRoute: () => app,
     path: "/receivables/cashea",
     validateSearch: CasheaRoute.options.validateSearch,
+    component: CasheaPage,
   });
   const transactions = createRoute({
     getParentRoute: () => app,
@@ -142,24 +217,33 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci�
   });
 
   const row = await screen.findByRole("row", { name: /Expandir detalles de Devolución/ });
+  const [request] = fetchReturns.mock.calls[0];
+  const params = new URL(String(request)).searchParams;
+  expect(params.get("business_id")).toBe(`eq.${BUSINESS_ID}`);
+  expect(params.get("replacement_sale.cashea_orders.attached_at")).toBe("is.null");
+  expect(params.get("replacement_sale.cashea_orders.cashea_order_adjustments.order")).toBe("created_at.asc");
+  expect(params.get("replacement_sale.cashea_orders.cashea_order_adjustments.limit")).toBe("1");
   expect(within(row).getByText("Cliente paga")).toBeVisible();
-  expect(within(row).getByText("$40.00")).toBeVisible();
-  expect(within(row).getByText("4.000,00 Bs.")).toBeVisible();
+  expect(within(row).getByText("$10.00")).toBeVisible();
+  expect(within(row).getByText("1.000,00 Bs.")).toBeVisible();
   fireEvent.click(row);
 
   const detail = screen.getByRole("region", { name: "Movimientos y resumen de la devolución" });
   expect(within(detail).getByText("Crédito bruto de Productos")).toBeVisible();
   expect(within(detail).getAllByText("$45.00")).toHaveLength(2);
   expect(within(detail).getByText("Movimiento en caja")).toBeVisible();
-  expect(within(detail).getByText("$40.00")).toBeVisible();
+  expect(within(detail).getByText("$10.00")).toBeVisible();
   expect(within(detail).getByText("Ajuste al total de la Orden Cashea")).toBeVisible();
   expect(within(detail).getByText("$5.00")).toBeVisible();
   expect(within(detail).getByText("Crédito registrado")).toBeVisible();
   expect(within(detail).getByText("$50.00")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Orden Cashea anulada #6400685" })).toHaveAttribute(
-    "href",
-    `/receivables/cashea?orderId=${ORDER_ID}&onlyOrder=true`,
-  );
+  await act(async () => fireEvent.click(screen.getByRole("link", { name: "Orden Cashea anulada #6400685" })));
+  const orderSheet = await screen.findByRole("dialog", { name: /6400685/ });
+  expect(within(orderSheet).getByText("Anulada")).toBeVisible();
+  expect(casheaService.getOrder).toHaveBeenCalledWith(BUSINESS_ID, ORDER_ID, expect.any(AbortSignal));
+
+  act(() => router.history.back());
+  fireEvent.click(await screen.findByRole("row", { name: /Expandir detalles de Devolución/ }));
 
   await act(async () => fireEvent.click(screen.getByRole("link", { name: "Venta de reemplazo" })));
   expect(router.state.location.pathname).toBe("/transactions");

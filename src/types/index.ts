@@ -222,7 +222,11 @@ type ReturnCasheaOrder = Pick<
 type ReturnReplacementSale = Pick<Tables<"sales">, "id" | "date"> & {
   total_usd: number;
   total_ves: number;
-  cashea_order: Pick<CasheaOrder, "id" | "order_number" | "paid_today_usd" | "exchange_rate"> | null;
+  cashea_order:
+    | (Pick<CasheaOrder, "id" | "order_number" | "exchange_rate"> & {
+        original_paid_today_usd: number;
+      })
+    | null;
 };
 
 export type ReturnWithRelations = Return & {

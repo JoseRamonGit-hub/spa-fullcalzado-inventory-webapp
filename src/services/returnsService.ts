@@ -24,11 +24,15 @@ const RETURN_WITH_RELATIONS_SELECT = `
   replacement_sale:sales!returns_business_replacement_sale_fkey(
     id, date,
     transactions!transactions_business_sale_fkey(total_usd, total_ves),
-    cashea_orders!cashea_orders_business_sale_fkey(id, order_number, paid_today_usd, exchange_rate)
+    cashea_orders!cashea_orders_business_sale_fkey(
+      id, order_number, paid_today_usd, exchange_rate,
+      cashea_order_adjustments!cashea_order_adjustments_business_order_fkey(previous_paid_today_usd)
+    )
   )
 ` as const;
 
 function selectReturns(businessId: string) {
+  const replacementAdjustments = "replacement_sale.cashea_orders.cashea_order_adjustments";
   return (
     supabase
       .from("returns")
@@ -37,6 +41,8 @@ function selectReturns(businessId: string) {
       .eq("origin_cashea_order.void_reason", "customer_return")
       // Solo la Orden Cashea creada con la Venta; una asociación posterior no cambia la devolución.
       .is("replacement_sale.cashea_orders.attached_at", null)
+      .order("created_at", { referencedTable: replacementAdjustments, ascending: true })
+      .limit(1, { referencedTable: replacementAdjustments })
       .order("created_at", { ascending: false })
   );
 }
@@ -46,6 +52,7 @@ function mapReturnRecord({
   ...record
 }: QueryData<ReturnType<typeof selectReturns>>[number]): ReturnWithRelations {
   if (!sale) return { ...record, replacement_sale: null };
+  const order = sale.cashea_orders[0];
 
   const totals = sale.transactions.reduce(
     (sum, line) => ({
@@ -62,7 +69,14 @@ function mapReturnRecord({
       date: sale.date,
       total_usd: fromCents(totals.usd),
       total_ves: fromCents(totals.ves),
-      cashea_order: sale.cashea_orders[0] ?? null,
+      cashea_order: order
+        ? {
+            id: order.id,
+            order_number: order.order_number,
+            exchange_rate: order.exchange_rate,
+            original_paid_today_usd: order.cashea_order_adjustments[0]?.previous_paid_today_usd ?? order.paid_today_usd,
+          }
+        : null,
     },
   };
 }
