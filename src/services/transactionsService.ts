@@ -17,7 +17,7 @@ export const transactionsService = {
   getSaleLines: async (businessId: string, saleId: string, signal: AbortSignal) => {
     const { data, error } = await supabase
       .from("transactions")
-      .select("id, quantity, products(code, description)")
+      .select("id, product_id, quantity, price_usd, products(code, description)")
       .eq("business_id", businessId)
       .eq("sale_id", saleId)
       .order("created_at")

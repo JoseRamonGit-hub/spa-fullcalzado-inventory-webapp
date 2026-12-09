@@ -21,7 +21,10 @@ import type {
   CasheaSettings,
   CasheaSettingsUpdate,
   CasheaStatusFilter,
+  ProcessCasheaReturnPayload,
+  ProcessCasheaReturnResult,
 } from "@/types";
+import type { Json } from "@/types/supabase";
 
 const DEFAULT_CASHEA_SETTINGS: CasheaSettings = {
   serviceFeePct: 4,
@@ -233,6 +236,26 @@ export const casheaService = {
     });
 
     if (error) throw toServiceError(error);
+  },
+
+  processReturn: async (
+    businessId: string,
+    payload: ProcessCasheaReturnPayload,
+  ): Promise<ProcessCasheaReturnResult> => {
+    const { data, error } = await supabase.rpc("process_cashea_return", {
+      p_business_id: businessId,
+      p_order_id: payload.orderId,
+      p_mode: payload.mode,
+      p_returned_items: payload.returnedItems as Json,
+      p_exchange_rate: payload.exchangeRate,
+      p_note: payload.note,
+      p_new_items: (payload.newItems ?? undefined) as Json | undefined,
+      p_new_cashea: (payload.newCashea ?? undefined) as Json | undefined,
+      p_use_order_total_credit: payload.useOrderTotalCredit ?? false,
+    });
+
+    if (error) throw toServiceError(error);
+    return data as ProcessCasheaReturnResult;
   },
 
   getDeposit: async (businessId: string, depositId: string, signal?: AbortSignal): Promise<CasheaDepositWithOrders> => {

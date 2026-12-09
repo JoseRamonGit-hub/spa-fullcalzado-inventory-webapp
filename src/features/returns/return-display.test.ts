@@ -22,6 +22,9 @@ function makeReturn(overrides: Partial<ReturnWithRelations> = {}): ReturnWithRel
     time: "10:00:00",
     created_at: "2026-07-05T10:00:00",
     notes: null,
+    origin_sale_id: null,
+    origin_cashea_order_id: null,
+    replacement_sale_id: null,
     users: { fullname: "María Admin" },
     return_items: [
       {

@@ -1,6 +1,12 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
-import type { CalendarDateRange, ProcessReturnPayload, Return, ReturnWithRelations } from "@/types/index";
+import type {
+  CalendarDateRange,
+  LinkedSaleReturnSummary,
+  ProcessReturnPayload,
+  Return,
+  ReturnWithRelations,
+} from "@/types/index";
 import type { Json } from "@/types/supabase";
 import { formatDateForBackend, getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 import { readAllPages } from "./readAllPages";
@@ -52,5 +58,24 @@ export const returnsService = {
     });
 
     if (error) throw toServiceError(error);
+  },
+
+  getByOriginSale: async (
+    businessId: string,
+    saleId: string,
+    signal?: AbortSignal,
+  ): Promise<LinkedSaleReturnSummary[]> => {
+    let query = supabase
+      .from("returns")
+      .select("id, type, date, credit_usd")
+      .eq("business_id", businessId)
+      .eq("origin_sale_id", saleId)
+      .order("created_at", { ascending: false });
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query;
+
+    if (error) throw toServiceError(error);
+    return data;
   },
 };

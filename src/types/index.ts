@@ -288,6 +288,37 @@ export type CasheaOrderAdjustment = {
   note: string;
 };
 
+export type CasheaReturnMode = "full_refund" | "replace_cash" | "replace_cashea";
+
+export type CasheaReturnedItemInput = {
+  product_id: string;
+  quantity: number;
+};
+
+export type ProcessCasheaReturnPayload = {
+  orderId: string;
+  mode: CasheaReturnMode;
+  returnedItems: CasheaReturnedItemInput[];
+  exchangeRate: number;
+  note: string;
+  newItems?: PricedProductLineInput[] | null;
+  newCashea?: CasheaOrderInput | null;
+  useOrderTotalCredit?: boolean;
+};
+
+export type ProcessCasheaReturnResult = {
+  return_id: string;
+  replacement_sale_id: string | null;
+  credit_usd: number;
+  credit_ves: number;
+  voided_receivable_usd: number;
+  voided_receivable_ves: number;
+  cash_delta_usd: number;
+  cash_delta_ves: number;
+};
+
+export type LinkedSaleReturnSummary = Pick<Return, "id" | "type" | "date" | "credit_usd">;
+
 export type CasheaSettings = {
   serviceFeePct: number;
   advanceFeePct: number;

@@ -12,9 +12,14 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
+import { cashClosesService } from "@/services/cashClosesService";
 import { casheaService } from "@/services/casheaService";
+import { exchangeRatesService } from "@/services/exchangeRatesService";
+import { productsService } from "@/services/productsService";
+import { returnsService } from "@/services/returnsService";
+import { transactionsService } from "@/services/transactionsService";
 import type { CasheaOrder } from "@/types";
-import { formatDateForBackend, formatDateTime, shiftCalendarDate } from "@/utils/formatters";
+import { formatCurrencyVES, formatDateForBackend, formatDateTime, shiftCalendarDate } from "@/utils/formatters";
 import { resolveCasheaOrderCountFilters, resolveCasheaOrdersFilter } from "./cashea-filters";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
@@ -92,6 +97,16 @@ vi.mock("@/services/casheaService", () => ({
       oldest_sale_date: "2026-11-12",
     }),
     getSaleTotalUsd: vi.fn().mockResolvedValue(50),
+    processReturn: vi.fn().mockResolvedValue({
+      return_id: "return-1",
+      replacement_sale_id: null,
+      credit_usd: 50,
+      credit_ves: 4500,
+      voided_receivable_usd: 30,
+      voided_receivable_ves: 2700,
+      cash_delta_usd: -20,
+      cash_delta_ves: -1800,
+    }),
     getDeposit: vi.fn().mockResolvedValue({
       deposit_date: "2026-11-20",
       expected_net_usd: 25,
@@ -105,6 +120,22 @@ vi.mock("@/services/transactionsService", () => ({
   transactionsService: { getSaleLines: vi.fn().mockResolvedValue([]) },
 }));
 
+vi.mock("@/services/returnsService", () => ({
+  returnsService: { getByOriginSale: vi.fn().mockResolvedValue([]) },
+}));
+
+vi.mock("@/services/exchangeRatesService", () => ({
+  exchangeRatesService: { getCurrent: vi.fn().mockResolvedValue({ rate: 100 }) },
+}));
+
+vi.mock("@/services/productsService", () => ({
+  productsService: { getAll: vi.fn().mockResolvedValue([]) },
+}));
+
+vi.mock("@/services/cashClosesService", () => ({
+  cashClosesService: { getAll: vi.fn().mockResolvedValue([]) },
+}));
+
 const rootRoute = createRootRoute();
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: "_app" });
 const casheaRoute = createRoute({
@@ -113,7 +144,12 @@ const casheaRoute = createRoute({
   validateSearch: CasheaRoute.options.validateSearch,
   component: CasheaPage,
 });
-const routeTree = rootRoute.addChildren([appRoute.addChildren([casheaRoute])]);
+const cashClosesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/cash-closes",
+  component: () => <div>Página Cierres de caja</div>,
+});
+const routeTree = rootRoute.addChildren([appRoute.addChildren([casheaRoute, cashClosesRoute])]);
 
 const emptyRangeCountFilters = resolveCasheaOrderCountFilters();
 
@@ -270,6 +306,7 @@ describe("acciones de las órdenes Cashea", () => {
     const detail = await screen.findByRole("dialog", { name: /6400685/ });
     expect(within(detail).queryByRole("button", { name: "Cobrar orden" })).not.toBeInTheDocument();
     expect(within(detail).queryByRole("button", { name: "Ajustar" })).not.toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: "Devolución / Cambio" })).not.toBeInTheDocument();
     expect(within(detail).queryByRole("button", { name: "Anular" })).not.toBeInTheDocument();
   });
 });
@@ -708,5 +745,259 @@ describe("avisos preventivos en diálogos de Orden Cashea", () => {
 
     const dialog = await screen.findByRole("alertdialog", { name: /Ajustar orden Cashea/ });
     expect(within(dialog).queryByText(/no se recalculará/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
+  it("abre el asistente desde la acción de fila y desde el detalle en órdenes Pendientes, y lo oculta en órdenes Cobradas", async () => {
+    const { row, router } = await renderCashea("pending", "admin");
+
+    fireEvent.click(
+      within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${order.order_number}` }),
+    );
+    expect(await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ status: "pending" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).not.toBeInTheDocument();
+
+    fireEvent.click(within(row).getByText(order.invoice_number));
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    fireEvent.click(within(detail).getByRole("button", { name: "Devolución / Cambio" }));
+    expect(await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).toBeInTheDocument();
+  });
+
+  it("oculta la acción Devolución / Cambio para órdenes en estado Cobrada en fila y detalle", async () => {
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...collectedOrder,
+      activity: { adjustments: [], depositReversals: [] },
+    });
+    const { row } = await renderCashea("collected", "admin");
+
+    expect(
+      within(row).queryByRole("button", {
+        name: `Devolución / Cambio de la orden Cashea ${collectedOrder.order_number}`,
+      }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(within(row).getByText(collectedOrder.invoice_number));
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    expect(within(detail).getByRole("button", { name: "Revertir depósito" })).toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: "Devolución / Cambio" })).not.toBeInTheDocument();
+  });
+
+  it("pre-carga precios históricos, permite editar productos sin edición libre de precios y advierte devoluciones previas y alteraciones", async () => {
+    vi.mocked(transactionsService.getSaleLines).mockResolvedValue([
+      {
+        id: "tx-1",
+        product_id: "prod-orig",
+        quantity: 1,
+        price_usd: 50,
+        products: { code: "ZAP-01", description: "Deportivo Blanco 40" },
+      },
+    ]);
+    vi.mocked(returnsService.getByOriginSale).mockResolvedValue([
+      { id: "ret-prev", type: "exchange", date: "2026-11-13", credit_usd: 25 },
+    ]);
+    vi.mocked(productsService.getAll).mockResolvedValue([
+      {
+        id: "prod-orig",
+        business_id: order.business_id,
+        code: "ZAP-01",
+        description: "Deportivo Blanco 40",
+        price_usd: 75,
+        stock: 4,
+        active: true,
+        created_at: null,
+        updated_at: null,
+        stagnantSince: null,
+        stagnantDays: null,
+      },
+      {
+        id: "prod-new",
+        business_id: order.business_id,
+        code: "ZAP-99",
+        description: "Casual Café 41",
+        price_usd: 40,
+        stock: 2,
+        active: false,
+        created_at: null,
+        updated_at: null,
+        stagnantSince: null,
+        stagnantDays: null,
+      },
+    ]);
+
+    const { row } = await renderCashea("pending", "admin");
+    fireEvent.click(
+      within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${order.order_number}` }),
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    expect(await within(dialog).findByText("ZAP-01")).toBeInTheDocument();
+    expect(within(dialog).getByText("Precio histórico")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("$50.00").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).queryByText("$75.00")).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/1 devolución o cambio previo/i)).toBeInTheDocument();
+
+    // No existe campo editable para precio unitario; el único spinbutton es la cantidad a agregar
+    expect(within(dialog).getAllByRole("spinbutton")).toHaveLength(1);
+
+    // Agregar un producto distinto toma su precio de catálogo vigente ($40) y dispara aviso de alteración
+    const searchInput = within(dialog).getByPlaceholderText("Buscar por código o descripción…");
+    fireEvent.focus(searchInput);
+    fireEvent.change(searchInput, { target: { value: "ZAP-99" } });
+    fireEvent.click(await within(dialog).findByText("Casual Café 41"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+    expect(within(dialog).getByText("Precio catálogo")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("$40.00")).toHaveLength(2);
+    expect(
+      within(dialog).getByText(/Modificaste la lista de Productos respecto a la Venta original/i),
+    ).toBeInTheDocument();
+
+    // Quitar el original y re-agregarlo debe conservar su precio histórico ($50), no el catálogo ($75)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Quitar ZAP-01" }));
+    const nextSearchInput = within(dialog).getByPlaceholderText("Buscar por código o descripción…");
+    fireEvent.focus(nextSearchInput);
+    fireEvent.change(nextSearchInput, { target: { value: "ZAP-01" } });
+    fireEvent.click(await within(dialog).findByText("Deportivo Blanco 40"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Agregar" }));
+
+    expect(within(dialog).getByText("Precio histórico")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("$50.00").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).queryByText("$75.00")).not.toBeInTheDocument();
+  });
+
+  it("muestra ajuste visible cuando difiere el total de la Orden Cashea y la Venta y envía useOrderTotalCredit=true", async () => {
+    const mismatchOrder: CasheaOrder = {
+      ...order,
+      total_usd: 89,
+      paid_today_usd: 35.6,
+      financed_usd: 53.4,
+      initial_coupon_usd: 0,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([mismatchOrder]);
+    vi.mocked(transactionsService.getSaleLines).mockResolvedValue([
+      {
+        id: "tx-3u",
+        product_id: "prod-3u",
+        quantity: 3,
+        price_usd: 30,
+        products: { code: "U3-01", description: "Zapato Tres Unidades" },
+      },
+    ]);
+    vi.mocked(exchangeRatesService.getCurrent).mockResolvedValue({ rate: 100 } as never);
+    vi.mocked(cashClosesService.getAll).mockResolvedValue([]);
+
+    const { queryClient } = await renderCasheaEntry("/receivables/cashea?status=pending");
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const row = await screen.findByRole("row", {
+      name: `Ver detalle de la orden Cashea ${mismatchOrder.order_number}`,
+    });
+    fireEvent.click(
+      within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${mismatchOrder.order_number}` }),
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    expect(await within(dialog).findByText(/difiere del total de los Productos de la Venta/i)).toBeInTheDocument();
+    expect(within(dialog).getByText("-$1.00")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("Nota obligatoria"), {
+      target: { value: "Cliente devolvió las 3 unidades" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Revisar confirmación" }));
+
+    const cashSection = within(dialog).getByLabelText("Movimiento real en caja");
+    expect(cashSection).toHaveTextContent("Entregar al cliente en caja");
+    expect(cashSection).toHaveTextContent("$35.60");
+    expect(cashSection).toHaveTextContent(formatCurrencyVES(3560));
+    expect(within(dialog).getByText("Crédito bruto de Productos")).toBeInTheDocument();
+    expect(within(dialog).getByText("Ajuste al total de la Orden Cashea")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar devolución" }));
+
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ })).not.toBeInTheDocument();
+    });
+
+    expect(casheaService.processReturn).toHaveBeenCalledWith(order.business_id, {
+      orderId: mismatchOrder.id,
+      mode: "full_refund",
+      returnedItems: [{ product_id: "prod-3u", quantity: 3 }],
+      exchangeRate: 100,
+      note: "Cliente devolvió las 3 unidades",
+      useOrderTotalCredit: true,
+    });
+
+    const invalidatedRoots = invalidateSpy.mock.calls.map((call) => call[0]?.queryKey?.[0]);
+    expect(invalidatedRoots).toEqual(
+      expect.arrayContaining([
+        "cashea",
+        "returns",
+        "transactions",
+        "products",
+        "movements",
+        "cash-closes",
+        "dashboard",
+      ]),
+    );
+
+    expect(screen.queryByRole("status", { name: "Recordatorio de Cierre de caja" })).not.toBeInTheDocument();
+  });
+
+  it("destaca la Inicial contemplando Cupón de cuota inicial y muestra recordatorio con enlace directo a Cierres de caja si hoy tiene cierre guardado", async () => {
+    const couponOrder: CasheaOrder = {
+      ...order,
+      total_usd: 100,
+      paid_today_usd: 36,
+      financed_usd: 60,
+      coupon_usd: 10,
+      initial_coupon_usd: 4,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([couponOrder]);
+    vi.mocked(transactionsService.getSaleLines).mockResolvedValue([
+      {
+        id: "tx-c1",
+        product_id: "prod-c1",
+        quantity: 1,
+        price_usd: 100,
+        products: { code: "CUP-01", description: "Zapato con Cupón" },
+      },
+    ]);
+    vi.mocked(exchangeRatesService.getCurrent).mockResolvedValue({ rate: 50 } as never);
+    vi.mocked(cashClosesService.getAll).mockResolvedValue([{ id: "cc-today" } as never]);
+
+    const { router } = await renderCasheaEntry("/receivables/cashea?status=pending");
+
+    const row = await screen.findByRole("row", { name: `Ver detalle de la orden Cashea ${couponOrder.order_number}` });
+    fireEvent.click(
+      within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${couponOrder.order_number}` }),
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    expect(await within(dialog).findByText("CUP-01")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Nota obligatoria"), {
+      target: { value: "Devolución total con cupón" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Revisar confirmación" }));
+
+    const cashSection = within(dialog).getByLabelText("Movimiento real en caja");
+    expect(cashSection).toHaveTextContent("Entregar al cliente en caja");
+    expect(cashSection).toHaveTextContent("$36.00");
+    expect(cashSection).toHaveTextContent(formatCurrencyVES(1800));
+    expect(cashSection).toHaveTextContent(/Cupón de cuota inicial de \$4\.00/i);
+    expect(within(dialog).getByText(/Hoy ya tiene un Cierre de caja guardado/i)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar devolución" }));
+
+    const reminder = await screen.findByRole("status", { name: "Recordatorio de Cierre de caja" });
+    const link = within(reminder).getByRole("link", { name: "Ir a Cierres de caja" });
+    expect(link).toHaveAttribute("href", "/cash-closes");
+
+    fireEvent.click(link);
+    expect(await screen.findByText("Página Cierres de caja")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/cash-closes");
   });
 });

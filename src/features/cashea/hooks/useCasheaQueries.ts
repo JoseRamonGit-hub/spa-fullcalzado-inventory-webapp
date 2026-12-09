@@ -1,6 +1,7 @@
 import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { casheaService } from "@/services/casheaService";
+import { returnsService } from "@/services/returnsService";
 import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter } from "@/types";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 import type { CasheaStatusFilter } from "../cashea-constants";
@@ -28,6 +29,8 @@ export const casheaKeys = {
   },
   saleTotal: (businessId: string | null, saleId: string) =>
     [...casheaKeys.business(businessId), "sale-total", saleId] as const,
+  saleReturns: (businessId: string | null, saleId: string) =>
+    [...casheaKeys.business(businessId), "sale-returns", saleId] as const,
   deposit: (businessId: string | null, depositId: string) =>
     [...casheaKeys.business(businessId), "deposit", depositId] as const,
   settings: (businessId: string | null) => [...casheaKeys.business(businessId), "settings"] as const,
@@ -136,6 +139,16 @@ export function useCasheaSaleTotal(saleId: string, enabled = true) {
     queryKey: casheaKeys.saleTotal(businessId, saleId),
     queryFn:
       businessId && enabled ? ({ signal }) => casheaService.getSaleTotalUsd(businessId, saleId, signal) : skipToken,
+  });
+}
+
+export function useCasheaSaleReturns(saleId: string, enabled = true) {
+  const businessId = useBusinessStore((state) => state.activeBusinessId);
+
+  return useQuery({
+    queryKey: casheaKeys.saleReturns(businessId, saleId),
+    queryFn:
+      businessId && enabled ? ({ signal }) => returnsService.getByOriginSale(businessId, saleId, signal) : skipToken,
   });
 }
 

@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Ban, Check, Pencil, Undo2, X } from "lucide-react";
+import { Ban, Check, IterationCcw, Pencil, Undo2, X } from "lucide-react";
 import { ActivityTimeline } from "@/components/ui/activity-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { CasheaOrderProducts } from "./cashea-order-products";
 export type CasheaOrderActions = {
   onCollectOrder: (order: CasheaOrder) => void;
   onAdjustOrder: (order: CasheaOrder) => void;
+  onReturnOrder: (order: CasheaOrder) => void;
   onVoidOrder: (order: CasheaOrder) => void;
   onRevertDeposit: (order: CasheaOrder) => void;
 };
@@ -66,6 +67,7 @@ export function CasheaOrderSheet({
   const sheetActions: CasheaOrderActions | undefined = actions && {
     onCollectOrder: closeThen(actions.onCollectOrder),
     onAdjustOrder: closeThen(actions.onAdjustOrder),
+    onReturnOrder: closeThen(actions.onReturnOrder),
     onVoidOrder: closeThen(actions.onVoidOrder),
     onRevertDeposit: closeThen(actions.onRevertDeposit),
   };
@@ -241,7 +243,7 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
   if (order.status === "voided") return null;
 
   return (
-    <SheetFooter className="grid shrink-0 grid-cols-2 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:grid-cols-[1fr_auto_auto] @sm:px-6">
+    <SheetFooter className="grid shrink-0 grid-cols-2 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:flex @sm:flex-wrap @sm:items-center @sm:justify-end @sm:px-6">
       {order.status === "collected" ? (
         <Button
           variant="ghost"
@@ -255,7 +257,7 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
         <>
           <Button
             variant="ghost"
-            className={cn("@sm:justify-self-start", DESTRUCTIVE_GHOST_CLASS_NAME)}
+            className={cn("@sm:me-auto", DESTRUCTIVE_GHOST_CLASS_NAME)}
             onClick={() => actions.onVoidOrder(order)}
           >
             <Ban data-icon="inline-start" aria-hidden="true" />
@@ -264,6 +266,14 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
           <Button variant="outline" onClick={() => actions.onAdjustOrder(order)}>
             <Pencil data-icon="inline-start" aria-hidden="true" />
             Ajustar
+          </Button>
+          <Button
+            variant="outline"
+            className="col-span-full @sm:col-span-1"
+            onClick={() => actions.onReturnOrder(order)}
+          >
+            <IterationCcw data-icon="inline-start" aria-hidden="true" />
+            Devolución / Cambio
           </Button>
           <Button className="col-span-full @sm:col-span-1" onClick={() => actions.onCollectOrder(order)}>
             <Check data-icon="inline-start" aria-hidden="true" />
