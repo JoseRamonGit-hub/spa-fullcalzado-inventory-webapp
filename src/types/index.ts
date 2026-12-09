@@ -180,7 +180,7 @@ export type UnclosedCashCloseDay = {
 export type TransactionWithRelations = Transaction & {
   products: Pick<Product, "code" | "description">;
   users: Pick<User, "fullname">;
-  sales: { cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status">[] } | null;
+  sales: { cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">[] } | null;
 };
 
 export type InventoryMovementWithRelations = InventoryMovement & {

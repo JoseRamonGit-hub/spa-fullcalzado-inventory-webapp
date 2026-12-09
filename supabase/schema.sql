@@ -568,6 +568,17 @@ begin
     raise exception 'Esta venta ya tiene una Orden Cashea';
   end if;
 
+  if exists (
+    select 1
+    from public.cashea_orders o
+    where o.business_id = p_business_id
+      and o.sale_id = p_sale_id
+      and o.status = 'voided'
+      and o.void_reason = 'customer_return'
+  ) then
+    raise exception 'No se puede asociar una Orden Cashea a una venta cuya orden fue anulada por devolución del cliente';
+  end if;
+
   v_order_id := private.insert_cashea_order(p_business_id, p_sale_id, p_cashea);
 
   update public.cashea_orders

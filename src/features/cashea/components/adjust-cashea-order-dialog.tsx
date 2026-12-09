@@ -4,12 +4,13 @@ import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import { Button } from "@/components/ui/button";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import type { CasheaOrder } from "@/types";
-import { formatCalendarDateString, formatCurrencyUSD } from "@/utils/formatters";
+import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend } from "@/utils/formatters";
 import { requiredFieldOptions } from "@/utils/form-validators";
 import { isSameCasheaOrder, toCasheaOrderDraft } from "../cashea-order-draft";
 import { useAdjustCasheaOrder } from "../hooks/useCasheaMutations";
 import { useConfirmableCasheaOrderForm } from "../hooks/useCasheaOrderForm";
 import { useCasheaSaleTotal } from "../hooks/useCasheaQueries";
+import { CasheaDialogWarning } from "./cashea-dialog-summary";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
 import { CasheaOrderFormCard } from "./cashea-order-form-card";
 import { CasheaOrderNumber } from "./cashea-order-primitives";
@@ -32,6 +33,7 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
     onSubmit: adjustOrder,
   });
   const adjustMutation = useAdjustCasheaOrder();
+  const isPastSaleDate = Boolean(order.sale_date && order.sale_date < formatDateForBackend(new Date()));
 
   const adjustedOrder = orderForm.confirmedOrder;
   const adjustment =
@@ -102,6 +104,15 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
           <CasheaOrderProducts saleId={order.sale_id} isOpen={isOpen} />
         </div>
       </section>
+
+      {isPastSaleDate && (
+        <CasheaDialogWarning>
+          <p>
+            Esta orden corresponde a una venta del <strong>{formatCalendarDateString(order.sale_date)}</strong>. Puedes
+            ajustarla para conciliar el Depósito Cashea, pero el Cierre de caja guardado de esa fecha no se recalculará.
+          </p>
+        </CasheaDialogWarning>
+      )}
 
       <CasheaOrderFormCard showLogo={false} editableCoupon orderForm={orderForm} disabled={adjustMutation.isPending} />
 

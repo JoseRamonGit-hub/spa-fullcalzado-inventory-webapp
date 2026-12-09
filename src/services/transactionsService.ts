@@ -11,7 +11,7 @@ import type { Json } from "@/types/supabase";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 
 const TRANSACTION_SELECT =
-  "*, products(code, description), users(fullname), sales(cashea_orders(id, order_number, status))" as const;
+  "*, products(code, description), users(fullname), sales(cashea_orders(id, order_number, status, void_reason))" as const;
 
 export const transactionsService = {
   getSaleLines: async (businessId: string, saleId: string, signal: AbortSignal) => {

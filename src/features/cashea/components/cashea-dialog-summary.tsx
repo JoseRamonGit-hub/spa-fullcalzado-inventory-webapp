@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { CasheaOrder } from "@/types";
 import { formatCalendarDateString } from "@/utils/formatters";
@@ -39,5 +40,26 @@ export function CasheaOrderInvoice({ order }: { order: Pick<CasheaOrder, "invoic
       {order.invoice_number}
       <span className="text-muted-foreground"> · {formatCalendarDateString(order.sale_date)}</span>
     </>
+  );
+}
+
+type CasheaDialogWarningProps = {
+  role?: "note" | "status";
+  children: ReactNode;
+  className?: string;
+};
+
+export function CasheaDialogWarning({ role = "note", children, className }: CasheaDialogWarningProps) {
+  return (
+    <div
+      role={role}
+      className={cn(
+        "border-warning/40 bg-warning/10 flex gap-2.5 rounded-md border px-3 py-2.5 text-xs leading-snug",
+        className,
+      )}
+    >
+      <TriangleAlert className="text-warning mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className="text-warning-foreground dark:text-warning flex flex-col gap-1">{children}</div>
+    </div>
   );
 }

@@ -14,7 +14,7 @@ import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { casheaService } from "@/services/casheaService";
 import type { CasheaOrder } from "@/types";
-import { formatDateTime } from "@/utils/formatters";
+import { formatDateForBackend, formatDateTime, shiftCalendarDate } from "@/utils/formatters";
 import { resolveCasheaOrderCountFilters, resolveCasheaOrdersFilter } from "./cashea-filters";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
@@ -616,5 +616,97 @@ describe("pie de selección de la tabla Cashea", () => {
 
     expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
     expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
+  });
+});
+
+describe("avisos preventivos en diálogos de Orden Cashea", () => {
+  it("muestra Cupón de cuota inicial, Por cobrar Cashea y el aviso de Inicial y cierre al anular por Devolución del cliente", async () => {
+    const orderWithInitialCoupon: CasheaOrder = {
+      ...order,
+      total_usd: 100,
+      paid_today_usd: 36,
+      financed_usd: 60,
+      coupon_usd: 4,
+      initial_coupon_usd: 4,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([orderWithInitialCoupon]);
+
+    await renderCasheaEntry("/receivables/cashea?status=pending");
+
+    const row = await screen.findByRole("row", {
+      name: `Ver detalle de la orden Cashea ${orderWithInitialCoupon.order_number}`,
+    });
+    fireEvent.click(
+      within(row).getByRole("button", { name: `Anular orden Cashea ${orderWithInitialCoupon.order_number}` }),
+    );
+
+    const dialog = await screen.findByRole("alertdialog", { name: /Anular orden Cashea/ });
+    const summary = within(dialog).getByLabelText("Datos de la orden");
+    expect(within(summary).getByText("Cupón de cuota inicial")).toBeInTheDocument();
+    expect(within(summary).getByText("$4.00")).toBeInTheDocument();
+    expect(within(summary).getByText("Por cobrar Cashea")).toBeInTheDocument();
+    expect(within(summary).getByText("$64.00")).toBeInTheDocument();
+
+    expect(within(dialog).queryByText(/Cierre de caja de hoy/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Error de registro/i }));
+    expect(within(dialog).queryByText(/Cierre de caja de hoy/i)).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Devolución del cliente/i }));
+    const notice = within(dialog).getByRole("status");
+    expect(notice).toHaveTextContent("$36.00");
+    expect(notice).toHaveTextContent(/Inicial/i);
+    expect(notice).toHaveTextContent(/Cierre de caja de hoy/i);
+  });
+
+  it("omite Cupón de cuota inicial cuando es cero pero mantiene Por cobrar Cashea al anular", async () => {
+    const { row } = await renderCashea("pending");
+
+    fireEvent.click(within(row).getByRole("button", { name: `Anular orden Cashea ${order.order_number}` }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: /Anular orden Cashea/ });
+    const summary = within(dialog).getByLabelText("Datos de la orden");
+    expect(within(summary).queryByText("Cupón de cuota inicial")).not.toBeInTheDocument();
+    expect(within(summary).getByText("Por cobrar Cashea")).toBeInTheDocument();
+    expect(within(summary).getAllByText("$30.00").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("mantiene habilitada la edición al ajustar una orden de fecha pasada y advierte que su Cierre de caja no se recalculará", async () => {
+    const today = formatDateForBackend(new Date());
+    const pastDate = shiftCalendarDate(today, -3);
+    const pastOrder: CasheaOrder = {
+      ...order,
+      sale_date: pastDate,
+      created_at: `${pastDate}T14:00:00Z`,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([pastOrder]);
+
+    await renderCasheaEntry("/receivables/cashea?status=pending");
+
+    const row = await screen.findByRole("row", { name: `Ver detalle de la orden Cashea ${pastOrder.order_number}` });
+    fireEvent.click(within(row).getByRole("button", { name: `Ajustar orden Cashea ${pastOrder.order_number}` }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: /Ajustar orden Cashea/ });
+    expect(within(dialog).getByRole("textbox", { name: /N° de orden/i })).toBeEnabled();
+    expect(within(dialog).getByRole("textbox", { name: /Nota/i })).toBeEnabled();
+    expect(within(dialog).getByText(/Cierre de caja guardado de esa fecha no se recalculará/i)).toBeInTheDocument();
+  });
+
+  it("no muestra la advertencia de cierre histórico al ajustar una orden de hoy", async () => {
+    const today = formatDateForBackend(new Date());
+    const todayOrder: CasheaOrder = {
+      ...order,
+      sale_date: today,
+      created_at: `${today}T14:00:00Z`,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([todayOrder]);
+
+    await renderCasheaEntry("/receivables/cashea?status=pending");
+
+    const row = await screen.findByRole("row", { name: `Ver detalle de la orden Cashea ${todayOrder.order_number}` });
+    fireEvent.click(within(row).getByRole("button", { name: `Ajustar orden Cashea ${todayOrder.order_number}` }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: /Ajustar orden Cashea/ });
+    expect(within(dialog).queryByText(/no se recalculará/i)).not.toBeInTheDocument();
   });
 });

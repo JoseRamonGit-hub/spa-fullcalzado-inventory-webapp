@@ -84,26 +84,41 @@ describe("canAttachCasheaOrder", () => {
     expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { isAdmin: true, today })).toBe(true);
   });
 
-  it("rechaza renglones heredados, cambios y ventas con orden vigente, pero permite reasociar si la anterior fue anulada", () => {
+  it("rechaza renglones heredados, cambios y ventas con orden vigente, permite reasociar tras error de registro y bloquea tras devolución del cliente", () => {
+    const withOrders = (
+      cashea_orders: NonNullable<Parameters<typeof canAttachCasheaOrder>[0]["sales"]>["cashea_orders"],
+      date = today,
+    ) => ({ ...baseSale, date, sales: { cashea_orders } });
+    const voidedOrder = (void_reason: "registration_error" | "customer_return", id = "ord-1") => ({
+      id,
+      order_number: "6400685",
+      status: "voided" as const,
+      void_reason,
+    });
+
     expect(canAttachCasheaOrder({ ...baseSale, sale_id: null }, { isAdmin: true, today })).toBe(false);
     expect(canAttachCasheaOrder({ ...baseSale, return_id: "ret-1" }, { isAdmin: true, today })).toBe(false);
     expect(
       canAttachCasheaOrder(
-        {
-          ...baseSale,
-          sales: { cashea_orders: [{ id: "ord-1", order_number: "6400685", status: "pending" }] },
-        },
+        withOrders([{ id: "ord-1", order_number: "6400685", status: "pending", void_reason: null }]),
         { isAdmin: true, today },
       ),
     ).toBe(false);
+
+    const afterErrorToday = withOrders([voidedOrder("registration_error")]);
+    const afterErrorPast = withOrders([voidedOrder("registration_error")], "2026-11-23");
+    expect(canAttachCasheaOrder(afterErrorToday, { isAdmin: false, today })).toBe(true);
+    expect(canAttachCasheaOrder(afterErrorPast, { isAdmin: false, today })).toBe(false);
+    expect(canAttachCasheaOrder(afterErrorPast, { isAdmin: true, today })).toBe(true);
+
+    const afterReturn = withOrders([voidedOrder("customer_return")]);
+    expect(canAttachCasheaOrder(afterReturn, { isAdmin: false, today })).toBe(false);
+    expect(canAttachCasheaOrder(afterReturn, { isAdmin: true, today })).toBe(false);
     expect(
       canAttachCasheaOrder(
-        {
-          ...baseSale,
-          sales: { cashea_orders: [{ id: "ord-1", order_number: "6400685", status: "voided" }] },
-        },
-        { isAdmin: false, today },
+        withOrders([voidedOrder("registration_error", "ord-1"), voidedOrder("customer_return", "ord-2")]),
+        { isAdmin: true, today },
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 });

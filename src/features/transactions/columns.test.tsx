@@ -128,7 +128,9 @@ async function renderRows(data: TransactionWithRelations[], pageSize = 20) {
 
 describe("columnas de Ventas", () => {
   it("pagina por venta y permite desplegar sus renglones con un solo enlace Cashea", async () => {
-    const sales = { cashea_orders: [{ id: activeOrderId, order_number: "6400685", status: "pending" as const }] };
+    const sales = {
+      cashea_orders: [{ id: activeOrderId, order_number: "6400685", status: "pending" as const, void_reason: null }],
+    };
     const { rows } = await renderRows(
       [
         makeTransaction({ id: "line-1", sales }),
@@ -219,7 +221,10 @@ describe("columnas de Ventas", () => {
     const { rows, history, initialPath, router } = await renderRows([
       makeTransaction({
         sales: {
-          cashea_orders: [{ id: voidedOrderId, order_number: "6400600", status: "voided" }, order],
+          cashea_orders: [
+            { id: voidedOrderId, order_number: "6400600", status: "voided", void_reason: "registration_error" },
+            order,
+          ],
         },
       }),
     ]);
@@ -275,7 +280,11 @@ describe("columnas de Ventas", () => {
     const { rows } = await renderRows([
       makeTransaction({
         id: "line-1",
-        sales: { cashea_orders: [{ id: voidedOrderId, order_number: "6400600", status: "voided" }] },
+        sales: {
+          cashea_orders: [
+            { id: voidedOrderId, order_number: "6400600", status: "voided", void_reason: "registration_error" },
+          ],
+        },
       }),
       makeTransaction({ id: "line-2", sale_id: "sale-2", sales: { cashea_orders: [] } }),
       makeTransaction({ id: "line-3", sale_id: null, sales: null }),

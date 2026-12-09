@@ -10,8 +10,9 @@ import type { CasheaOrder, CasheaVoidReason } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { requiredFieldOptions } from "@/utils/form-validators";
 import { casheaVoidReasonLabels } from "../cashea-constants";
+import { getCasheaReceivableUsd } from "../cashea-receivables";
 import { useVoidCasheaOrder } from "../hooks/useCasheaMutations";
-import { CasheaDialogSummary, CasheaOrderInvoice } from "./cashea-dialog-summary";
+import { CasheaDialogSummary, CasheaDialogWarning, CasheaOrderInvoice } from "./cashea-dialog-summary";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
 import { CasheaOrderNumber } from "./cashea-order-primitives";
 
@@ -43,6 +44,7 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }:
   });
   const { reason, note } = useStore(form.store, (state) => state.values);
   const orderVoid = reason && note.trim() ? { orderId: order.id, reason, note: note.trim() } : null;
+  const receivableUsd = getCasheaReceivableUsd(order);
 
   async function voidOrder() {
     if (!orderVoid) return;
@@ -82,7 +84,11 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }:
           { label: "Factura", value: <CasheaOrderInvoice order={order} /> },
           { label: "Total de la orden", value: formatCurrencyUSD(order.total_usd) },
           { label: "Inicial", value: formatCurrencyUSD(order.paid_today_usd) },
-          { label: "Monto financiado", value: formatCurrencyUSD(order.financed_usd), isKey: true },
+          { label: "Monto financiado", value: formatCurrencyUSD(order.financed_usd) },
+          ...(order.initial_coupon_usd > 0
+            ? [{ label: "Cupón de cuota inicial", value: formatCurrencyUSD(order.initial_coupon_usd) }]
+            : []),
+          { label: "Por cobrar Cashea", value: formatCurrencyUSD(receivableUsd), isKey: true },
         ]}
       />
 
@@ -92,6 +98,20 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }:
             <field.RadioGroupField label="Motivo" options={reasonOptions} disabled={voidMutation.isPending} compact />
           )}
         </form.AppField>
+
+        {reason === "customer_return" && (
+          <CasheaDialogWarning role="status">
+            <p>
+              Reembolsa en caja solo la Inicial (
+              <strong className="data-value">{formatCurrencyUSD(order.paid_today_usd)}</strong>), no el total de la
+              orden (<strong className="data-value">{formatCurrencyUSD(order.total_usd)}</strong>).
+            </p>
+            <p>
+              Registra la devolución en Devoluciones y, si ya generaste el Cierre de caja de hoy, actualízalo para
+              reflejar esta anulación.
+            </p>
+          </CasheaDialogWarning>
+        )}
 
         <form.AppField name="note" {...requiredFieldOptions("Escribe una nota para la anulación")}>
           {(field) => (
