@@ -55,6 +55,8 @@ export const returnsService = {
       p_new_items: (payload.p_new_items ?? undefined) as Json,
       p_exchange_rate: payload.p_exchange_rate,
       p_notes: payload.p_notes ?? undefined,
+      p_origin_sale_id: payload.p_origin_sale_id,
+      p_pending_cashea_order_id: payload.p_pending_cashea_order_id,
     });
 
     if (error) throw toServiceError(error);

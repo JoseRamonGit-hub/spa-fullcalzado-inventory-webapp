@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ArrowLeft, Minus, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmationAmounts } from "@/components/modals/shared/confirmation-amounts";
 import {
@@ -10,12 +10,10 @@ import {
 } from "@/components/modals/shared/modal-ui";
 import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { useModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
-import { ProductSearch } from "@/components/product-search";
-import type { ProductSearchResult } from "@/components/product-search/types";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { TableHead } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useCashCloses } from "@/features/cash-closes/hooks/useCashCloseQueries";
@@ -25,22 +23,21 @@ import { cn } from "@/lib/utils";
 import type { CasheaOrder } from "@/types";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend, formatInteger } from "@/utils/formatters";
 import {
-  addProductToCasheaReturnItems,
   buildInitialCasheaReturnItems,
   evaluateCasheaReturnDraft,
   getCasheaReturnLineTotalUsd,
-  removeCasheaReturnItem,
-  resolveCasheaReturnItemPrice,
-  updateCasheaReturnItemQuantity,
+  priceCasheaReturnItem,
   type CasheaReturnCashDirection,
   type CasheaReturnDraftItem,
+  type CasheaReturnOrderStatus,
   type CasheaReturnOriginalLine,
 } from "../cashea-return-draft";
-import { useProcessCasheaReturn } from "../hooks/useCasheaMutations";
+import { useProcessCasheaReturn, useProcessLiveCasheaReturn } from "../hooks/useCasheaMutations";
 import { useCasheaSaleReturns } from "../hooks/useCasheaQueries";
 import { CasheaDialogSummary, CasheaDialogWarning, CasheaOrderInvoice } from "./cashea-dialog-summary";
+import { CasheaReturnItemsEditor } from "./cashea-return-items-editor";
 
-const SUBMIT_ERROR_MESSAGE = "No se pudo registrar la devolución Cashea. Revisa la conexión e intenta de nuevo.";
+const SUBMIT_ERROR_MESSAGE = "No se pudo registrar la operación. Revisa la conexión e intenta de nuevo.";
 
 const CASH_DIRECTION_STYLES: Record<CasheaReturnCashDirection, { box: string; text: string }> = {
   refund_to_customer: {
@@ -57,7 +54,7 @@ const CASH_DIRECTION_STYLES: Record<CasheaReturnCashDirection, { box: string; te
   },
 };
 
-type CasheaReturnStep = "edit" | "confirm";
+type CasheaReturnStep = "status" | "edit" | "confirm";
 
 export type CasheaReturnCompletedInfo = {
   orderId: string;
@@ -79,7 +76,7 @@ function formatSignedUsd(amount: number) {
 
 export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }: CasheaReturnDialogProps) {
   const noteId = useId();
-  const addQtyId = useId();
+  const statusId = useId();
   const today = formatDateForBackend(new Date());
 
   const exchangeRate = useModalExchangeRate();
@@ -87,6 +84,8 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
   const priorReturnsQuery = useCasheaSaleReturns(order.sale_id, isOpen);
   const todayCashClosesQuery = useCashCloses({ from: today, to: today }, { enabled: isOpen });
   const processMutation = useProcessCasheaReturn();
+  const processLiveMutation = useProcessLiveCasheaReturn();
+  const isSubmitting = processMutation.isPending || processLiveMutation.isPending;
 
   const originalLines: CasheaReturnOriginalLine[] = (saleLinesQuery.data ?? []).map((line) => ({
     productId: line.product_id,
@@ -95,17 +94,16 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
     quantity: line.quantity,
     priceUsd: line.price_usd,
   }));
-  const initialItems = buildInitialCasheaReturnItems(originalLines);
-
-  const [step, setStep] = useState<CasheaReturnStep>("edit");
+  const [step, setStep] = useState<CasheaReturnStep>("status");
+  const [orderStatus, setOrderStatus] = useState<CasheaReturnOrderStatus>();
   const [editedItems, setEditedItems] = useState<CasheaReturnDraftItem[] | null>(null);
+  const [exchangeItems, setExchangeItems] = useState<CasheaReturnDraftItem[]>([]);
   const [note, setNote] = useState("");
-  const [selectedProduct, setSelectedProduct] = useState<ProductSearchResult | null>(null);
-  const [addQuantity, setAddQuantity] = useState("1");
-  const [addError, setAddError] = useState<string | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
 
-  const returnedItems = editedItems ?? initialItems;
+  const isLiveOrder = orderStatus === "live";
+  const returnedItems = editedItems ?? buildInitialCasheaReturnItems(originalLines, isLiveOrder);
+  const isExchange = isLiveOrder && exchangeItems.length > 0;
   const priorReturns = priorReturnsQuery.data ?? [];
   const hasTodayCashClose = (todayCashClosesQuery.data?.length ?? 0) > 0;
 
@@ -113,77 +111,49 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
     order,
     originalLines,
     returnedItems,
+    exchangeItems: isLiveOrder ? exchangeItems : undefined,
+    orderStatus,
     exchangeRate: exchangeRate.isReady ? exchangeRate.value : null,
     note,
     priorReturnsCount: priorReturns.length,
   });
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && processMutation.isPending) return;
+    if (!nextOpen && isSubmitting) return;
     onOpenChange(nextOpen);
   };
 
-  const handleAddProduct = () => {
-    if (!selectedProduct) return;
-    const parsedQty = Number.parseInt(addQuantity, 10);
-    if (!Number.isInteger(parsedQty) || parsedQty <= 0) {
-      setAddError("Ingresa una cantidad válida mayor a 0.");
-      return;
-    }
-
-    const resolved = resolveCasheaReturnItemPrice(
-      { id: selectedProduct.id, priceUsd: selectedProduct.price_usd },
-      originalLines,
-    );
-    if (resolved.unitPriceUsd <= 0) {
-      setAddError("El producto seleccionado debe tener un precio positivo.");
-      return;
-    }
-
-    setEditedItems(
-      addProductToCasheaReturnItems(
-        returnedItems,
-        {
-          id: selectedProduct.id,
-          code: selectedProduct.code,
-          description: selectedProduct.description,
-          priceUsd: selectedProduct.price_usd,
-        },
-        parsedQty,
-        originalLines,
-      ),
-    );
-    setSelectedProduct(null);
-    setAddQuantity("1");
-    setAddError(null);
-  };
-
-  const handleQuantityChange = (productId: string, nextQuantity: number) => {
-    setEditedItems(updateCasheaReturnItemQuantity(returnedItems, productId, nextQuantity));
-  };
-
-  const handleRemoveItem = (productId: string) => {
-    setEditedItems(removeCasheaReturnItem(returnedItems, productId));
-  };
-
   const handleSubmit = async () => {
-    if (!evaluation.canSubmit || processMutation.isPending) return;
+    if (!orderStatus || !evaluation.canSubmit || isSubmitting) return;
     setSubmissionError(null);
 
     try {
-      await processMutation.mutateAsync({
-        orderId: order.id,
-        mode: "full_refund",
-        returnedItems: returnedItems.map((item) => ({
-          product_id: item.productId,
-          quantity: item.quantity,
-        })),
-        exchangeRate: exchangeRate.value,
-        note: note.trim(),
-        useOrderTotalCredit: evaluation.useOrderTotalCredit,
-      });
+      if (isLiveOrder) {
+        const priceItem = (item: CasheaReturnDraftItem) => priceCasheaReturnItem(item, exchangeRate.value);
+        await processLiveMutation.mutateAsync({
+          p_type: isExchange ? "exchange" : "refund",
+          p_returned_items: returnedItems.map(priceItem),
+          p_new_items: isExchange ? exchangeItems.map(priceItem) : null,
+          p_exchange_rate: exchangeRate.value,
+          p_origin_sale_id: order.sale_id,
+          p_pending_cashea_order_id: order.id,
+          p_notes: note.trim() || undefined,
+        });
+      } else {
+        await processMutation.mutateAsync({
+          orderId: order.id,
+          mode: "full_refund",
+          returnedItems: returnedItems.map((item) => ({
+            product_id: item.productId,
+            quantity: item.quantity,
+          })),
+          exchangeRate: exchangeRate.value,
+          note: note.trim(),
+          useOrderTotalCredit: evaluation.useOrderTotalCredit,
+        });
+      }
 
-      toast.success("Devolución Cashea registrada");
+      toast.success(isExchange ? "Cambio Cashea registrado" : "Devolución Cashea registrada");
       onCompleted?.({ orderId: order.id, hasTodayCashClose });
       onOpenChange(false);
     } catch (error) {
@@ -194,10 +164,20 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
   const cashDirectionStyle = CASH_DIRECTION_STYLES[evaluation.cashDirection];
 
   const footer =
-    step === "edit" ? (
+    step === "status" ? (
       <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
           Cancelar
+        </Button>
+        <Button type="button" disabled={!orderStatus} onClick={() => setStep("edit")}>
+          Continuar
+        </Button>
+      </div>
+    ) : step === "edit" ? (
+      <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+        <Button type="button" variant="outline" onClick={() => setStep("status")}>
+          <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+          Volver
         </Button>
         <Button
           type="button"
@@ -220,7 +200,7 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
         <Button
           type="button"
           variant="outline"
-          disabled={processMutation.isPending}
+          disabled={isSubmitting}
           onClick={() => {
             setSubmissionError(null);
             setStep("edit");
@@ -231,10 +211,10 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
         </Button>
         <Button
           type="button"
-          disabled={!evaluation.canSubmit || processMutation.isPending}
+          disabled={!evaluation.canSubmit || isSubmitting || todayCashClosesQuery.isPending}
           onClick={() => void handleSubmit()}
         >
-          {processMutation.isPending ? "Registrando devolución..." : "Confirmar devolución"}
+          {isSubmitting ? "Registrando operación…" : isExchange ? "Confirmar cambio" : "Confirmar devolución"}
         </Button>
       </div>
     );
@@ -244,14 +224,71 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
       open={isOpen}
       onOpenChange={handleOpenChange}
       title={`Devolución / Cambio · Orden ${order.order_number}`}
-      description="Registra la devolución total y anula la Orden Cashea de forma atómica."
+      description="Verifica el estado de la orden en Cashea antes de registrar la devolución o el cambio."
       dialogClassName="sm:max-w-2xl"
-      avoidCloseFromOutsideClick={processMutation.isPending}
-      avoidCloseFromEsc={processMutation.isPending}
+      avoidCloseFromOutsideClick={isSubmitting}
+      avoidCloseFromEsc={isSubmitting}
       bodyClassName="custom-scrollbar flex flex-col gap-4 py-4"
       footer={footer}
     >
-      {step === "edit" ? (
+      {priorReturnsQuery.isError && (
+        <CasheaDialogWarning role="status">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p>No pudimos verificar si existen devoluciones previas vinculadas a esta Venta.</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={priorReturnsQuery.isFetching}
+              onClick={() => void priorReturnsQuery.refetch()}
+            >
+              Reintentar
+            </Button>
+          </div>
+        </CasheaDialogWarning>
+      )}
+
+      {evaluation.hasPriorReturns && (
+        <CasheaDialogWarning role="status">
+          <p>
+            Esta Venta ya tiene{" "}
+            <strong>
+              {priorReturns.length === 1
+                ? "1 devolución o cambio previo"
+                : `${formatInteger(priorReturns.length)} devoluciones o cambios previos`}
+            </strong>{" "}
+            vinculados. Verifica cuidadosamente los Productos que el cliente entrega ahora antes de confirmar.
+          </p>
+        </CasheaDialogWarning>
+      )}
+
+      {step === "status" ? (
+        <FieldSet>
+          <FieldLegend id={statusId} variant="label">
+            ¿Cuál es el estado de la orden en el panel de Cashea?
+          </FieldLegend>
+          <RadioGroup
+            aria-labelledby={statusId}
+            required
+            value={orderStatus ?? ""}
+            onValueChange={(value) => {
+              if ((value === "live" || value === "canceled") && value !== orderStatus) {
+                setOrderStatus(value);
+                setEditedItems(null);
+              }
+            }}
+          >
+            <Field orientation="horizontal">
+              <RadioGroupItem id={`${statusId}-live`} value="live" />
+              <FieldLabel htmlFor={`${statusId}-live`}>La orden sigue vigente en Cashea</FieldLabel>
+            </Field>
+            <Field orientation="horizontal">
+              <RadioGroupItem id={`${statusId}-canceled`} value="canceled" />
+              <FieldLabel htmlFor={`${statusId}-canceled`}>La orden se canceló en Cashea</FieldLabel>
+            </Field>
+          </RadioGroup>
+        </FieldSet>
+      ) : step === "edit" ? (
         <>
           <CasheaDialogSummary
             label="Datos de la Orden Cashea"
@@ -267,42 +304,20 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
             ]}
           />
 
-          {priorReturnsQuery.isError && (
-            <CasheaDialogWarning role="status">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p>No pudimos verificar si existen devoluciones previas vinculadas a esta Venta.</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={priorReturnsQuery.isFetching}
-                  onClick={() => void priorReturnsQuery.refetch()}
-                >
-                  Reintentar
-                </Button>
-              </div>
-            </CasheaDialogWarning>
-          )}
-
-          {evaluation.hasPriorReturns && (
-            <CasheaDialogWarning role="status">
-              <p>
-                Esta Venta ya tiene{" "}
-                <strong>
-                  {priorReturns.length === 1
-                    ? "1 devolución o cambio previo"
-                    : `${formatInteger(priorReturns.length)} devoluciones o cambios previos`}
-                </strong>{" "}
-                vinculados. Verifica cuidadosamente los Productos que el cliente entrega ahora antes de confirmar.
-              </p>
-            </CasheaDialogWarning>
-          )}
-
           {!saleLinesQuery.isPending && !saleLinesQuery.isError && evaluation.isAlteredFromOriginalSale && (
             <CasheaDialogWarning role="status">
               <p>
                 Modificaste la lista de Productos respecto a la Venta original. El crédito se calculará con los
-                renglones editados (sin ajuste automático al total de la Orden Cashea).
+                renglones editados.
+              </p>
+            </CasheaDialogWarning>
+          )}
+
+          {evaluation.isFullRefundOfLiveOrder && (
+            <CasheaDialogWarning role="status">
+              <p>
+                Reduce los Productos a devolver para registrar una devolución parcial o agrega Productos de salida para
+                registrar un cambio.
               </p>
             </CasheaDialogWarning>
           )}
@@ -324,189 +339,45 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
             </CasheaDialogWarning>
           )}
 
-          <section className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Productos a devolver</h3>
-              {editedItems !== null && evaluation.isAlteredFromOriginalSale && originalLines.length > 0 && (
-                <Button type="button" variant="ghost" size="xs" onClick={() => setEditedItems(null)}>
-                  <RotateCcw data-icon="inline-start" aria-hidden="true" />
-                  Restaurar originales
-                </Button>
-              )}
-            </div>
-
-            {saleLinesQuery.isPending ? (
-              <p role="status" className="text-muted-foreground rounded-md border px-3 py-4 text-center text-xs">
-                Cargando productos de la venta…
-              </p>
-            ) : saleLinesQuery.isError ? (
-              <div
-                role="alert"
-                className="border-destructive/30 bg-destructive/8 text-destructive flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+          {saleLinesQuery.isPending ? (
+            <p role="status" className="text-muted-foreground rounded-md border px-3 py-4 text-center text-xs">
+              Cargando productos de la venta…
+            </p>
+          ) : saleLinesQuery.isError ? (
+            <div
+              role="alert"
+              className="border-destructive/30 bg-destructive/8 text-destructive flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+            >
+              <span>No pudimos cargar los productos de la venta original.</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={saleLinesQuery.isFetching}
+                onClick={() => void saleLinesQuery.refetch()}
               >
-                <span>No pudimos cargar los productos de la venta original.</span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={saleLinesQuery.isFetching}
-                  onClick={() => void saleLinesQuery.refetch()}
-                >
-                  Reintentar
-                </Button>
-              </div>
-            ) : returnedItems.length === 0 ? (
-              <p className="text-muted-foreground rounded-md border border-dashed px-3 py-4 text-center text-xs">
-                No hay productos en la devolución. Agrega al menos un producto o restaura los de la venta original.
-              </p>
-            ) : (
-              <ConfirmDialogTableSection className="bg-card border-border/80">
-                <ConfirmDialogLineTable
-                  header={
-                    <>
-                      <TableHead scope="col">Producto</TableHead>
-                      <TableHead scope="col" className="text-right">
-                        Precio unit.
-                      </TableHead>
-                      <TableHead scope="col" className="text-center">
-                        Cantidad
-                      </TableHead>
-                      <TableHead scope="col" className="text-right">
-                        Subtotal
-                      </TableHead>
-                      <TableHead scope="col" className="w-9">
-                        <span className="sr-only">Quitar</span>
-                      </TableHead>
-                    </>
-                  }
-                >
-                  {returnedItems.map((item) => {
-                    const lineTotalUsd = getCasheaReturnLineTotalUsd(item);
-                    return (
-                      <ConfirmDialogLineRow key={item.productId}>
-                        <td className="min-w-0 align-middle">
-                          <ModalProductIdentity code={item.code} description={item.description} />
-                          <Badge variant="outline" className="mt-1 text-[10px] font-normal">
-                            {item.priceSource === "historical" ? "Precio histórico" : "Precio catálogo"}
-                          </Badge>
-                        </td>
-                        <td className="data-value text-right align-middle whitespace-nowrap">
-                          {formatCurrencyUSD(item.unitPriceUsd)}
-                        </td>
-                        <td className="align-middle whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
-                              aria-label={`Disminuir cantidad de ${item.code}`}
-                              disabled={item.quantity <= 1}
-                              onClick={() => handleQuantityChange(item.productId, item.quantity - 1)}
-                            >
-                              <Minus aria-hidden="true" />
-                            </Button>
-                            <span
-                              aria-label={`Cantidad de ${item.code}`}
-                              className="tabular-value inline-block min-w-6 text-center font-semibold"
-                            >
-                              {item.quantity}
-                            </span>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="icon-xs"
-                              aria-label={`Aumentar cantidad de ${item.code}`}
-                              onClick={() => handleQuantityChange(item.productId, item.quantity + 1)}
-                            >
-                              <Plus aria-hidden="true" />
-                            </Button>
-                          </div>
-                        </td>
-                        <td className="data-value text-right align-middle font-semibold whitespace-nowrap">
-                          {formatCurrencyUSD(lineTotalUsd)}
-                        </td>
-                        <td className="text-right align-middle">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            className="text-muted-foreground hover:text-destructive"
-                            aria-label={`Quitar ${item.code}`}
-                            onClick={() => handleRemoveItem(item.productId)}
-                          >
-                            <Trash2 aria-hidden="true" />
-                          </Button>
-                        </td>
-                      </ConfirmDialogLineRow>
-                    );
-                  })}
-                </ConfirmDialogLineTable>
-              </ConfirmDialogTableSection>
-            )}
-
-            <div className="bg-muted/25 flex flex-col gap-2 rounded-md border p-2.5">
-              <p className="text-muted-foreground text-xs font-medium">
-                Agregar producto (conserva precio histórico si era de la venta original; usa catálogo si es distinto)
-              </p>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                <div className="min-w-0 flex-1">
-                  <ProductSearch
-                    value={selectedProduct?.id ?? ""}
-                    onChange={(product) => {
-                      setSelectedProduct(product);
-                      setAddError(null);
-                    }}
-                    options={{ showPrice: true, allowInactive: true, requireStock: false }}
-                  />
-                </div>
-                <div className="flex items-end gap-2">
-                  <div className="w-20">
-                    <Label htmlFor={addQtyId} className="sr-only">
-                      Cantidad a agregar
-                    </Label>
-                    <Input
-                      id={addQtyId}
-                      type="number"
-                      min={1}
-                      step={1}
-                      aria-label="Cantidad a agregar"
-                      value={addQuantity}
-                      onChange={(event) => {
-                        setAddQuantity(event.target.value);
-                        setAddError(null);
-                      }}
-                      className="h-8 text-sm tabular-nums"
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8"
-                    disabled={!selectedProduct}
-                    onClick={handleAddProduct}
-                  >
-                    <Plus data-icon="inline-start" aria-hidden="true" />
-                    Agregar
-                  </Button>
-                </div>
-              </div>
-              {addError && (
-                <p role="alert" className="text-destructive text-xs">
-                  {addError}
-                </p>
-              )}
+                Reintentar
+              </Button>
             </div>
-          </section>
+          ) : (
+            <CasheaReturnItemsEditor
+              items={returnedItems}
+              onChange={setEditedItems}
+              originalLines={originalLines}
+              preserveHistoricalPrices={isLiveOrder}
+              onRestore={editedItems !== null && originalLines.length > 0 ? () => setEditedItems(null) : undefined}
+            />
+          )}
+          {isLiveOrder && <CasheaReturnItemsEditor items={exchangeItems} onChange={setExchangeItems} />}
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={noteId} className="text-xs font-medium">
-              Nota obligatoria
+              {isLiveOrder ? "Nota (opcional)" : "Nota obligatoria"}
             </Label>
             <Textarea
               id={noteId}
               rows={2}
-              placeholder="Explica el motivo de la devolución"
+              placeholder="Explica el motivo de la operación"
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
@@ -552,11 +423,13 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
               </p>
             </div>
             <p className="text-xs opacity-90">
-              {evaluation.matchesOriginalSale
-                ? order.initial_coupon_usd > 0
-                  ? `Corresponde a la Inicial pagada por el cliente (excluye el Monto financiado de ${formatCurrencyUSD(order.financed_usd)} y el Cupón de cuota inicial de ${formatCurrencyUSD(order.initial_coupon_usd)}).`
-                  : `Corresponde a la Inicial pagada por el cliente, separada del crédito bruto de los Productos (${formatCurrencyUSD(evaluation.itemsCreditUsd)}).`
-                : "Calculado como Por cobrar Cashea anulado menos el crédito de los Productos devueltos."}
+              {isLiveOrder
+                ? "La Orden Cashea sigue vigente y Cashea mantiene el saldo por pagar al Negocio."
+                : evaluation.matchesOriginalSale
+                  ? order.initial_coupon_usd > 0
+                    ? `Corresponde a la Inicial pagada por el cliente (excluye el Monto financiado de ${formatCurrencyUSD(order.financed_usd)} y el Cupón de cuota inicial de ${formatCurrencyUSD(order.initial_coupon_usd)}).`
+                    : `Corresponde a la Inicial pagada por el cliente, separada del crédito bruto de los Productos (${formatCurrencyUSD(evaluation.itemsCreditUsd)}).`
+                  : "Calculado como Por cobrar Cashea anulado menos el crédito de los Productos devueltos."}
             </p>
           </section>
 
@@ -581,14 +454,26 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
                     },
                   ]
                 : []),
-              {
-                label:
-                  order.initial_coupon_usd > 0
-                    ? `Por cobrar Cashea anulado (Financiado + Cupón inicial ${formatCurrencyUSD(order.initial_coupon_usd)})`
-                    : "Por cobrar Cashea anulado",
-                usd: evaluation.receivableUsd,
-                ves: evaluation.receivableVes,
-              },
+              ...(isLiveOrder
+                ? isExchange
+                  ? [
+                      {
+                        label: "Total de Productos de salida",
+                        usd: evaluation.exchangeTotalUsd,
+                        ves: evaluation.exchangeTotalVes,
+                      },
+                    ]
+                  : []
+                : [
+                    {
+                      label:
+                        order.initial_coupon_usd > 0
+                          ? `Por cobrar Cashea anulado (Financiado + Cupón inicial ${formatCurrencyUSD(order.initial_coupon_usd)})`
+                          : "Por cobrar Cashea anulado",
+                      usd: evaluation.receivableUsd,
+                      ves: evaluation.receivableVes,
+                    },
+                  ]),
             ]}
             totalClassName={cn("text-sm leading-tight", cashDirectionStyle.text)}
             total={{
@@ -599,50 +484,21 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
             rate={exchangeRate.isReady ? exchangeRate.displayValue : null}
           />
 
-          <ConfirmDialogTableSection className="bg-card border-border/80 sm:max-h-44">
-            <ConfirmDialogLineTable
-              header={
-                <>
-                  <TableHead scope="col">Producto devuelto</TableHead>
-                  <TableHead scope="col" className="text-right">
-                    Cant.
-                  </TableHead>
-                  <TableHead scope="col" className="text-right">
-                    Precio unit.
-                  </TableHead>
-                  <TableHead scope="col" className="text-right">
-                    Importe USD
-                  </TableHead>
-                </>
-              }
-            >
-              {returnedItems.map((item) => (
-                <ConfirmDialogLineRow key={item.productId}>
-                  <td className="min-w-0 align-middle">
-                    <ModalProductIdentity code={item.code} description={item.description} />
-                  </td>
-                  <td className="tabular-value text-right align-middle font-semibold">{item.quantity}</td>
-                  <td className="data-value text-right align-middle whitespace-nowrap">
-                    {formatCurrencyUSD(item.unitPriceUsd)}
-                  </td>
-                  <td className="data-value text-right align-middle font-semibold whitespace-nowrap">
-                    {formatCurrencyUSD(getCasheaReturnLineTotalUsd(item))}
-                  </td>
-                </ConfirmDialogLineRow>
-              ))}
-            </ConfirmDialogLineTable>
-          </ConfirmDialogTableSection>
+          <ConfirmedCasheaReturnItems items={returnedItems} productLabel="Producto devuelto" />
+          {isExchange && <ConfirmedCasheaReturnItems items={exchangeItems} productLabel="Producto de salida" />}
 
-          <p className="text-xs break-words whitespace-pre-wrap">
-            <span className="text-muted-foreground">Nota: </span>
-            {note.trim()}
-          </p>
+          {note.trim() && (
+            <p className="text-xs break-words whitespace-pre-wrap">
+              <span className="text-muted-foreground">Nota: </span>
+              {note.trim()}
+            </p>
+          )}
 
           {hasTodayCashClose && (
             <CasheaDialogWarning role="status">
               <p>
                 Hoy ya tiene un Cierre de caja guardado. Al confirmar, recuerda actualizarlo en Cierres de caja para
-                reflejar esta devolución Cashea.
+                reflejar esta operación.
               </p>
             </CasheaDialogWarning>
           )}
@@ -651,5 +507,49 @@ export function CasheaReturnDialog({ isOpen, onOpenChange, order, onCompleted }:
         </>
       )}
     </ResponsiveModal>
+  );
+}
+
+function ConfirmedCasheaReturnItems({
+  items,
+  productLabel,
+}: {
+  items: readonly CasheaReturnDraftItem[];
+  productLabel: string;
+}) {
+  return (
+    <ConfirmDialogTableSection className="bg-card border-border/80 sm:max-h-44">
+      <ConfirmDialogLineTable
+        header={
+          <>
+            <TableHead scope="col">{productLabel}</TableHead>
+            <TableHead scope="col" className="text-right">
+              Cant.
+            </TableHead>
+            <TableHead scope="col" className="text-right">
+              Precio unit.
+            </TableHead>
+            <TableHead scope="col" className="text-right">
+              Importe USD
+            </TableHead>
+          </>
+        }
+      >
+        {items.map((item) => (
+          <ConfirmDialogLineRow key={`${item.productId}:${item.unitPriceUsd}`}>
+            <td className="min-w-0 align-middle">
+              <ModalProductIdentity code={item.code} description={item.description} />
+            </td>
+            <td className="tabular-value text-right align-middle font-semibold">{item.quantity}</td>
+            <td className="data-value text-right align-middle whitespace-nowrap">
+              {formatCurrencyUSD(item.unitPriceUsd)}
+            </td>
+            <td className="data-value text-right align-middle font-semibold whitespace-nowrap">
+              {formatCurrencyUSD(getCasheaReturnLineTotalUsd(item))}
+            </td>
+          </ConfirmDialogLineRow>
+        ))}
+      </ConfirmDialogLineTable>
+    </ConfirmDialogTableSection>
   );
 }

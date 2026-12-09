@@ -55,7 +55,7 @@ describe("buildInitialCasheaReturnItems y edición de productos", () => {
 
   it("conserva el precio histórico al re-agregar un producto de la venta original aunque haya cambiado en catálogo", () => {
     const initial = buildInitialCasheaReturnItems(originalLines);
-    const afterRemove = removeCasheaReturnItem(initial, "prod-1");
+    const afterRemove = removeCasheaReturnItem(initial, initial[0]);
 
     const afterReAdd = addProductToCasheaReturnItems(
       afterRemove,
@@ -110,10 +110,10 @@ describe("buildInitialCasheaReturnItems y edición de productos", () => {
 
   it("actualiza cantidades y elimina el renglón si la cantidad pasa a 0 o menos", () => {
     const initial = buildInitialCasheaReturnItems(originalLines);
-    const incremented = updateCasheaReturnItemQuantity(initial, "prod-1", 2);
+    const incremented = updateCasheaReturnItemQuantity(initial, initial[0], 2);
     expect(incremented[0]?.quantity).toBe(2);
 
-    const removed = updateCasheaReturnItemQuantity(incremented, "prod-1", 0);
+    const removed = updateCasheaReturnItemQuantity(incremented, incremented[0], 0);
     expect(removed).toHaveLength(1);
     expect(removed[0]?.productId).toBe("prod-2");
   });
@@ -194,7 +194,8 @@ describe("evaluateCasheaReturnDraft", () => {
     const threeUnitLines: CasheaReturnOriginalLine[] = [
       { productId: "prod-3u", code: "U3-01", description: "Zapato 3U", quantity: 3, priceUsd: 30 },
     ];
-    const alteredItems = updateCasheaReturnItemQuantity(buildInitialCasheaReturnItems(threeUnitLines), "prod-3u", 2);
+    const initial = buildInitialCasheaReturnItems(threeUnitLines);
+    const alteredItems = updateCasheaReturnItemQuantity(initial, initial[0], 2);
 
     const evaluation = evaluateCasheaReturnDraft({
       order: { total_usd: 89, paid_today_usd: 35.6, financed_usd: 53.4, initial_coupon_usd: 0 },
@@ -225,7 +226,8 @@ describe("evaluateCasheaReturnDraft", () => {
   });
 
   it("detecta cobro al cliente o saldo neutro en caja en devoluciones encadenadas", () => {
-    const oneItem = removeCasheaReturnItem(buildInitialCasheaReturnItems(originalLines), "prod-2");
+    const initial = buildInitialCasheaReturnItems(originalLines);
+    const oneItem = removeCasheaReturnItem(initial, initial[1]);
 
     const collectEval = evaluateCasheaReturnDraft({
       order: { total_usd: 100, paid_today_usd: 40, financed_usd: 60, initial_coupon_usd: 0 },

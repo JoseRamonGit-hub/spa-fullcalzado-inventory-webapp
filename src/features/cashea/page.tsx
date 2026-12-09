@@ -68,9 +68,7 @@ export function CasheaPage() {
         >
           <p className="text-warning-foreground dark:text-warning flex items-center gap-2 font-medium">
             <TriangleAlert className="text-warning size-4 shrink-0" aria-hidden="true" />
-            <span>
-              Ya existe un Cierre de caja guardado para hoy. Actualízalo para reflejar esta devolución Cashea.
-            </span>
+            <span>Ya existe un Cierre de caja guardado para hoy. Actualízalo para reflejar esta operación.</span>
           </p>
           <div className="flex items-center gap-2">
             <Button asChild variant="outline" size="xs">

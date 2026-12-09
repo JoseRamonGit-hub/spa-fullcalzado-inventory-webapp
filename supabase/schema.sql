@@ -2805,7 +2805,7 @@ $$;
 ALTER FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -2828,6 +2828,15 @@ declare
 begin
   perform private.require_business_write_access(p_business_id);
   v_user_role := private.current_user_role();
+
+  if p_origin_sale_id is not null and not exists (
+    select 1
+    from public.sales s
+    where s.business_id = p_business_id
+      and s.id = p_origin_sale_id
+  ) then
+    raise exception 'Venta original inexistente o perteneciente a otro negocio';
+  end if;
 
   if p_exchange_rate is null or p_exchange_rate <= 0 then
     raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
@@ -2911,6 +2920,23 @@ begin
     end if;
   end if;
 
+  if p_pending_cashea_order_id is not null then
+    perform private.require_business_admin_access(p_business_id);
+
+    -- Serialize with collection and cancellation of the order shown in the wizard.
+    perform 1
+    from public.cashea_orders o
+    where o.business_id = p_business_id
+      and o.sale_id = p_origin_sale_id
+      and o.id = p_pending_cashea_order_id
+      and o.status = 'pending'
+    for update;
+
+    if not found then
+      raise exception 'La Orden Cashea ya no está pendiente para esta Venta';
+    end if;
+  end if;
+
   insert into public.returns (
     business_id,
     type,
@@ -2922,7 +2948,8 @@ begin
     user_id,
     date,
     time,
-    notes
+    notes,
+    origin_sale_id
   )
   values (
     p_business_id,
@@ -2935,7 +2962,8 @@ begin
     v_actor,
     v_date,
     v_time,
-    p_notes
+    p_notes,
+    p_origin_sale_id
   )
   returning id into v_return_id;
 
@@ -3003,7 +3031,7 @@ end;
 $$;
 
 
-ALTER FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
+ALTER FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."process_return_item"() RETURNS "trigger"
@@ -4228,15 +4256,15 @@ $_$;
 ALTER FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_exchange_rate" numeric DEFAULT NULL::numeric, "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_exchange_rate" numeric DEFAULT NULL::numeric, "p_notes" "text" DEFAULT NULL::"text", "p_origin_sale_id" "uuid" DEFAULT NULL::"uuid", "p_pending_cashea_order_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $_$
-  select private.process_return($1, $2, $3, $4, $5, $6)
+  select private.process_return($1, $2, $3, $4, $5, $6, $7, $8)
 $_$;
 
 
-ALTER FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS "uuid"
@@ -5588,9 +5616,9 @@ GRANT ALL ON FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", 
 
 
 
-REVOKE ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "service_role";
 
 
 
@@ -5798,9 +5826,9 @@ GRANT ALL ON FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "
 
 
 
-REVOKE ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "service_role";
 
 
 

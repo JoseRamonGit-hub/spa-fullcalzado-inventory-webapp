@@ -247,6 +247,8 @@ export type ProcessReturnPayload = {
   p_new_items?: PricedProductLineInput[] | null;
   p_exchange_rate: number;
   p_notes?: string;
+  p_origin_sale_id?: string;
+  p_pending_cashea_order_id?: string;
 };
 
 export type CasheaOrderInput = {

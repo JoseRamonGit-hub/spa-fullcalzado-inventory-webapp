@@ -1421,6 +1421,8 @@ export type Database = {
           p_exchange_rate?: number;
           p_new_items?: Json;
           p_notes?: string;
+          p_origin_sale_id?: string;
+          p_pending_cashea_order_id?: string;
           p_returned_items: Json;
           p_type: string;
         };

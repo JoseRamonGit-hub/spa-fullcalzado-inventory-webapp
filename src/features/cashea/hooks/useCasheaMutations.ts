@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { casheaService } from "@/services/casheaService";
+import { returnsService } from "@/services/returnsService";
 import { activeBusinessMutationOptions } from "@/features/business/utils/active-business-mutation";
 import { cashCloseKeys } from "@/features/cash-closes/hooks/useCashCloseQueries";
 import { dashboardKeys } from "@/features/dashboard/hooks/useDashboardMetrics";
@@ -82,6 +83,10 @@ export function useAdjustCasheaOrder() {
 
 export function useProcessCasheaReturn() {
   return useCasheaMutation(casheaService.processReturn, invalidateCasheaReturn);
+}
+
+export function useProcessLiveCasheaReturn() {
+  return useCasheaMutation(returnsService.processReturn, invalidateCasheaReturn);
 }
 
 export function useRegisterCasheaDeposit() {
