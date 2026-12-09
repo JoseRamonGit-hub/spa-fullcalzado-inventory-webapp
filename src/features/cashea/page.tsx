@@ -18,6 +18,7 @@ import { VoidCasheaOrderDialog } from "./components/void-cashea-order-dialog";
 import { RegisterCasheaDepositDialog } from "./components/register-cashea-deposit-dialog";
 import { RevertCasheaDepositDialog } from "./components/revert-cashea-deposit-dialog";
 import { useCasheaPageModel } from "./hooks/useCasheaPageModel";
+import type { CasheaReturnOrderStatus } from "./cashea-return-draft";
 
 export function CasheaPage() {
   const model = useCasheaPageModel();
@@ -25,7 +26,7 @@ export function CasheaPage() {
   const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
 
   const adjustDialog = useDialogTarget<CasheaOrder>();
-  const returnDialog = useDialogTarget<CasheaOrder>();
+  const returnDialog = useDialogTarget<{ order: CasheaOrder; initialOrderStatus?: CasheaReturnOrderStatus }>();
   const voidDialog = useDialogTarget<CasheaOrder>();
   const depositDialog = useDialogTarget<CasheaOrder[]>();
   const revertDialog = useDialogTarget<string>();
@@ -35,7 +36,7 @@ export function CasheaPage() {
   const orderActions: CasheaOrderActions = {
     onCollectOrder: (order) => depositDialog.open([order]),
     onAdjustOrder: adjustDialog.open,
-    onReturnOrder: returnDialog.open,
+    onReturnOrder: (order) => returnDialog.open({ order }),
     onVoidOrder: voidDialog.open,
     onRevertDeposit: (order) => order.deposit_id && revertDialog.open(order.deposit_id),
   };
@@ -160,10 +161,10 @@ export function CasheaPage() {
       )}
       {returnDialog.target && (
         <CasheaReturnDialog
-          key={returnDialog.key}
+          key={`return-${returnDialog.key}`}
           isOpen={returnDialog.isOpen}
           onOpenChange={returnDialog.setIsOpen}
-          order={returnDialog.target}
+          {...returnDialog.target}
           onCompleted={({ orderId, hasTodayCashClose }) => {
             model.deselectOrderIds([orderId]);
             if (hasTodayCashClose && activeBusinessId) setCashCloseReminderBusinessId(activeBusinessId);
@@ -172,10 +173,11 @@ export function CasheaPage() {
       )}
       {voidDialog.target && (
         <VoidCasheaOrderDialog
-          key={voidDialog.key}
+          key={`void-${voidDialog.key}`}
           isOpen={voidDialog.isOpen}
           onOpenChange={voidDialog.setIsOpen}
           order={voidDialog.target}
+          onStartReturn={(order) => returnDialog.open({ order, initialOrderStatus: "canceled" })}
           onVoided={(orderId) => model.deselectOrderIds([orderId])}
         />
       )}

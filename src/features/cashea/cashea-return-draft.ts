@@ -1,5 +1,5 @@
-import type { CasheaOrder } from "@/types";
-import { fromCents, roundCents, toCents } from "@/utils/money";
+import type { CasheaOrder, CasheaReturnMode } from "@/types";
+import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
 import { getCasheaReceivableUsd } from "./cashea-receivables";
 
 export type CasheaReturnOriginalLine = {
@@ -23,6 +23,11 @@ export type CasheaReturnDraftItem = {
 
 export type CasheaReturnCashDirection = "refund_to_customer" | "collect_from_customer" | "even";
 export type CasheaReturnOrderStatus = "live" | "canceled";
+type CashActionLabel = "Entregar al cliente en caja" | "Cobrar al cliente en caja" | "Sin movimiento en caja";
+
+export function getCasheaReplacementMode(mode: CasheaReturnMode, orderStatus: CasheaReturnOrderStatus = "canceled") {
+  return orderStatus === "canceled" && mode !== "full_refund" ? mode : null;
+}
 
 export type CasheaReturnDraftEvaluation = {
   itemsCreditUsd: number;
@@ -38,6 +43,7 @@ export type CasheaReturnDraftEvaluation = {
   creditVes: number | null;
   exchangeTotalUsd: number;
   exchangeTotalVes: number | null;
+  newPaidTodayVes: number | null;
   receivableUsd: number;
   receivableVes: number | null;
   cashDeltaUsd: number;
@@ -45,7 +51,8 @@ export type CasheaReturnDraftEvaluation = {
   cashAmountUsd: number;
   cashAmountVes: number | null;
   cashDirection: CasheaReturnCashDirection;
-  cashActionLabel: "Entregar al cliente en caja" | "Cobrar al cliente en caja" | "Sin movimiento en caja";
+  cashActionLabel: CashActionLabel;
+  cashActionLabelVes: CashActionLabel | null;
   hasPriorReturns: boolean;
   isFullRefundOfLiveOrder: boolean;
   canProceedToConfirm: boolean;
@@ -76,14 +83,16 @@ function totalCasheaReturnItemsCents(items: readonly CasheaReturnDraftItem[]): n
   return items.reduce((sum, item) => sum + getCasheaReturnLineTotalCents(item), 0);
 }
 
+export function getCasheaReturnItemsTotalUsd(items: readonly CasheaReturnDraftItem[]): number {
+  return fromCents(totalCasheaReturnItemsCents(items));
+}
+
 export function priceCasheaReturnItem(item: CasheaReturnDraftItem, exchangeRate: number) {
-  const rateInTenThousandths = BigInt(Math.round(exchangeRate * 10_000));
-  const exactPrice = BigInt(toCents(item.unitPriceUsd)) * rateInTenThousandths;
   return {
     product_id: item.productId,
     quantity: item.quantity,
     price_usd: item.unitPriceUsd,
-    price_ves: fromCents(Number((exactPrice + 5_000n) / 10_000n)),
+    price_ves: convertUsdToVes(item.unitPriceUsd, exchangeRate),
   };
 }
 
@@ -242,6 +251,8 @@ export function evaluateCasheaReturnDraft({
   returnedItems,
   exchangeItems = [],
   orderStatus = "canceled",
+  mode = "full_refund",
+  newPaidTodayUsd = null,
   exchangeRate,
   note,
   priorReturnsCount = 0,
@@ -251,6 +262,8 @@ export function evaluateCasheaReturnDraft({
   returnedItems: readonly CasheaReturnDraftItem[];
   exchangeItems?: readonly CasheaReturnDraftItem[];
   orderStatus?: CasheaReturnOrderStatus;
+  mode?: CasheaReturnMode;
+  newPaidTodayUsd?: number | null;
   exchangeRate: number | null;
   note: string;
   priorReturnsCount?: number;
@@ -273,40 +286,58 @@ export function evaluateCasheaReturnDraft({
   const receivableUsd = getCasheaReceivableUsd(order);
   const receivableCents = toCents(receivableUsd);
 
-  const exchangeTotalCents = totalCasheaReturnItemsCents(exchangeItems);
-  const cashDeltaCents = (isLiveOrder ? exchangeTotalCents : receivableCents) - creditCents;
+  const replacementMode = getCasheaReplacementMode(mode, orderStatus);
+  const isCasheaReplacement = replacementMode === "replace_cashea";
+  const outgoingItems = isLiveOrder || replacementMode ? exchangeItems : [];
+  const exchangeTotalCents = totalCasheaReturnItemsCents(outgoingItems);
+  const newCashCents = isCasheaReplacement ? toCents(newPaidTodayUsd ?? 0) : exchangeTotalCents;
+  const cashDeltaCents = (isLiveOrder ? 0 : receivableCents) - creditCents + newCashCents;
   const cashDeltaUsd = fromCents(cashDeltaCents);
 
   const hasValidRate = exchangeRate !== null && Number.isFinite(exchangeRate) && exchangeRate > 0;
   const itemsCreditVes = hasValidRate
     ? isLiveOrder
       ? totalCasheaReturnItemsVes(returnedItems, exchangeRate)
-      : roundCents(itemsCreditUsd * exchangeRate)
+      : convertUsdToVes(itemsCreditUsd, exchangeRate)
     : null;
-  const creditVes = hasValidRate && useOrderTotalCredit ? roundCents(creditUsd * exchangeRate) : itemsCreditVes;
+  const creditVes = hasValidRate && useOrderTotalCredit ? convertUsdToVes(creditUsd, exchangeRate) : itemsCreditVes;
   const orderTotalAdjustmentVes =
     useOrderTotalCredit && creditVes !== null && itemsCreditVes !== null
       ? fromCents(toCents(creditVes) - toCents(itemsCreditVes))
       : hasValidRate
         ? 0
         : null;
-  const receivableVes = hasValidRate ? roundCents(receivableUsd * exchangeRate) : null;
-  const exchangeTotalVes = hasValidRate ? totalCasheaReturnItemsVes(exchangeItems, exchangeRate) : null;
-  const cashOffsetVes = isLiveOrder ? exchangeTotalVes : receivableVes;
+  const receivableVes = hasValidRate ? convertUsdToVes(receivableUsd, exchangeRate) : null;
+  const exchangeTotalVes = hasValidRate ? totalCasheaReturnItemsVes(outgoingItems, exchangeRate) : null;
+  const newPaidTodayVes =
+    hasValidRate && isCasheaReplacement && newPaidTodayUsd !== null
+      ? convertUsdToVes(newPaidTodayUsd, exchangeRate)
+      : null;
+  const newCashVes = isCasheaReplacement ? newPaidTodayVes : exchangeTotalVes;
   const cashDeltaVes =
-    creditVes !== null && cashOffsetVes !== null ? fromCents(toCents(cashOffsetVes) - toCents(creditVes)) : null;
+    creditVes !== null && receivableVes !== null && newCashVes !== null
+      ? fromCents((isLiveOrder ? 0 : toCents(receivableVes)) - toCents(creditVes) + toCents(newCashVes))
+      : null;
 
-  const cashDeltaSign = Math.sign(cashDeltaCents) || (isLiveOrder ? Math.sign(cashDeltaVes ?? 0) : 0);
+  const cashDeltaVesSign = Math.sign(cashDeltaVes ?? 0);
+  const cashDeltaSign = Math.sign(cashDeltaCents) || cashDeltaVesSign;
   const { cashDirection, cashActionLabel } = getCashPresentation(cashDeltaSign);
+  const cashActionLabelVes =
+    cashDeltaSign * cashDeltaVesSign < 0 ? getCashPresentation(cashDeltaVesSign).cashActionLabel : null;
 
   const hasValidItems =
     returnedItems.length > 0 &&
-    [...returnedItems, ...exchangeItems].every(
+    (!replacementMode || outgoingItems.length > 0) &&
+    [...returnedItems, ...outgoingItems].every(
       (item) => Number.isInteger(item.quantity) && item.quantity > 0 && item.unitPriceUsd > 0,
     );
   const isFullRefundOfLiveOrder =
     isLiveOrder && exchangeItems.length === 0 && coversOriginalSale(originalLines, returnedItems);
-  const canProceedToConfirm = hasValidItems && !isFullRefundOfLiveOrder && (isLiveOrder || note.trim().length > 0);
+  const canProceedToConfirm =
+    hasValidItems &&
+    !isFullRefundOfLiveOrder &&
+    (isLiveOrder || note.trim().length > 0) &&
+    (!isCasheaReplacement || (newPaidTodayUsd !== null && newPaidTodayUsd >= 0));
 
   return {
     itemsCreditUsd,
@@ -322,14 +353,16 @@ export function evaluateCasheaReturnDraft({
     creditVes,
     exchangeTotalUsd: fromCents(exchangeTotalCents),
     exchangeTotalVes,
+    newPaidTodayVes,
     receivableUsd,
     receivableVes,
     cashDeltaUsd,
     cashDeltaVes,
     cashAmountUsd: fromCents(Math.abs(cashDeltaCents)),
-    cashAmountVes: cashDeltaVes && cashDeltaSign < 0 ? -cashDeltaVes : cashDeltaVes,
+    cashAmountVes: cashDeltaVes === null ? null : Math.abs(cashDeltaVes),
     cashDirection,
     cashActionLabel,
+    cashActionLabelVes,
     hasPriorReturns: priorReturnsCount > 0,
     isFullRefundOfLiveOrder,
     canProceedToConfirm,

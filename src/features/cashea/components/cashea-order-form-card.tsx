@@ -3,6 +3,7 @@ import { CasheaOrderSection } from "./cashea-order-section";
 import { CasheaTotalMismatchNotice } from "./cashea-total-mismatch-notice";
 
 type CasheaOrderFormCardProps = {
+  title?: string;
   orderForm: ConfirmableCasheaOrderFormApi;
   disabled: boolean;
   showLogo?: boolean;
@@ -10,6 +11,7 @@ type CasheaOrderFormCardProps = {
 };
 
 export function CasheaOrderFormCard({
+  title = "Datos de la orden",
   orderForm,
   disabled,
   showLogo,
@@ -20,7 +22,7 @@ export function CasheaOrderFormCard({
 
   return (
     <CasheaOrderSection
-      title="Datos de la orden"
+      title={title}
       showLogo={showLogo}
       orderForm={orderForm}
       disabled={disabled}

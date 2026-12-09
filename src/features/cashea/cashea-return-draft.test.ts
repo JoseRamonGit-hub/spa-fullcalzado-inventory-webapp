@@ -25,6 +25,112 @@ const originalLines: CasheaReturnOriginalLine[] = [
   },
 ];
 
+describe("movimiento en caja con un reemplazo", () => {
+  const order = { total_usd: 100, paid_today_usd: 40, financed_usd: 56, initial_coupon_usd: 4 };
+  const items = buildInitialCasheaReturnItems(originalLines);
+
+  it.each([
+    {
+      mode: "replace_cash",
+      newPaidTodayUsd: null,
+      expectedUsd: 10,
+      expectedVes: 912.35,
+      direction: "collect_from_customer",
+    },
+    {
+      mode: "replace_cashea",
+      newPaidTodayUsd: 20,
+      expectedUsd: -20,
+      expectedVes: -1824.69,
+      direction: "refund_to_customer",
+    },
+    { mode: "replace_cashea", newPaidTodayUsd: 40, expectedUsd: 0, expectedVes: 0, direction: "even" },
+  ] as const)(
+    "calcula $mode con inicial $newPaidTodayUsd a tasa vigente",
+    ({ mode, newPaidTodayUsd, expectedUsd, expectedVes, direction }) => {
+      expect(
+        evaluateCasheaReturnDraft({
+          order,
+          originalLines,
+          returnedItems: items,
+          exchangeItems: [items[0]],
+          mode,
+          newPaidTodayUsd,
+          exchangeRate: 91.2345,
+          note: "Cambio",
+        }),
+      ).toMatchObject({
+        cashDeltaUsd: expectedUsd,
+        cashDeltaVes: expectedVes,
+        cashDirection: direction,
+        canSubmit: true,
+      });
+    },
+  );
+
+  it.each([
+    ["replace_cash", null, 60, 5474.07],
+    ["replace_cashea", 20, 30, 2737.03],
+  ] as const)(
+    "calcula %s después de una devolución parcial sin volver a acreditar el par devuelto",
+    (mode, newPaidTodayUsd, cashDeltaUsd, cashDeltaVes) => {
+      expect(
+        evaluateCasheaReturnDraft({
+          order,
+          originalLines,
+          returnedItems: [items[0]],
+          exchangeItems: [items[0]],
+          mode,
+          newPaidTodayUsd,
+          exchangeRate: 91.2345,
+          note: "Cambio",
+          priorReturnsCount: 1,
+        }),
+      ).toMatchObject({ creditUsd: 50, cashDeltaUsd, cashDeltaVes, hasPriorReturns: true });
+    },
+  );
+
+  it("conserva la diferencia en bolívares cuando los dólares cuadran y el efectivo se redondea por renglón", () => {
+    const lowPriceLines = [{ ...originalLines[0], priceUsd: 0.02, quantity: 3 }];
+    const lowPriceItems = buildInitialCasheaReturnItems(lowPriceLines);
+
+    expect(
+      evaluateCasheaReturnDraft({
+        order: { total_usd: 0.06, paid_today_usd: 0.06, financed_usd: 0, initial_coupon_usd: 0 },
+        originalLines: lowPriceLines,
+        returnedItems: lowPriceItems,
+        exchangeItems: lowPriceItems,
+        mode: "replace_cash",
+        exchangeRate: 91.2345,
+        note: "Cambio",
+      }),
+    ).toMatchObject({ cashDeltaUsd: 0, cashDeltaVes: -0.01, cashDirection: "refund_to_customer", cashAmountVes: 0.01 });
+  });
+
+  it("indica la acción en cada moneda cuando el redondeo cambia el sentido del movimiento", () => {
+    const returnedLines = [{ ...originalLines[0], priceUsd: 4.99 }];
+    const outgoingLines = [{ ...originalLines[1], priceUsd: 0.02, quantity: 200 }];
+
+    expect(
+      evaluateCasheaReturnDraft({
+        order: { total_usd: 4.99, paid_today_usd: 3.99, financed_usd: 1, initial_coupon_usd: 0 },
+        originalLines: returnedLines,
+        returnedItems: buildInitialCasheaReturnItems(returnedLines),
+        exchangeItems: buildInitialCasheaReturnItems(outgoingLines),
+        mode: "replace_cash",
+        exchangeRate: 91.2345,
+        note: "Cambio",
+      }),
+    ).toMatchObject({
+      cashDeltaUsd: 0.01,
+      cashDeltaVes: -0.03,
+      cashActionLabel: "Cobrar al cliente en caja",
+      cashActionLabelVes: "Entregar al cliente en caja",
+      cashAmountVes: 0.03,
+    });
+  });
+});
+
 describe("buildInitialCasheaReturnItems y edición de productos", () => {
   it("pre-carga los renglones originales con sus precios históricos y agrupa códigos repetidos", () => {
     const items = buildInitialCasheaReturnItems([

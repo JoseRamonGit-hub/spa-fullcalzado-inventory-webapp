@@ -29,6 +29,9 @@ type CasheaReturnItemsEditorProps = {
   originalLines?: readonly CasheaReturnOriginalLine[];
   preserveHistoricalPrices?: boolean;
   onRestore?: () => void;
+  onKeepItem?: (item: CasheaReturnDraftItem) => void;
+  replacementItems?: readonly CasheaReturnDraftItem[];
+  isReplacement?: boolean;
 };
 
 export function CasheaReturnItemsEditor({
@@ -37,6 +40,9 @@ export function CasheaReturnItemsEditor({
   originalLines,
   preserveHistoricalPrices,
   onRestore,
+  onKeepItem,
+  replacementItems = [],
+  isReplacement = false,
 }: CasheaReturnItemsEditorProps) {
   const headingId = useId();
   const isReturn = originalLines !== undefined;
@@ -78,7 +84,7 @@ export function CasheaReturnItemsEditor({
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={headingId} className="text-sm font-semibold">
-          {isReturn ? "Productos a devolver" : "Productos de salida"}
+          {isReturn ? "Productos a devolver" : isReplacement ? "Productos de la nueva Venta" : "Productos de salida"}
         </h3>
         {onRestore && (
           <Button type="button" variant="ghost" size="xs" onClick={onRestore}>
@@ -87,6 +93,12 @@ export function CasheaReturnItemsEditor({
           </Button>
         )}
       </div>
+
+      {onKeepItem && (
+        <p className="text-muted-foreground text-xs">
+          Incluye los Productos que el cliente conserva. Usa «Conservar» para agregarlos también a la nueva Venta.
+        </p>
+      )}
 
       {items.length > 0 ? (
         <ConfirmDialogTableSection className="bg-card border-border/80">
@@ -111,13 +123,30 @@ export function CasheaReturnItemsEditor({
           >
             {items.map((item) => {
               const lineTotalUsd = getCasheaReturnLineTotalUsd(item);
+              const replacementQuantity =
+                replacementItems.find((line) => line.productId === item.productId)?.quantity ?? 0;
               return (
                 <ConfirmDialogLineRow key={`${item.productId}:${item.unitPriceUsd}`}>
                   <td className="min-w-0 align-middle">
                     <ModalProductIdentity code={item.code} description={item.description} />
-                    <Badge variant="outline" className="mt-1 text-[10px] font-normal">
-                      {item.priceSource === "historical" ? "Precio histórico" : "Precio catálogo"}
-                    </Badge>
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                      <Badge variant="outline" className="text-[10px] font-normal">
+                        {item.priceSource === "historical" ? "Precio histórico" : "Precio catálogo"}
+                      </Badge>
+                      {onKeepItem && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-9"
+                          aria-label={`Conservar ${item.code}`}
+                          disabled={replacementQuantity >= item.quantity}
+                          onClick={() => onKeepItem(item)}
+                        >
+                          Conservar
+                        </Button>
+                      )}
+                    </div>
                   </td>
                   <td className="data-value text-right align-middle whitespace-nowrap">
                     {formatCurrencyUSD(item.unitPriceUsd)}
@@ -190,7 +219,9 @@ export function CasheaReturnItemsEditor({
         <p className="text-muted-foreground text-xs font-medium">
           {isReturn
             ? "Los Productos de la Venta conservan su precio histórico. Los demás usan el precio de catálogo."
-            : "Agrega los Productos que se lleva el cliente para registrar un Cambio."}
+            : isReplacement
+              ? "Agrega otros Productos que se lleva el cliente en la nueva Venta."
+              : "Agrega los Productos que se lleva el cliente para registrar un Cambio."}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <ProductSearch

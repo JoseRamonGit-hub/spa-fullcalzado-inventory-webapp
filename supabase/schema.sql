@@ -2550,6 +2550,7 @@ declare
   v_date date := (now() at time zone 'America/Caracas')::date;
   v_time time := (now() at time zone 'America/Caracas')::time;
   v_return_id uuid;
+  v_replacement_sale_id uuid;
   v_resolved_items jsonb;
   v_items_credit_usd numeric(12,2);
   v_all_prices_positive boolean;
@@ -2560,20 +2561,28 @@ declare
   v_diff_ves numeric(12,2);
   v_receivable_usd numeric(12,2);
   v_receivable_ves numeric(12,2);
-  v_cash_delta_usd numeric(12,2);
-  v_cash_delta_ves numeric(12,2);
+  v_new_cash_usd numeric := 0;
+  v_new_cash_ves numeric := 0;
 begin
   perform private.require_business_admin_access(
     p_business_id,
     'Solo un administrador puede procesar una devolución desde una Orden Cashea'
   );
 
-  if p_mode is distinct from 'full_refund' then
+  if p_mode is null or p_mode not in ('full_refund', 'replace_cash', 'replace_cashea') then
     raise exception 'Modalidad de devolución Cashea inválida o no soportada';
   end if;
 
-  if p_new_items is not null or p_new_cashea is not null then
+  if p_mode = 'full_refund' and (p_new_items is not null or p_new_cashea is not null) then
     raise exception 'Una devolución total no admite productos ni Orden Cashea de reemplazo';
+  end if;
+
+  if p_mode = 'replace_cash' and p_new_cashea is not null then
+    raise exception 'Un reemplazo de contado no admite una Orden Cashea de reemplazo';
+  end if;
+
+  if p_mode <> 'full_refund' and jsonb_typeof(p_new_items) is distinct from 'array' then
+    raise exception 'La Venta debe contener una lista de Renglones';
   end if;
 
   if p_exchange_rate is null or p_exchange_rate <= 0 then
@@ -2718,8 +2727,19 @@ begin
   v_receivable_usd := v_order.financed_usd + v_order.initial_coupon_usd;
   v_receivable_ves := round(v_receivable_usd * v_exchange_rate, 2);
 
-  v_cash_delta_usd := v_receivable_usd - v_credit_usd;
-  v_cash_delta_ves := v_receivable_ves - v_credit_ves;
+  if p_mode <> 'full_refund' then
+    -- Toma los bloqueos de ambos movimientos en orden de Producto, incluso en cambios cruzados.
+    perform 1
+    from public.products p
+    where p.business_id = p_business_id
+      and p.id in (
+        select (item->>'product_id')::uuid from jsonb_array_elements(v_resolved_items) as items(item)
+        union
+        select (item->>'product_id')::uuid from jsonb_array_elements(p_new_items) as items(item)
+      )
+    order by p.id
+    for update;
+  end if;
 
   update public.cashea_orders
   set status = 'voided',
@@ -2788,15 +2808,39 @@ begin
   )
   order by item.product_id;
 
+  -- Los renglones devueltos ya reintegraron las existencias antes de cualquier salida.
+  if p_mode = 'replace_cash' then
+    v_replacement_sale_id := private.create_sale(p_business_id, p_new_items, v_exchange_rate);
+
+    select sum(t.total_usd), sum(t.total_ves)
+    into v_new_cash_usd, v_new_cash_ves
+    from public.transactions t
+    where t.business_id = p_business_id and t.sale_id = v_replacement_sale_id;
+  elsif p_mode = 'replace_cashea' then
+    v_replacement_sale_id := private.create_cashea_sale(p_business_id, p_new_items, v_exchange_rate, p_new_cashea);
+
+    select o.paid_today_usd, round(o.paid_today_usd * o.exchange_rate, 2)
+    into v_new_cash_usd, v_new_cash_ves
+    from public.cashea_orders o
+    where o.business_id = p_business_id and o.sale_id = v_replacement_sale_id
+      and o.status = 'pending';
+  end if;
+
+  if v_replacement_sale_id is not null then
+    update public.returns
+    set replacement_sale_id = v_replacement_sale_id
+    where business_id = p_business_id and id = v_return_id;
+  end if;
+
   return jsonb_build_object(
     'return_id', v_return_id,
-    'replacement_sale_id', null,
+    'replacement_sale_id', v_replacement_sale_id,
     'credit_usd', v_credit_usd,
     'credit_ves', v_credit_ves,
     'voided_receivable_usd', v_receivable_usd,
     'voided_receivable_ves', v_receivable_ves,
-    'cash_delta_usd', v_cash_delta_usd,
-    'cash_delta_ves', v_cash_delta_ves
+    'cash_delta_usd', v_receivable_usd - v_credit_usd + v_new_cash_usd,
+    'cash_delta_ves', v_receivable_ves - v_credit_ves + v_new_cash_ves
   );
 end;
 $$;

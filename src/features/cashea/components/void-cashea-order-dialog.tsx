@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { useStore } from "@tanstack/react-form";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import type { RadioGroupFieldOption } from "@/components/forms/radio-group-field";
 import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
+import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { useAppForm } from "@/hooks/form";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
@@ -19,12 +21,12 @@ import { CasheaOrderNumber } from "./cashea-order-primitives";
 const VOID_ERROR_MESSAGE = "No se pudo anular la Orden Cashea. Revisa la conexión e intenta de nuevo.";
 
 const VOID_FORM_DEFAULTS: { reason: CasheaVoidReason | ""; note: string } = { reason: "", note: "" };
+const VOID_REASON_FIELD = requiredFieldOptions("Elige el motivo de la anulación");
 
 const reasonOptions = [
   {
     value: "customer_return",
     label: casheaVoidReasonLabels.customer_return,
-    hint: "Registra la devolución en Devoluciones.",
   },
   { value: "registration_error", label: casheaVoidReasonLabels.registration_error },
 ] satisfies (RadioGroupFieldOption & { value: CasheaVoidReason })[];
@@ -33,17 +35,26 @@ type VoidCasheaOrderDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   order: CasheaOrder;
+  onStartReturn: (order: CasheaOrder) => void;
   onVoided?: (orderId: string) => void;
 };
 
-export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }: VoidCasheaOrderDialogProps) {
+export function VoidCasheaOrderDialog({
+  isOpen,
+  onOpenChange,
+  order,
+  onStartReturn,
+  onVoided,
+}: VoidCasheaOrderDialogProps) {
   const voidMutation = useVoidCasheaOrder();
+  const [isRescue, setIsRescue] = useState(false);
   const form = useAppForm({
     defaultValues: VOID_FORM_DEFAULTS,
     onSubmit: voidOrder,
   });
   const { reason, note } = useStore(form.store, (state) => state.values);
-  const orderVoid = reason && note.trim() ? { orderId: order.id, reason, note: note.trim() } : null;
+  const opensAssistant = reason === "customer_return" && !isRescue;
+  const orderVoid = reason && !opensAssistant && note.trim() ? { orderId: order.id, reason, note: note.trim() } : null;
   const receivableUsd = getCasheaReceivableUsd(order);
 
   async function voidOrder() {
@@ -52,6 +63,15 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }:
     toast.success("Orden Cashea anulada");
     onVoided?.(order.id);
     onOpenChange(false);
+  }
+
+  function confirm() {
+    if (opensAssistant) {
+      onOpenChange(false);
+      onStartReturn(order);
+      return;
+    }
+    return form.handleSubmit();
   }
 
   return (
@@ -64,19 +84,22 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }:
           Anular orden Cashea <CasheaOrderNumber value={order.order_number} />
         </>
       }
+      description="La opción Devolución del cliente permite revisar los productos y el movimiento en caja."
       media={
         <CasheaBadgedLogo
           badgeIcon={<X strokeWidth={3} aria-hidden="true" />}
           badgeClassName="bg-destructive text-white"
         />
       }
-      confirmLabel="Anular orden"
+      confirmLabel={
+        opensAssistant ? "Abrir asistente de Devolución / Cambio" : isRescue ? "Solo anular orden" : "Anular orden"
+      }
       pendingLabel="Anulando..."
       submissionErrorMessage={(error) => getBusinessRuleErrorMessage(error, VOID_ERROR_MESSAGE)}
       isSubmissionPending={voidMutation.isPending}
-      onConfirmSubmit={() => form.handleSubmit()}
-      confirmDisabled={!orderVoid}
-      variant="danger"
+      onConfirmSubmit={confirm}
+      confirmDisabled={!opensAssistant && !orderVoid}
+      variant={opensAssistant ? "default" : "danger"}
     >
       <CasheaDialogSummary
         label="Datos de la orden"
@@ -93,37 +116,60 @@ export function VoidCasheaOrderDialog({ isOpen, onOpenChange, order, onVoided }:
       />
 
       <FieldGroup className="gap-4">
-        <form.AppField name="reason" {...requiredFieldOptions("Elige el motivo de la anulación")}>
+        <form.AppField
+          name="reason"
+          {...VOID_REASON_FIELD}
+          listeners={{ ...VOID_REASON_FIELD.listeners, onChange: () => setIsRescue(false) }}
+        >
           {(field) => (
             <field.RadioGroupField label="Motivo" options={reasonOptions} disabled={voidMutation.isPending} compact />
           )}
         </form.AppField>
 
-        {reason === "customer_return" && (
+        {opensAssistant && (
           <CasheaDialogWarning role="status">
             <p>
-              Reembolsa en caja solo la Inicial (
-              <strong className="data-value">{formatCurrencyUSD(order.paid_today_usd)}</strong>), no el total de la
-              orden (<strong className="data-value">{formatCurrencyUSD(order.total_usd)}</strong>).
+              La Inicial registrada fue de{" "}
+              <strong className="data-value">{formatCurrencyUSD(order.paid_today_usd)}</strong>. El asistente calcula
+              cuánto entregar o cobrar según los productos y la modalidad elegida.
             </p>
-            <p>
-              Registra la devolución en Devoluciones y, si ya generaste el Cierre de caja de hoy, actualízalo para
-              reflejar esta anulación.
-            </p>
+            <p>Si ya generaste el Cierre de caja de hoy, actualízalo después de registrar la operación.</p>
           </CasheaDialogWarning>
         )}
 
-        <form.AppField name="note" {...requiredFieldOptions("Escribe una nota para la anulación")}>
-          {(field) => (
-            <field.TextareaField
-              label="Nota"
-              placeholder="Explica por qué se anula la orden"
-              rows={3}
-              disabled={voidMutation.isPending}
-              compact
-            />
-          )}
-        </form.AppField>
+        {reason === "customer_return" && (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto min-h-9 self-start px-0 text-left whitespace-normal"
+            disabled={voidMutation.isPending}
+            onClick={() => setIsRescue(!isRescue)}
+          >
+            {isRescue
+              ? "Volver a la opción del asistente"
+              : "Ya registré la devolución o cambio aparte: solo anular orden"}
+          </Button>
+        )}
+
+        {(reason === "registration_error" || isRescue) && (
+          <form.AppField name="note" {...requiredFieldOptions("Escribe una nota para la anulación")}>
+            {(field) => (
+              <field.TextareaField
+                label="Nota"
+                placeholder={
+                  isRescue
+                    ? "Indica dónde quedó registrada la devolución o el cambio"
+                    : "Explica por qué se anula la orden"
+                }
+                rows={3}
+                disabled={voidMutation.isPending}
+                required
+                compact
+              />
+            )}
+          </form.AppField>
+        )}
       </FieldGroup>
     </ModalConfirmDialog>
   );

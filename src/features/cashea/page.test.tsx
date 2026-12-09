@@ -97,6 +97,7 @@ vi.mock("@/services/casheaService", () => ({
       oldest_sale_date: "2026-11-12",
     }),
     getSaleTotalUsd: vi.fn().mockResolvedValue(50),
+    voidOrder: vi.fn().mockResolvedValue(undefined),
     processReturn: vi.fn().mockResolvedValue({
       return_id: "return-1",
       replacement_sale_id: null,
@@ -699,6 +700,46 @@ describe("avisos preventivos en diálogos de Orden Cashea", () => {
     expect(notice).toHaveTextContent(/Cierre de caja de hoy/i);
   });
 
+  it("al anular por devolución abre el asistente y conserva el rescate con nota obligatoria", async () => {
+    const { row } = await renderCashea("pending");
+    const openVoid = () =>
+      fireEvent.click(within(row).getByRole("button", { name: `Anular orden Cashea ${order.order_number}` }));
+    openVoid();
+
+    const dialog = await screen.findByRole("alertdialog", { name: /Anular orden Cashea/ });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Devolución del cliente/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Abrir asistente de Devolución / Cambio" }));
+    const wizard = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    expect(within(wizard).getByRole("radio", { name: "La orden se canceló en Cashea" })).toBeChecked();
+    expect(casheaService.voidOrder).not.toHaveBeenCalled();
+
+    fireEvent.click(within(wizard).getByRole("button", { name: "Cancelar" }));
+    openVoid();
+    const rescue = await screen.findByRole("alertdialog", { name: /Anular orden Cashea/ });
+    fireEvent.click(within(rescue).getByRole("radio", { name: /Devolución del cliente/i }));
+    fireEvent.click(
+      within(rescue).getByRole("button", {
+        name: "Ya registré la devolución o cambio aparte: solo anular orden",
+      }),
+    );
+    const confirm = within(rescue).getByRole("button", { name: "Solo anular orden" });
+    const note = within(rescue).getByRole("textbox", { name: "Nota" });
+    fireEvent.change(note, { target: { value: "   " } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(note, { target: { value: " Cambio registrado por el empleado. " } });
+    fireEvent.click(confirm);
+
+    await vi.waitFor(() =>
+      expect(casheaService.voidOrder).toHaveBeenCalledExactlyOnceWith(order.business_id, {
+        orderId: order.id,
+        reason: "customer_return",
+        note: "Cambio registrado por el empleado.",
+      }),
+    );
+    expect(casheaService.processReturn).not.toHaveBeenCalled();
+    expect(returnsService.processReturn).not.toHaveBeenCalled();
+  });
+
   it("omite Cupón de cuota inicial cuando es cero pero mantiene Por cobrar Cashea al anular", async () => {
     const { row } = await renderCashea("pending");
 
@@ -1096,6 +1137,109 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
     expect(await within(dialog).findByText("Precio histórico")).toBeInTheDocument();
     expect(within(dialog).getAllByText("$50.00").length).toBeGreaterThanOrEqual(1);
     expect(within(dialog).queryByText("$75.00")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "replace_cash",
+      "Cambio o devolución parcial pagando diferencia de contado",
+      "Cobrar al cliente en caja",
+      "$5.00",
+      500,
+    ],
+    [
+      "replace_cashea",
+      "Cambio o devolución parcial con una nueva Orden Cashea",
+      "Entregar al cliente en caja",
+      "$10.00",
+      1000,
+    ],
+  ])("confirma el reemplazo %s con el movimiento real en caja", async (mode, label, action, usd, ves) => {
+    vi.mocked(transactionsService.getSaleLines).mockResolvedValueOnce([
+      {
+        id: "tx-1",
+        product_id: "kept",
+        quantity: 1,
+        price_usd: 25,
+        products: { code: "RET-01", description: "Par retenido" },
+      },
+      {
+        id: "tx-2",
+        product_id: "returned",
+        quantity: 1,
+        price_usd: 25,
+        products: { code: "DEV-01", description: "Par devuelto" },
+      },
+    ]);
+    vi.mocked(exchangeRatesService.getCurrent).mockResolvedValue({ rate: 100 } as never);
+    vi.mocked(cashClosesService.getAll).mockResolvedValue([]);
+
+    const { row } = await renderCashea("pending");
+    fireEvent.click(
+      within(row).getByRole("button", { name: `Devolución / Cambio de la orden Cashea ${order.order_number}` }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: /Devolución \/ Cambio · Orden 6400685/ });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "La orden se canceló en Cashea" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continuar" }));
+    expect(within(dialog).getByRole("radio", { name: "Devolución total" })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("radio", { name: label }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Conservar RET-01" }));
+    fireEvent.change(within(dialog).getByLabelText("Nota obligatoria"), {
+      target: { value: "El cliente conserva un par" },
+    });
+
+    const review = within(dialog).getByRole("button", { name: "Revisar confirmación" });
+    if (mode === "replace_cashea") {
+      expect(review).toBeDisabled();
+      const readText = vi.fn().mockResolvedValue("Orden 9900123 Factura F-22 Total $25 Cobrar hoy $10 Financiado $15");
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+      try {
+        await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Pegar resumen" })));
+      } finally {
+        if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+        else Reflect.deleteProperty(navigator, "clipboard");
+      }
+      expect(within(dialog).getByLabelText("Inicial")).toHaveValue("10.00");
+    }
+
+    expect(review).toBeEnabled();
+    fireEvent.click(review);
+    const cashSection = within(dialog).getByLabelText("Movimiento real en caja");
+    expect(cashSection).toHaveTextContent(action);
+    expect(cashSection).toHaveTextContent(usd);
+    expect(cashSection).toHaveTextContent(formatCurrencyVES(ves));
+    expect(
+      within(dialog).getByText(mode === "replace_cash" ? "Nueva Venta de contado" : "Inicial de la nueva Orden Cashea"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirmar cambio" }));
+    const newCashea =
+      mode === "replace_cashea"
+        ? {
+            order_number: "9900123",
+            invoice_number: "F-22",
+            total_usd: 25,
+            paid_today_usd: 10,
+            financed_usd: 15,
+          }
+        : undefined;
+    await vi.waitFor(() =>
+      expect(casheaService.processReturn).toHaveBeenCalledExactlyOnceWith(order.business_id, {
+        orderId: order.id,
+        mode,
+        exchangeRate: 100,
+        note: "El cliente conserva un par",
+        useOrderTotalCredit: false,
+        returnedItems: [
+          { product_id: "kept", quantity: 1 },
+          { product_id: "returned", quantity: 1 },
+        ],
+        newItems: [{ product_id: "kept", quantity: 1, price_usd: 25, price_ves: 2500 }],
+        ...(newCashea ? { newCashea } : {}),
+      }),
+    );
+    expect(returnsService.processReturn).not.toHaveBeenCalled();
   });
 
   it("muestra ajuste visible cuando difiere el total de la Orden Cashea y la Venta y envía useOrderTotalCredit=true", async () => {
