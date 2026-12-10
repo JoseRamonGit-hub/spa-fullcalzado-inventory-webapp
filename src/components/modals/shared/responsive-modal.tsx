@@ -56,7 +56,9 @@ export function ResponsiveModal({
       <DialogContent
         className={cn(
           "grid grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0",
-          isMobile ? "max-h-[90dvh] w-screen max-w-none rounded-none" : "max-h-[90dvh]",
+          isMobile
+            ? "max-h-[90dvh] w-screen max-w-none rounded-none"
+            : "max-h-[90dvh] transition-[max-width] duration-150 ease-out motion-reduce:transition-none",
           !isMobile && dialogClassName,
         )}
         animationClassName={

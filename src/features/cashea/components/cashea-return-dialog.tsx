@@ -3,7 +3,7 @@ import { ArrowLeft, Check, IterationCcw } from "lucide-react";
 import { toast } from "sonner";
 import { COMPACT_FIELD_LABEL_CLASS_NAME } from "@/components/forms/field-wrapper";
 import { ReturnMovementBadge } from "@/components/modals/return-modal/components/return-movement-badge";
-import { ConfirmationAmounts } from "@/components/modals/shared/confirmation-amounts";
+import { ConfirmationAmounts, type ConfirmationAmountRow } from "@/components/modals/shared/confirmation-amounts";
 import {
   ConfirmDialogLineRow,
   ConfirmDialogLineTable,
@@ -23,6 +23,7 @@ import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { CasheaOrder, CasheaReturnMode } from "@/types";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend, formatInteger } from "@/utils/formatters";
+import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
 import {
   addProductToCasheaReturnItems,
   buildInitialCasheaReturnItems,
@@ -57,49 +58,43 @@ const ORDER_STATUS_OPTIONS: readonly (RadioCardOption & { value: CasheaReturnOrd
   {
     value: "live",
     label: "La orden sigue vigente en Cashea",
-    description: "Conserva la cuenta por cobrar pendiente y registra un cambio o devolución parcial.",
+    description: "Mantiene el monto financiado; cambio o devolución parcial.",
   },
   {
     value: "canceled",
     label: "La orden se canceló en Cashea",
-    description: "Anula la cuenta por cobrar y registra la devolución total o el reemplazo en caja.",
+    description: "Anula el monto financiado; devolución total o reemplazo.",
   },
 ];
 
 const RETURN_MODES = [
-  {
-    value: "full_refund",
-    label: "Devolución total",
-    description: "Reintegra los productos al inventario y reembolsa la Inicial pagada en tienda.",
-  },
-  {
-    value: "replace_cash",
-    label: "Cambio o devolución parcial pagando diferencia de contado",
-    description: "Anula la orden anterior y genera una nueva Venta de contado por los productos que se lleva.",
-  },
-  {
-    value: "replace_cashea",
-    label: "Cambio o devolución parcial con una nueva Orden Cashea",
-    description: "Anula la orden anterior y vincula la nueva Orden Cashea por los productos de reemplazo.",
-  },
+  { value: "full_refund", label: "Devolución total" },
+  { value: "replace_cash", label: "Cambio o devolución parcial pagando diferencia de contado" },
+  { value: "replace_cashea", label: "Cambio o devolución parcial con una nueva Orden Cashea" },
 ] as const satisfies readonly (RadioCardOption & { value: CasheaReturnMode })[];
 
-const CASH_DIRECTION_STYLES: Record<CasheaReturnCashDirection, { strip: string; row: string }> = {
+const CASH_DIRECTION_STYLES: Record<CasheaReturnCashDirection, { text: string; row: string }> = {
   refund_to_customer: {
-    strip: "border-destructive/30 bg-destructive/8 text-destructive",
-    row: "bg-destructive/8 text-destructive",
+    text: "text-destructive",
+    row: "bg-destructive/[0.06] text-destructive",
   },
   collect_from_customer: {
-    strip: "border-success/30 bg-success/8 text-success",
-    row: "bg-success/8 text-success",
+    text: "text-success",
+    row: "bg-success/[0.06] text-success",
   },
   even: {
-    strip: "border-border bg-muted/40 text-foreground",
+    text: "text-foreground",
     row: "bg-muted/35 text-foreground",
   },
 };
 
 type CasheaReturnStep = "status" | "edit" | "confirm";
+
+const STEP_DIALOG_WIDTH: Record<CasheaReturnStep, string> = {
+  status: "sm:max-w-lg",
+  edit: "sm:max-w-[40rem]",
+  confirm: "sm:max-w-xl",
+};
 
 const WIZARD_STEPS: readonly { id: CasheaReturnStep; label: string }[] = [
   { id: "status", label: "Estado en Cashea" },
@@ -126,13 +121,18 @@ function formatSignedUsd(amount: number) {
   return formatCurrencyUSD(0);
 }
 
+function negateAmount(amount: number | null): number | null {
+  if (amount === null) return null;
+  return amount === 0 ? 0 : -amount;
+}
+
 function StepProgress({ current }: { current: CasheaReturnStep }) {
   const activeIndex = WIZARD_STEPS.findIndex((item) => item.id === current);
 
   return (
     <ol
       aria-label="Pasos del asistente"
-      className="bg-muted/35 flex items-center gap-2 border-t px-4 py-1.5 text-[11px] sm:px-5"
+      className="bg-muted/30 flex items-center gap-2 border-t px-4 py-1.5 text-[11px] sm:px-5"
     >
       {WIZARD_STEPS.map((item, index) => {
         const isCurrent = index === activeIndex;
@@ -147,7 +147,7 @@ function StepProgress({ current }: { current: CasheaReturnStep }) {
                 ? "text-primary font-semibold"
                 : isDone
                   ? "text-foreground font-medium"
-                  : "text-muted-foreground",
+                  : "text-muted-foreground font-normal",
             )}
           >
             {index > 0 && (
@@ -171,6 +171,39 @@ function StepProgress({ current }: { current: CasheaReturnStep }) {
         );
       })}
     </ol>
+  );
+}
+
+function OrderContextStrip({ order, isLiveOrder }: { order: CasheaOrder; isLiveOrder: boolean }) {
+  return (
+    <div className="-mx-4 -mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 text-xs sm:-mx-5 sm:px-5">
+      <span className="text-foreground font-medium">
+        {isLiveOrder ? "Orden vigente en Cashea" : "Orden cancelada en Cashea"}
+      </span>
+      <dl
+        aria-label="Resumen de la orden"
+        className="text-muted-foreground divide-border/70 flex flex-wrap items-baseline gap-y-0.5 divide-x"
+      >
+        <div className="inline-flex items-baseline gap-1 pr-2.5">
+          <dt>Total</dt>
+          <dd className="data-value text-foreground font-medium">{formatCurrencyUSD(order.total_usd)}</dd>
+        </div>
+        <div className="inline-flex items-baseline gap-1 px-2.5">
+          <dt>Inicial</dt>
+          <dd className="data-value text-foreground font-medium">{formatCurrencyUSD(order.paid_today_usd)}</dd>
+        </div>
+        <div className={cn("inline-flex items-baseline gap-1", order.initial_coupon_usd > 0 ? "px-2.5" : "pl-2.5")}>
+          <dt>Financiado</dt>
+          <dd className="data-value text-foreground font-semibold">{formatCurrencyUSD(order.financed_usd)}</dd>
+        </div>
+        {order.initial_coupon_usd > 0 && (
+          <div className="inline-flex items-baseline gap-1 pl-2.5">
+            <dt>Cupón inicial</dt>
+            <dd className="data-value text-foreground font-medium">{formatCurrencyUSD(order.initial_coupon_usd)}</dd>
+          </div>
+        )}
+      </dl>
+    </div>
   );
 }
 
@@ -203,6 +236,7 @@ export function CasheaReturnDialog({
   const [orderStatus, setOrderStatus] = useState(initialOrderStatus);
   const [mode, setMode] = useState<CasheaReturnMode>("full_refund");
   const [editedItems, setEditedItems] = useState<CasheaReturnDraftItem[] | null>(null);
+  const [isEditingReturnedItems, setIsEditingReturnedItems] = useState(false);
   const [exchangeItems, setExchangeItems] = useState<CasheaReturnDraftItem[]>([]);
   const [note, setNote] = useState("");
   const [submissionError, setSubmissionError] = useState<string | null>(null);
@@ -212,6 +246,8 @@ export function CasheaReturnDialog({
   const isReplacement = replacementMode !== null;
   const isCasheaReplacement = replacementMode === "replace_cashea";
   const returnedItems = editedItems ?? buildInitialCasheaReturnItems(originalLines, isLiveOrder);
+  const totalOriginalUnits = originalLines.reduce((sum, line) => sum + line.quantity, 0);
+  const totalReturnedUnits = returnedItems.reduce((sum, item) => sum + item.quantity, 0);
   const isExchange = (isLiveOrder || isReplacement) && exchangeItems.length > 0;
   const replacementOrderForm = useConfirmableCasheaOrderForm(
     isCasheaReplacement && isExchange ? getCasheaReturnItemsTotalUsd(exchangeItems) : null,
@@ -294,20 +330,96 @@ export function CasheaReturnDialog({
     );
   }
 
+  const requiresDirectReturnEditing =
+    evaluation.hasPriorReturns || originalLines.length === 0 || (isLiveOrder && totalOriginalUnits > 1);
+  const isReturnEditorOpen = requiresDirectReturnEditing || isEditingReturnedItems;
+  const showKeepAction = isReplacement && totalReturnedUnits > 1;
+
   const { cashActionLabelVes } = evaluation;
   const cashDirectionStyle = CASH_DIRECTION_STYLES[cashActionLabelVes ? "even" : evaluation.cashDirection];
   const showLiveCashPreview =
     step === "edit" && (!isReplacement || (isExchange && (!isCasheaReplacement || newCashea)));
 
+  const financedVes = exchangeRate.isReady ? convertUsdToVes(order.financed_usd, exchangeRate.value) : null;
+  const initialCouponVes =
+    evaluation.receivableVes !== null && financedVes !== null
+      ? fromCents(toCents(evaluation.receivableVes) - toCents(financedVes))
+      : null;
+  const netCashCreditUsd = fromCents(toCents(evaluation.creditUsd) - toCents(evaluation.receivableUsd));
+  const netCashCreditVes =
+    evaluation.creditVes !== null && evaluation.receivableVes !== null
+      ? fromCents(toCents(evaluation.creditVes) - toCents(evaluation.receivableVes))
+      : null;
+
+  const buildCanceledOrderBreakdown = (isSubRow: boolean): ConfirmationAmountRow[] => [
+    {
+      label: "Valor de lo devuelto",
+      usd: evaluation.itemsCreditUsd,
+      ves: evaluation.itemsCreditVes,
+      isSubRow,
+    },
+    ...(evaluation.useOrderTotalCredit
+      ? [
+          {
+            label: "Ajuste al total de la orden",
+            usd: evaluation.orderTotalAdjustmentUsd,
+            ves: evaluation.orderTotalAdjustmentVes,
+            isSubRow,
+          },
+        ]
+      : []),
+    {
+      label: "(-) Monto financiado anulado",
+      usd: negateAmount(order.financed_usd),
+      ves: negateAmount(financedVes),
+      isSubRow,
+    },
+    ...(order.initial_coupon_usd > 0
+      ? [
+          {
+            label: "(-) Cupón de cuota inicial anulado",
+            usd: negateAmount(order.initial_coupon_usd),
+            ves: negateAmount(initialCouponVes),
+            isSubRow,
+          },
+        ]
+      : []),
+  ];
+
+  const confirmationDetails: ConfirmationAmountRow[] = isLiveOrder
+    ? [
+        { label: "Valor de lo devuelto", usd: evaluation.itemsCreditUsd, ves: evaluation.itemsCreditVes },
+        ...(isExchange
+          ? [{ label: "Nueva compra", usd: evaluation.exchangeTotalUsd, ves: evaluation.exchangeTotalVes }]
+          : []),
+      ]
+    : isReplacement
+      ? [
+          { label: "Saldo a favor en caja", usd: netCashCreditUsd, ves: netCashCreditVes },
+          ...buildCanceledOrderBreakdown(true),
+          ...(newCashea
+            ? [
+                {
+                  label: "Inicial de la nueva orden",
+                  usd: newCashea.paid_today_usd,
+                  ves: evaluation.newPaidTodayVes,
+                },
+              ]
+            : [{ label: "Nueva compra", usd: evaluation.exchangeTotalUsd, ves: evaluation.exchangeTotalVes }]),
+        ]
+      : buildCanceledOrderBreakdown(false);
+
   const confirmFooterNote = !isReplacement ? (
     <p>
       {isLiveOrder
-        ? "La Orden Cashea sigue vigente y Cashea mantiene el saldo por pagar al Negocio."
+        ? "La orden sigue vigente en Cashea y su monto financiado no cambia."
         : evaluation.matchesOriginalSale
           ? order.initial_coupon_usd > 0
-            ? `Corresponde a la Inicial pagada por el cliente (excluye el Monto financiado de ${formatCurrencyUSD(order.financed_usd)} y el Cupón de cuota inicial de ${formatCurrencyUSD(order.initial_coupon_usd)}).`
-            : `Corresponde a la Inicial pagada por el cliente, separada del crédito bruto de los Productos (${formatCurrencyUSD(evaluation.itemsCreditUsd)}).`
-          : "Calculado como Por cobrar Cashea anulado menos el crédito de los Productos devueltos."}
+            ? "Corresponde a la Inicial pagada por el cliente (excluye el Monto financiado y el Cupón de cuota inicial anulados)."
+            : "Corresponde a la Inicial pagada por el cliente en la venta original."
+          : order.initial_coupon_usd > 0
+            ? "Calculado como el valor de lo devuelto menos el Monto financiado y el Cupón de cuota inicial anulados."
+            : "Calculado como el valor de lo devuelto menos el Monto financiado anulado."}
     </p>
   ) : undefined;
 
@@ -324,23 +436,26 @@ export function CasheaReturnDialog({
     ) : step === "edit" ? (
       <div className="flex w-full flex-col gap-2.5">
         {showLiveCashPreview && (
-          <div
-            className={cn(
-              "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-xs",
-              cashDirectionStyle.strip,
-            )}
-          >
-            <span className="font-medium">{evaluation.cashActionLabel}</span>
-            <span className="data-value font-bold">
-              {formatCurrencyUSD(evaluation.cashAmountUsd)}
-              {evaluation.cashAmountVes !== null && !cashActionLabelVes && (
-                <span className="ml-1.5 font-normal opacity-85">({formatCurrencyVES(evaluation.cashAmountVes)})</span>
-              )}
-            </span>
+          <div className="flex flex-col gap-1 border-b pb-2.5 text-xs">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <span className={cn("font-medium", cashDirectionStyle.text)}>{evaluation.cashActionLabel}</span>
+              <span className="flex items-baseline gap-1.5">
+                <span className={cn("data-value text-sm font-semibold", cashDirectionStyle.text)}>
+                  {formatCurrencyUSD(evaluation.cashAmountUsd)}
+                </span>
+                {evaluation.cashAmountVes !== null && !cashActionLabelVes && (
+                  <span className="data-value text-muted-foreground font-normal">
+                    ({formatCurrencyVES(evaluation.cashAmountVes)})
+                  </span>
+                )}
+              </span>
+            </div>
             {cashActionLabelVes && evaluation.cashAmountVes !== null && (
-              <div className="border-border/50 flex w-full justify-between gap-2 border-t pt-1">
-                <span className="font-medium">{cashActionLabelVes}</span>
-                <span className="data-value font-bold">{formatCurrencyVES(evaluation.cashAmountVes)}</span>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-muted-foreground font-medium">{cashActionLabelVes}</span>
+                <span className="data-value text-foreground font-semibold">
+                  {formatCurrencyVES(evaluation.cashAmountVes)}
+                </span>
               </div>
             )}
           </div>
@@ -418,13 +533,15 @@ export function CasheaReturnDialog({
       }
       headerExtra={<StepProgress current={step} />}
       description="Verifica el estado de la orden en Cashea antes de registrar la devolución o el cambio."
-      dialogClassName="sm:max-w-2xl"
+      dialogClassName={STEP_DIALOG_WIDTH[step]}
       avoidCloseFromOutsideClick={isSubmitting}
       avoidCloseFromEsc={isSubmitting}
-      bodyClassName="custom-scrollbar flex flex-col gap-3.5 px-4 py-4 sm:px-5 [&>*]:shrink-0"
+      bodyClassName="custom-scrollbar flex flex-col gap-3.5 px-4 py-3.5 sm:px-5 [&>*]:shrink-0"
       footerClassName="px-4 py-3 sm:px-5"
       footer={footer}
     >
+      {step === "edit" && <OrderContextStrip order={order} isLiveOrder={isLiveOrder} />}
+
       {priorReturnsQuery.isError && (
         <CasheaDialogWarning
           role="status"
@@ -453,28 +570,23 @@ export function CasheaReturnDialog({
                 ? "1 devolución o cambio previo"
                 : `${formatInteger(priorReturns.length)} devoluciones o cambios previos`}
             </strong>{" "}
-            vinculados. Verifica cuidadosamente los Productos que el cliente entrega ahora antes de confirmar.
+            vinculados. Verifica los Productos antes de confirmar.
           </p>
         </CasheaDialogWarning>
       )}
 
       {step === "status" ? (
         <>
-          <CasheaOrderSummary
-            order={order}
-            label="Datos de la Orden Cashea"
-            variant="card"
-            heading="Datos de la orden"
-            columns={2}
-          />
+          <CasheaOrderSummary order={order} label="Datos de la Orden Cashea" showInvoice={false} />
           <RadioCardGroup
-            label="¿Cuál es el estado de la orden en el panel de Cashea?"
+            label="Estado en el panel de Cashea"
             options={ORDER_STATUS_OPTIONS}
             value={orderStatus ?? ""}
             onValueChange={(value) => {
               if ((value === "live" || value === "canceled") && value !== orderStatus) {
                 setOrderStatus(value);
                 setEditedItems(null);
+                setIsEditingReturnedItems(false);
                 setExchangeItems([]);
               }
             }}
@@ -485,24 +597,16 @@ export function CasheaReturnDialog({
         </>
       ) : step === "edit" ? (
         <>
-          <CasheaOrderSummary
-            order={order}
-            label="Datos de la Orden Cashea"
-            variant="card"
-            heading="Datos de la orden"
-            columns={2}
-          />
-
           {orderStatus === "canceled" && (
             <RadioCardGroup
-              label="Modalidad de devolución"
+              label="Modalidad"
+              variant="list"
               options={RETURN_MODES}
               value={mode}
               onValueChange={(value) => {
                 const nextMode = RETURN_MODES.find((option) => option.value === value);
                 if (nextMode) setMode(nextMode.value);
               }}
-              layout="stack"
               compact
             />
           )}
@@ -519,8 +623,9 @@ export function CasheaReturnDialog({
           {evaluation.isFullRefundOfLiveOrder && (
             <CasheaDialogWarning role="status">
               <p>
-                Reduce los Productos a devolver para registrar una devolución parcial o agrega Productos de salida para
-                registrar un cambio.
+                {totalOriginalUnits > 1
+                  ? "Reduce los Productos a devolver para registrar una devolución parcial o agrega productos en Nueva compra para registrar un cambio."
+                  : "Agrega los productos en Nueva compra para registrar un cambio."}
               </p>
             </CasheaDialogWarning>
           )}
@@ -532,19 +637,16 @@ export function CasheaReturnDialog({
                 <strong className="data-value">{formatCurrencyUSD(order.total_usd)}</strong>) difiere del total de los
                 Productos de la Venta (
                 <strong className="data-value">{formatCurrencyUSD(evaluation.itemsCreditUsd)}</strong>
-                ).
-              </p>
-              <p>
-                Los renglones devueltos conservarán sus precios unitarios históricos y se aplicará un ajuste visible de{" "}
-                <strong className="data-value">{formatSignedUsd(evaluation.orderTotalAdjustmentUsd)}</strong> al crédito
-                total para cuadrar al centavo con la Inicial.
+                ). Se aplicará un ajuste de{" "}
+                <strong className="data-value">{formatSignedUsd(evaluation.orderTotalAdjustmentUsd)}</strong> para
+                cuadrar con la Inicial.
               </p>
             </CasheaDialogWarning>
           )}
 
           {saleLinesQuery.isPending ? (
             <div role="status" className="bg-card overflow-hidden rounded-md border">
-              <div className="bg-muted/60 operational-label text-muted-foreground flex min-h-8 items-center border-b px-3">
+              <div className="bg-muted/50 operational-label text-muted-foreground flex min-h-8 items-center border-b px-3">
                 Productos a devolver
               </div>
               <div className="flex flex-col gap-2.5 p-3">
@@ -563,18 +665,20 @@ export function CasheaReturnDialog({
               onChange={setEditedItems}
               originalLines={originalLines}
               preserveHistoricalPrices={isLiveOrder}
+              isEditing={isReturnEditorOpen}
+              onEditingChange={requiresDirectReturnEditing ? undefined : setIsEditingReturnedItems}
               onRestore={editedItems !== null && originalLines.length > 0 ? () => setEditedItems(null) : undefined}
-              onKeepItem={isReplacement ? keepItem : undefined}
+              onKeepItem={showKeepAction ? keepItem : undefined}
               replacementItems={exchangeItems}
             />
           )}
 
           {(isLiveOrder || isReplacement) && (
-            <CasheaReturnItemsEditor items={exchangeItems} onChange={setExchangeItems} isReplacement={isReplacement} />
+            <CasheaReturnItemsEditor items={exchangeItems} onChange={setExchangeItems} />
           )}
 
           {isCasheaReplacement && (
-            <div className="bg-card rounded-md border p-3">
+            <div className="bg-card rounded-md border p-3.5">
               <CasheaOrderFormCard
                 title="Nueva Orden Cashea"
                 orderForm={replacementOrderForm}
@@ -603,73 +707,7 @@ export function CasheaReturnDialog({
 
           <ConfirmationAmounts
             aria-label="Movimiento real en caja"
-            details={[
-              {
-                label: "Crédito bruto de Productos",
-                usd: evaluation.itemsCreditUsd,
-                ves: evaluation.itemsCreditVes,
-              },
-              ...(evaluation.useOrderTotalCredit
-                ? [
-                    {
-                      label: "Ajuste al total de la Orden Cashea",
-                      usd: evaluation.orderTotalAdjustmentUsd,
-                      ves: evaluation.orderTotalAdjustmentVes,
-                    },
-                    {
-                      label: "Crédito total de la Devolución",
-                      usd: evaluation.creditUsd,
-                      ves: evaluation.creditVes,
-                    },
-                  ]
-                : []),
-              ...(isLiveOrder
-                ? isExchange
-                  ? [
-                      {
-                        label: "Total de Productos de salida",
-                        usd: evaluation.exchangeTotalUsd,
-                        ves: evaluation.exchangeTotalVes,
-                      },
-                    ]
-                  : []
-                : [
-                    ...(isReplacement
-                      ? [
-                          {
-                            label: "Inicial cobrada en la orden anterior",
-                            usd: order.paid_today_usd,
-                            ves: null,
-                          },
-                        ]
-                      : []),
-                    {
-                      label:
-                        order.initial_coupon_usd > 0
-                          ? `Por cobrar Cashea anulado (Financiado + Cupón inicial ${formatCurrencyUSD(order.initial_coupon_usd)})`
-                          : "Por cobrar Cashea anulado",
-                      usd: evaluation.receivableUsd,
-                      ves: evaluation.receivableVes,
-                    },
-                  ]),
-              ...(newCashea
-                ? [
-                    {
-                      label: "Inicial de la nueva Orden Cashea",
-                      usd: newCashea.paid_today_usd,
-                      ves: evaluation.newPaidTodayVes,
-                    },
-                  ]
-                : replacementMode === "replace_cash"
-                  ? [
-                      {
-                        label: "Nueva Venta de contado",
-                        usd: evaluation.exchangeTotalUsd,
-                        ves: evaluation.exchangeTotalVes,
-                      },
-                    ]
-                  : []),
-            ]}
+            details={confirmationDetails}
             totalClassName={cn("text-sm leading-tight", cashDirectionStyle.row)}
             total={{
               label: evaluation.cashActionLabel,
@@ -685,21 +723,14 @@ export function CasheaReturnDialog({
             rate={exchangeRate.isReady ? exchangeRate.displayValue : null}
           />
 
-          <ConfirmedCasheaReturnItems items={returnedItems} kind="entry" title="Productos a devolver" />
-          {isExchange && (
-            <ConfirmedCasheaReturnItems
-              items={exchangeItems}
-              kind="exit"
-              title={isReplacement ? "Productos de la nueva Venta" : "Productos de salida"}
-            />
-          )}
+          <ConfirmedCasheaReturnItems returnedItems={returnedItems} exchangeItems={isExchange ? exchangeItems : []} />
+
           {newCashea && (
             <CasheaDialogSummary
               variant="card"
               heading="Nueva Orden Cashea"
               headingRight="USD"
               label="Nueva Orden Cashea"
-              columns={2}
               rows={[
                 { label: "N° de orden", value: <CasheaOrderNumber value={newCashea.order_number} /> },
                 { label: "Factura", value: newCashea.invoice_number },
@@ -710,10 +741,10 @@ export function CasheaReturnDialog({
           )}
 
           {note.trim() && (
-            <div className="bg-muted/25 rounded-md border px-3 py-2 text-xs break-words whitespace-pre-wrap">
+            <p className="text-xs break-words whitespace-pre-wrap">
               <span className="text-muted-foreground font-medium">Nota: </span>
               {note.trim()}
-            </div>
+            </p>
           )}
 
           {hasTodayCashClose && (
@@ -733,37 +764,40 @@ export function CasheaReturnDialog({
 }
 
 function ConfirmedCasheaReturnItems({
-  items,
-  kind,
-  title,
+  returnedItems,
+  exchangeItems,
 }: {
-  items: readonly CasheaReturnDraftItem[];
-  kind: "entry" | "exit";
-  title: string;
+  returnedItems: readonly CasheaReturnDraftItem[];
+  exchangeItems: readonly CasheaReturnDraftItem[];
 }) {
-  const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
+  const entryUnits = returnedItems.reduce((sum, item) => sum + item.quantity, 0);
+  const exitUnits = exchangeItems.reduce((sum, item) => sum + item.quantity, 0);
+  const hasExit = exchangeItems.length > 0;
+  const rows = [
+    ...returnedItems.map((item) => ({ ...item, kind: "entry" as const })),
+    ...exchangeItems.map((item) => ({ ...item, kind: "exit" as const })),
+  ];
+
+  const summaryCount = hasExit
+    ? `${formatInteger(entryUnits)} entrada · ${formatInteger(exitUnits)} salida`
+    : `${formatInteger(entryUnits)} ${entryUnits === 1 ? "unidad" : "unidades"}`;
 
   return (
     <section className="bg-card overflow-hidden rounded-md border">
-      <div className="bg-muted/60 flex min-h-8 items-center justify-between gap-2 border-b px-3">
-        <div className="flex items-center gap-2">
-          <ReturnMovementBadge kind={kind} />
-          <h3 className="operational-label text-muted-foreground">{title}</h3>
-        </div>
-        <span className="tabular-value text-muted-foreground text-xs">
-          {formatInteger(totalUnits)} {totalUnits === 1 ? "unidad" : "unidades"}
-        </span>
+      <div className="bg-muted/50 flex min-h-8 items-center justify-between gap-2 border-b px-3">
+        <h3 className="operational-label text-muted-foreground">Productos</h3>
+        <span className="tabular-value text-muted-foreground text-xs">{summaryCount}</span>
       </div>
-      <div className="custom-scrollbar overflow-auto text-xs sm:max-h-44 [&_td]:px-2 [&_td]:py-1.5 sm:[&_td]:px-3 [&_th]:py-1.5 max-sm:[&_th]:px-2">
+      <div className="custom-scrollbar overflow-auto text-xs sm:max-h-48 [&_td]:px-2 [&_td]:py-1.5 sm:[&_td]:px-3 [&_th]:py-1.5 max-sm:[&_th]:px-2">
         <ConfirmDialogLineTable
           header={
             <>
+              <TableHead scope="col" className="hidden sm:table-cell">
+                Movimiento
+              </TableHead>
               <TableHead scope="col">Producto</TableHead>
               <TableHead scope="col" className="text-right">
                 Cant.
-              </TableHead>
-              <TableHead scope="col" className="text-right">
-                Precio unit.
               </TableHead>
               <TableHead scope="col" className="text-right">
                 Importe USD
@@ -771,16 +805,19 @@ function ConfirmedCasheaReturnItems({
             </>
           }
         >
-          {items.map((item) => (
-            <ConfirmDialogLineRow key={`${item.productId}:${item.unitPriceUsd}`}>
+          {rows.map((item) => (
+            <ConfirmDialogLineRow key={`${item.kind}:${item.productId}:${item.unitPriceUsd}`}>
+              <td className="hidden align-middle whitespace-nowrap sm:table-cell">
+                <ReturnMovementBadge kind={item.kind} />
+              </td>
               <td className="min-w-0 align-middle">
                 <ModalProductIdentity code={item.code} description={item.description} />
+                <div className="mt-1 sm:hidden">
+                  <ReturnMovementBadge kind={item.kind} />
+                </div>
               </td>
-              <td className="tabular-value text-right align-middle font-semibold">{item.quantity}</td>
-              <td className="data-value text-right align-middle whitespace-nowrap">
-                {formatCurrencyUSD(item.unitPriceUsd)}
-              </td>
-              <td className="data-value text-right align-middle font-semibold whitespace-nowrap">
+              <td className="tabular-value text-right align-middle font-medium">{item.quantity}</td>
+              <td className="data-value text-right align-middle font-medium whitespace-nowrap">
                 {formatCurrencyUSD(getCasheaReturnLineTotalUsd(item))}
               </td>
             </ConfirmDialogLineRow>

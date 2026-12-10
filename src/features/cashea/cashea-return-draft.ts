@@ -23,7 +23,7 @@ export type CasheaReturnDraftItem = {
 
 export type CasheaReturnCashDirection = "refund_to_customer" | "collect_from_customer" | "even";
 export type CasheaReturnOrderStatus = "live" | "canceled";
-type CashActionLabel = "Entregar al cliente en caja" | "Cobrar al cliente en caja" | "Sin movimiento en caja";
+type CashActionLabel = "Tienda devuelve" | "Cliente paga" | "Sin movimiento en caja";
 
 export function getCasheaReplacementMode(mode: CasheaReturnMode, orderStatus: CasheaReturnOrderStatus = "canceled") {
   return orderStatus === "canceled" && mode !== "full_refund" ? mode : null;
@@ -237,10 +237,10 @@ function getCashPresentation(cashDeltaSign: number): {
   cashActionLabel: CasheaReturnDraftEvaluation["cashActionLabel"];
 } {
   if (cashDeltaSign < 0) {
-    return { cashDirection: "refund_to_customer", cashActionLabel: "Entregar al cliente en caja" };
+    return { cashDirection: "refund_to_customer", cashActionLabel: "Tienda devuelve" };
   }
   if (cashDeltaSign > 0) {
-    return { cashDirection: "collect_from_customer", cashActionLabel: "Cobrar al cliente en caja" };
+    return { cashDirection: "collect_from_customer", cashActionLabel: "Cliente paga" };
   }
   return { cashDirection: "even", cashActionLabel: "Sin movimiento en caja" };
 }

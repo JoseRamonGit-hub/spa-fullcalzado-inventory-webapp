@@ -123,11 +123,11 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
 
             <footer aria-label="Resumen de la devolución" className="border-t">
               <div className="bg-muted/10 grid grid-cols-4 divide-x">
-                <SummaryCell label={order ? "Crédito bruto de Productos" : "Crédito"}>
+                <SummaryCell label="Valor de lo devuelto">
                   <CurrencyPair usd={credit.usd} ves={credit.ves} />
                 </SummaryCell>
 
-                <SummaryCell label={sale ? "Total de la Venta de reemplazo" : "Nueva compra"}>
+                <SummaryCell label="Nueva compra">
                   {sale || data.transactions.length > 0 ? (
                     <CurrencyPair usd={purchase.usd} ves={purchase.ves} />
                   ) : (
@@ -135,7 +135,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                   )}
                 </SummaryCell>
 
-                <SummaryCell label={order ? "Movimiento en caja" : "Resultado"}>
+                <SummaryCell label="Resultado">
                   <p className="text-foreground mt-1 text-xs font-medium">{outcome.label}</p>
                   <CurrencyPair usd={outcome.usd} ves={outcome.ves} className={outcome.className} />
                 </SummaryCell>
@@ -149,7 +149,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
 
               {adjustment && (
                 <div className="bg-muted/15 grid grid-cols-2 divide-x border-t">
-                  <SummaryCell label="Ajuste al total de la Orden Cashea">
+                  <SummaryCell label="Ajuste al total de la orden">
                     <CurrencyPair usd={adjustment.usd} ves={adjustment.ves} />
                   </SummaryCell>
                   <SummaryCell label="Crédito registrado">

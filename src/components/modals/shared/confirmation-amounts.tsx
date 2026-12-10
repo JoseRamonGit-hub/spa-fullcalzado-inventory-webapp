@@ -6,6 +6,7 @@ export type ConfirmationAmountRow = {
   label: string;
   usd: number | null;
   ves: number | null;
+  isSubRow?: boolean;
 };
 
 export function ConfirmationAmounts({
@@ -52,16 +53,32 @@ export function ConfirmationAmounts({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-border/60 divide-y">
+        <tbody className="divide-border/50 divide-y">
           {details.map((row) => (
             <tr key={row.label}>
-              <th scope="row" className="px-3 py-1.5 text-left font-normal">
+              <th
+                scope="row"
+                className={cn(
+                  "text-muted-foreground py-1.5 text-left font-normal",
+                  row.isSubRow ? "pr-3 pl-6 text-[11px]" : "px-3",
+                )}
+              >
                 {row.label}
               </th>
-              <td className="data-value px-2 py-1.5 text-right whitespace-nowrap">
+              <td
+                className={cn(
+                  "data-value px-2 py-1.5 text-right font-normal whitespace-nowrap",
+                  row.isSubRow ? "text-muted-foreground text-[11px]" : "text-foreground",
+                )}
+              >
                 {row.usd === null ? "—" : formatCurrencyUSD(row.usd)}
               </td>
-              <td className="data-value text-muted-foreground border-l px-3 py-1.5 text-right font-normal whitespace-nowrap">
+              <td
+                className={cn(
+                  "data-value text-muted-foreground border-l px-3 py-1.5 text-right font-normal whitespace-nowrap",
+                  row.isSubRow && "text-[11px]",
+                )}
+              >
                 {row.ves === null ? "—" : formatCurrencyVES(row.ves)}
               </td>
             </tr>
@@ -69,12 +86,12 @@ export function ConfirmationAmounts({
           {totalRows.map((row, index) => (
             <tr
               key={`${row.label}-${index}`}
-              className={cn(index === 0 && "border-t-foreground/30 border-t", "font-semibold", totalClassName)}
+              className={cn(index === 0 && "border-t-foreground/25 border-t", "font-semibold", totalClassName)}
             >
               <th scope="row" className="px-3 py-2 text-left font-semibold">
                 {row.label}
               </th>
-              <td className="data-value px-2 py-2 text-right whitespace-nowrap">
+              <td className="data-value px-2 py-2 text-right font-semibold whitespace-nowrap">
                 {row.usd === null ? "—" : formatCurrencyUSD(row.usd)}
               </td>
               <td className="data-value border-l px-3 py-2 text-right font-semibold whitespace-nowrap">

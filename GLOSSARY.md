@@ -50,6 +50,18 @@ Operación que recibe uno o más Productos entregados previamente y reconoce su 
 **Cambio**:
 Devolución que entrega uno o más Productos de reemplazo y puede generar una diferencia monetaria.
 
+**Valor de lo devuelto**:
+Importe de los Productos que el cliente devuelve en una Devolución o Cambio y que se acredita a su favor.
+_Avoid_: Crédito bruto de Productos
+
+**Nueva compra**:
+Importe de los Productos que la tienda entrega al cliente en un Cambio o reemplazo.
+_Avoid_: Total de Productos de salida, Total de la Venta de reemplazo
+
+**Resultado de devolución**:
+Saldo final en caja tras una Devolución o Cambio: «Tienda devuelve», «Cliente paga», «Cambio exacto» o «Sin movimiento en caja».
+_Avoid_: Entregar al cliente en caja, Cobrar al cliente en caja
+
 **Operación facturada**:
 Venta o Cambio que entrega Productos y aporta sus importes brutos al Total facturado. Una devolución sin reemplazo no es una Operación facturada.
 _Avoid_: Renglón de venta, transacción
@@ -59,7 +71,7 @@ Suma bruta de las ventas registradas durante un período, sin descontar devoluci
 _Avoid_: Ganancia, ingreso neto
 
 **Total producido**:
-Cifra real resultante en caja durante un período, después de aplicar al Total facturado los créditos de devoluciones, las diferencias generadas por Cambios, lo que quedó Por cobrar Cashea y el Cashea anulado por devolución.
+Cifra real resultante en caja durante un período, después de aplicar al Total facturado los créditos de devoluciones, las diferencias generadas por Cambios, el Monto financiado (más Cupón de cuota inicial) de las Ventas Cashea y el Cashea anulado por devolución.
 _Avoid_: Total facturado, ganancia
 
 **Ticket promedio**:
@@ -80,16 +92,17 @@ Importe que el cliente paga directamente a la tienda al realizar una Venta Cashe
 _Avoid_: Cobrado hoy, anticipo
 
 **Monto financiado**:
-Parte de una Venta Cashea que Cashea adeuda a la tienda. Es una Cuenta por cobrar Cashea, no dinero en caja.
+Parte de una Venta Cashea que Cashea financia y adeuda a la tienda, fuera de caja. Es el término visible en tablas, resúmenes, modales y cierres de caja.
+_Avoid_: Por cobrar Cashea
+
+**Cupón de cuota inicial**:
+Parte de un cupón de Cashea aplicada a la cuota inicial que Cashea reembolsa a la tienda junto con el Monto financiado, sin descuento por adelanto. Se muestra solo cuando es mayor que cero.
 
 **Cuenta por cobrar Cashea**:
-Monto financiado de una Orden Cashea mientras Cashea no lo haya depositado. Estados: Pendiente, Cobrada, Anulada. El estado indica si Cashea ya depositó esa orden a la tienda y es independiente del estado de la orden en el panel de Cashea.
-
-**Por cobrar Cashea**:
-Importe que el cierre de caja muestra como «Monto financiado». Suma el Monto financiado más el cupón de cuota inicial de las Órdenes Cashea no anuladas de las Ventas del período, aunque Cashea las deposite después. Se descuenta del Total producido. También cuenta la orden anulada por «Devolución del cliente»: su compensación se registra el día de la anulación (Cashea anulado por devolución).
+Saldo de una Orden Cashea que Cashea adeuda a la tienda (Monto financiado más Cupón de cuota inicial, si existe) mientras no haya sido depositado. Estados: Pendiente, Cobrada, Anulada. El estado indica si Cashea ya depositó esa orden y es independiente del estado de la orden en el panel de Cashea.
 
 **Cashea anulado por devolución**:
-Etiqueta del cierre de caja: suma del Monto financiado más el cupón de cuota inicial de las Órdenes Cashea anuladas ese día con el motivo «Devolución del cliente», valorada en bolívares a la tasa del día de la anulación. Se suma al Total producido para compensar que la Devolución resta el crédito completo aunque de caja solo salió el reembolso de la Inicial.
+Suma del Monto financiado y el Cupón de cuota inicial de las Órdenes Cashea anuladas ese día con el motivo «Devolución del cliente», valorada en bolívares a la tasa del día de la anulación. Se suma al Total producido del cierre de caja para compensar que la Devolución resta el valor completo aunque de caja solo salió el reembolso de la Inicial.
 
 **Depósito Cashea**:
 Pago agrupado que Cashea hace a la tienda, en bolívares y neto de deducciones, por una o varias Órdenes Cashea.

@@ -229,11 +229,11 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci�
   fireEvent.click(row);
 
   const detail = screen.getByRole("region", { name: "Movimientos y resumen de la devolución" });
-  expect(within(detail).getByText("Crédito bruto de Productos")).toBeVisible();
+  expect(within(detail).getByText("Valor de lo devuelto")).toBeVisible();
   expect(within(detail).getAllByText("$45.00")).toHaveLength(2);
-  expect(within(detail).getByText("Movimiento en caja")).toBeVisible();
+  expect(within(detail).getByText("Resultado")).toBeVisible();
   expect(within(detail).getByText("$10.00")).toBeVisible();
-  expect(within(detail).getByText("Ajuste al total de la Orden Cashea")).toBeVisible();
+  expect(within(detail).getByText("Ajuste al total de la orden")).toBeVisible();
   expect(within(detail).getByText("$5.00")).toBeVisible();
   expect(within(detail).getByText("Crédito registrado")).toBeVisible();
   expect(within(detail).getByText("$50.00")).toBeVisible();

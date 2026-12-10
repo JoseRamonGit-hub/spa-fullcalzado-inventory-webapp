@@ -15,7 +15,7 @@ import { COMPACT_FIELD_LABEL_CLASS_NAME } from "@/components/forms/field-wrapper
 export type RadioCardOption = {
   value: string;
   label: string;
-  /** Descripción breve dentro de la tarjeta, debajo del título. */
+  /** Descripción breve dentro de la opción, debajo del título. */
   description?: string;
   /** Recordatorio de una línea bajo las opciones, solo mientras esta opción está elegida. */
   hint?: string;
@@ -28,6 +28,7 @@ type RadioCardGroupProps = {
   value: string;
   onValueChange: (value: string) => void;
   onBlur?: () => void;
+  variant?: "cards" | "list";
   layout?: "auto" | "stack";
   compact?: boolean;
   disabled?: boolean;
@@ -37,7 +38,7 @@ type RadioCardGroupProps = {
   className?: string;
 };
 
-/** Opciones de radio como tarjetas seleccionables coherentes con el sistema de formularios. */
+/** Opciones de radio como tarjetas o lista dividida coherente con el sistema de formularios. */
 export function RadioCardGroup({
   name,
   label,
@@ -45,6 +46,7 @@ export function RadioCardGroup({
   value,
   onValueChange,
   onBlur,
+  variant = "cards",
   layout = "auto",
   compact,
   disabled,
@@ -57,6 +59,7 @@ export function RadioCardGroup({
   const baseId = name ?? generatedId;
   const legendId = `${baseId}-legend`;
   const selectedHint = options.find((option) => option.value === value)?.hint;
+  const isList = variant === "list";
 
   return (
     // El legend queda fuera del flex: su margen lo separa de las opciones como el de un rótulo de campo compacto.
@@ -79,12 +82,50 @@ export function RadioCardGroup({
         onBlur={onBlur}
         disabled={disabled}
         required={required}
-        className={cn(layout === "auto" ? "sm:auto-cols-fr sm:grid-flow-col" : "grid-cols-1", compact && "gap-2")}
+        className={cn(
+          isList
+            ? "bg-card divide-border/60 gap-0 divide-y overflow-hidden rounded-md border"
+            : [layout === "auto" ? "sm:auto-cols-fr sm:grid-flow-col" : "grid-cols-1", compact && "gap-2"],
+        )}
       >
         {options.map((option) => {
           const itemId = `${baseId}-${option.value}`;
           const titleId = `${itemId}-title`;
           const descriptionId = `${itemId}-description`;
+          const isChecked = value === option.value;
+
+          if (isList) {
+            return (
+              <label
+                key={option.value}
+                htmlFor={itemId}
+                className={cn(
+                  "flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px] transition-colors",
+                  isChecked ? "bg-primary/[0.06] text-foreground" : "text-foreground/85 hover:bg-muted/40",
+                  disabled && "cursor-not-allowed opacity-50",
+                )}
+              >
+                <RadioGroupItem
+                  value={option.value}
+                  id={itemId}
+                  aria-labelledby={titleId}
+                  aria-describedby={option.description ? descriptionId : undefined}
+                  aria-invalid={isInvalid || undefined}
+                  className="shrink-0"
+                />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span id={titleId} className={cn("leading-snug", isChecked ? "font-medium" : "font-normal")}>
+                    {option.label}
+                  </span>
+                  {option.description && (
+                    <span id={descriptionId} className="text-muted-foreground text-xs leading-snug font-normal">
+                      {option.description}
+                    </span>
+                  )}
+                </span>
+              </label>
+            );
+          }
 
           return (
             <FieldLabel
@@ -109,7 +150,10 @@ export function RadioCardGroup({
                 />
                 {option.description ? (
                   <FieldContent className="gap-0.5">
-                    <FieldTitle id={titleId} className={cn(compact && "text-xs leading-snug")}>
+                    <FieldTitle
+                      id={titleId}
+                      className={cn(compact && "text-[13px] leading-snug", isChecked ? "font-semibold" : "font-medium")}
+                    >
                       {option.label}
                     </FieldTitle>
                     <FieldDescription id={descriptionId} className="text-xs leading-snug">
@@ -117,7 +161,9 @@ export function RadioCardGroup({
                     </FieldDescription>
                   </FieldContent>
                 ) : (
-                  <FieldTitle id={titleId}>{option.label}</FieldTitle>
+                  <FieldTitle id={titleId} className={isChecked ? "font-semibold" : "font-medium"}>
+                    {option.label}
+                  </FieldTitle>
                 )}
               </Field>
             </FieldLabel>

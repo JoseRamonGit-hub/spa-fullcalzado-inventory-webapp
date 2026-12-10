@@ -188,9 +188,13 @@ export function ConfirmDialogTableSection({ children, className }: ConfirmDialog
   );
 }
 
-export function ConfirmDialogLineTable({ header, children }: ConfirmDialogLineTableProps) {
+export function ConfirmDialogLineTable({
+  header,
+  children,
+  className,
+}: ConfirmDialogLineTableProps & { className?: string }) {
   return (
-    <table className="w-full">
+    <table className={cn("w-full", className)}>
       <thead className="bg-muted">
         <tr className="text-muted-foreground border-b">{header}</tr>
       </thead>
@@ -213,8 +217,8 @@ export function ConfirmDialogSummarySection({ children, className }: ConfirmDial
 
 export function ModalProductIdentity({ code, description }: ModalProductIdentityProps) {
   return (
-    <span className="block min-w-0 leading-snug [overflow-wrap:anywhere]">
-      <span className="product-code mr-2 uppercase">{code}</span>
+    <span className="block min-w-0 leading-snug break-words">
+      <span className="product-code mr-2 whitespace-nowrap uppercase">{code}</span>
       <span className="text-foreground">{description}</span>
     </span>
   );

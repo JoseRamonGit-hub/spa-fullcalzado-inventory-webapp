@@ -124,8 +124,8 @@ describe("movimiento en caja con un reemplazo", () => {
     ).toMatchObject({
       cashDeltaUsd: 0.01,
       cashDeltaVes: -0.03,
-      cashActionLabel: "Cobrar al cliente en caja",
-      cashActionLabelVes: "Entregar al cliente en caja",
+      cashActionLabel: "Cliente paga",
+      cashActionLabelVes: "Tienda devuelve",
       cashAmountVes: 0.03,
     });
   });
@@ -226,7 +226,7 @@ describe("buildInitialCasheaReturnItems y edición de productos", () => {
 });
 
 describe("evaluateCasheaReturnDraft", () => {
-  it("calcula el movimiento real en caja descontando Por cobrar Cashea y Cupón de cuota inicial", () => {
+  it("calcula el movimiento real en caja descontando Monto financiado y Cupón de cuota inicial", () => {
     const items = buildInitialCasheaReturnItems(originalLines);
 
     const evaluation = evaluateCasheaReturnDraft({
@@ -254,7 +254,7 @@ describe("evaluateCasheaReturnDraft", () => {
       cashAmountUsd: 36,
       cashAmountVes: 1800,
       cashDirection: "refund_to_customer",
-      cashActionLabel: "Entregar al cliente en caja",
+      cashActionLabel: "Tienda devuelve",
       hasPriorReturns: false,
       canProceedToConfirm: true,
       canSubmit: true,
@@ -351,7 +351,7 @@ describe("evaluateCasheaReturnDraft", () => {
       cashAmountUsd: 10,
       cashAmountVes: 1000,
       cashDirection: "collect_from_customer",
-      cashActionLabel: "Cobrar al cliente en caja",
+      cashActionLabel: "Cliente paga",
     });
 
     const evenEval = evaluateCasheaReturnDraft({

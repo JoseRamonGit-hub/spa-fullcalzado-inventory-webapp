@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Package, X } from "lucide-react";
 import { useProducts } from "@/features/inventory/hooks/useProductQueries";
 import { cn } from "@/lib/utils";
@@ -139,22 +139,55 @@ function SelectedProductChip({
   );
 }
 
+function getVerticalClipBounds(element: HTMLElement): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = window.innerHeight;
+  let current = element.parentElement;
+
+  while (current) {
+    const { overflowY } = window.getComputedStyle(current);
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "hidden" || overflowY === "clip") {
+      const rect = current.getBoundingClientRect();
+      top = Math.max(top, rect.top);
+      bottom = Math.min(bottom, rect.bottom);
+    }
+    current = current.parentElement;
+  }
+
+  return { top, bottom };
+}
+
+const DROPDOWN_PREFERRED_HEIGHT = 184;
+const DROPDOWN_MIN_HEIGHT = 96;
+
 function SearchDropdown({
   products,
   showPrice,
   allowInactive,
+  placement,
+  maxHeight,
   onMouseDown,
   onSelect,
 }: {
   products: Product[];
   showPrice: boolean;
   allowInactive: boolean;
+  placement: "bottom" | "top";
+  maxHeight: number | null;
   onMouseDown: () => void;
   onSelect: (productId: string) => void;
 }) {
   return (
-    <div className="bg-popover absolute top-full left-0 z-50 mt-1 w-full rounded-md border shadow-lg">
-      <CommandList className="max-h-44 overflow-y-auto">
+    <div
+      className={cn(
+        "bg-popover absolute left-0 z-50 w-full rounded-md border shadow-lg",
+        placement === "top" ? "bottom-full mb-1" : "top-full mt-1",
+      )}
+    >
+      <CommandList
+        className="max-h-44 overflow-y-auto"
+        style={maxHeight !== null ? { maxHeight: `${maxHeight}px` } : undefined}
+      >
         <CommandGroup>
           {products.map((product) => (
             <CommandItem
@@ -205,7 +238,12 @@ export function ProductSearch({
   const isSearchControlled = controlledSearchText !== undefined;
   const search = isSearchControlled ? controlledSearchText : internalSearch;
   const [open, setOpen] = useState(false);
+  const [dropdownLayout, setDropdownLayout] = useState<{
+    placement: "bottom" | "top";
+    maxHeight: number | null;
+  }>({ placement: "bottom", maxHeight: null });
   const skipBlurRef = useRef(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const commandRootRef = useRef<HTMLDivElement>(null);
 
   const productIndex = products ? getProductSearchIndex(products) : null;
@@ -285,6 +323,56 @@ export function ProductSearch({
     focusInput();
   }, [autoFocus, selectedProduct]);
 
+  const showDropdown = open && search.length > 0 && filteredProducts.length > 0;
+
+  useLayoutEffect(() => {
+    if (!showDropdown) return;
+
+    const updatePlacement = () => {
+      const anchor = anchorRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      if (rect.height === 0 && rect.width === 0) return;
+
+      const bounds = getVerticalClipBounds(anchor);
+      const spaceBelow = Math.max(0, bounds.bottom - rect.bottom - 8);
+      const spaceAbove = Math.max(0, rect.top - bounds.top - 8);
+      const placement = spaceBelow < DROPDOWN_PREFERRED_HEIGHT && spaceAbove > spaceBelow ? "top" : "bottom";
+      const available = placement === "top" ? spaceAbove : spaceBelow;
+      const maxHeight =
+        available > 0 && available < DROPDOWN_PREFERRED_HEIGHT
+          ? Math.max(DROPDOWN_MIN_HEIGHT, Math.floor(available))
+          : null;
+
+      setDropdownLayout((prev) =>
+        prev.placement === placement && prev.maxHeight === maxHeight ? prev : { placement, maxHeight },
+      );
+    };
+
+    updatePlacement();
+    window.addEventListener("resize", updatePlacement);
+    window.addEventListener("scroll", updatePlacement, true);
+    return () => {
+      window.removeEventListener("resize", updatePlacement);
+      window.removeEventListener("scroll", updatePlacement, true);
+    };
+  }, [showDropdown, filteredProducts.length]);
+
+  useEffect(() => {
+    if (!showDropdown) return;
+
+    const handleNativeKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (!anchorRef.current?.contains(event.target as Node)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    };
+
+    window.addEventListener("keydown", handleNativeKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", handleNativeKeyDown, { capture: true });
+  }, [showDropdown]);
+
   if (selectedProduct) {
     return (
       <div className={cn(SHELL_CLASS_NAME, className)}>
@@ -299,11 +387,9 @@ export function ProductSearch({
     );
   }
 
-  const showDropdown = open && search.length > 0 && filteredProducts.length > 0;
-
   return (
     <div className={cn(SHELL_CLASS_NAME, className)}>
-      <div className="relative">
+      <div ref={anchorRef} className="relative">
         <Command
           ref={commandRootRef}
           shouldFilter={false}
@@ -335,6 +421,8 @@ export function ProductSearch({
               products={filteredProducts}
               showPrice={showPrice}
               allowInactive={allowInactive}
+              placement={dropdownLayout.placement}
+              maxHeight={dropdownLayout.maxHeight}
               onMouseDown={() => {
                 skipBlurRef.current = true;
               }}
