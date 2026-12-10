@@ -26,8 +26,15 @@ export function PasteCasheaSummaryButton({ orderForm, disabled = false }: PasteC
   }
 
   return (
-    <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={pasteSummary}>
-      <PasteSummary aria-hidden="true" />
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      disabled={disabled}
+      onClick={pasteSummary}
+      className="text-primary hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/15 max-md:bg-primary/8 max-md:hover:bg-primary/14 max-md:active:bg-primary/15 max-md:dark:bg-primary/12 max-md:dark:hover:bg-primary/18 max-md:dark:active:bg-primary/20 h-7 gap-1.5 px-2 has-[>svg]:px-2"
+    >
+      <PasteSummary aria-hidden="true" className="size-3.5" />
       {LABEL}
     </Button>
   );

@@ -176,14 +176,7 @@ export function CasheaReturnItemsEditor({
                 <ConfirmDialogLineRow key={`${item.productId}:${item.unitPriceUsd}`}>
                   <td className="min-w-0 align-middle">
                     <ModalProductIdentity code={item.code} description={item.description} />
-                    <span
-                      className={cn(
-                        "mt-0.5 block text-[11px] leading-tight",
-                        item.priceSource === "catalog"
-                          ? "text-primary font-medium"
-                          : "text-muted-foreground font-normal",
-                      )}
-                    >
+                    <span className="text-muted-foreground mt-0.5 block text-[11px] leading-tight font-normal">
                       {item.priceSource === "historical" ? "Precio histórico" : "Precio catálogo"}
                     </span>
                   </td>
