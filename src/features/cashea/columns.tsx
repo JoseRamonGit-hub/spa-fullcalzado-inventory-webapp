@@ -1,5 +1,5 @@
 import { createColumnHelper, type Table } from "@tanstack/react-table";
-import { Ban, Check, Pencil, Undo2 } from "lucide-react";
+import { Ban, Check, IterationCcw, Pencil, Undo2 } from "lucide-react";
 import type { DataTableFeatures } from "@/types/table";
 import type { CasheaOrder } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ export type CasheaTableMeta = {
   onSelectOrders: (orders: CasheaOrder[], selected: boolean) => void;
   onCollectOrder: (order: CasheaOrder) => void;
   onAdjustOrder: (order: CasheaOrder) => void;
+  onReturnOrder: (order: CasheaOrder) => void;
   onVoidOrder: (order: CasheaOrder) => void;
   onRevertDeposit: (order: CasheaOrder) => void;
 };
@@ -222,6 +223,16 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
             onClick={() => meta.onAdjustOrder(order)}
           >
             <Pencil aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground hover:text-primary"
+            aria-label={`Devolución / Cambio de la ${orderLabel}`}
+            title="Devolución / Cambio"
+            onClick={() => meta.onReturnOrder(order)}
+          >
+            <IterationCcw aria-hidden="true" />
           </Button>
           <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
           <Button

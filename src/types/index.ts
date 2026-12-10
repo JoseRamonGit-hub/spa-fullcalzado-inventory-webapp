@@ -180,7 +180,7 @@ export type UnclosedCashCloseDay = {
 export type TransactionWithRelations = Transaction & {
   products: Pick<Product, "code" | "description">;
   users: Pick<User, "fullname">;
-  sales: { cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status">[] } | null;
+  sales: { cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">[] } | null;
 };
 
 export type InventoryMovementWithRelations = InventoryMovement & {
@@ -214,10 +214,27 @@ export type ReturnTransactionWithProduct = Transaction & {
   products: Pick<Product, "code" | "description">;
 };
 
+type ReturnCasheaOrder = Pick<
+  CasheaOrder,
+  "id" | "order_number" | "paid_today_usd" | "financed_usd" | "initial_coupon_usd" | "total_usd" | "void_exchange_rate"
+>;
+
+type ReturnReplacementSale = Pick<Tables<"sales">, "id" | "date"> & {
+  total_usd: number;
+  total_ves: number;
+  cashea_order:
+    | (Pick<CasheaOrder, "id" | "order_number" | "exchange_rate"> & {
+        original_paid_today_usd: number;
+      })
+    | null;
+};
+
 export type ReturnWithRelations = Return & {
   users: Pick<User, "fullname">;
   return_items: ReturnItemWithProduct[];
   transactions: ReturnTransactionWithProduct[];
+  origin_cashea_order: ReturnCasheaOrder | null;
+  replacement_sale: ReturnReplacementSale | null;
 };
 
 export type UpdateProductCatalogPayload = {
@@ -247,6 +264,8 @@ export type ProcessReturnPayload = {
   p_new_items?: PricedProductLineInput[] | null;
   p_exchange_rate: number;
   p_notes?: string;
+  p_origin_sale_id?: string;
+  p_pending_cashea_order_id?: string;
 };
 
 export type CasheaOrderInput = {
@@ -287,6 +306,37 @@ export type CasheaOrderAdjustment = {
   order: CasheaOrderInput;
   note: string;
 };
+
+export type CasheaReturnMode = "full_refund" | "replace_cash" | "replace_cashea";
+
+export type CasheaReturnedItemInput = {
+  product_id: string;
+  quantity: number;
+};
+
+export type ProcessCasheaReturnPayload = {
+  orderId: string;
+  mode: CasheaReturnMode;
+  returnedItems: CasheaReturnedItemInput[];
+  exchangeRate: number;
+  note: string;
+  newItems?: PricedProductLineInput[] | null;
+  newCashea?: CasheaOrderInput | null;
+  useOrderTotalCredit?: boolean;
+};
+
+export type ProcessCasheaReturnResult = {
+  return_id: string;
+  replacement_sale_id: string | null;
+  credit_usd: number;
+  credit_ves: number;
+  voided_receivable_usd: number;
+  voided_receivable_ves: number;
+  cash_delta_usd: number;
+  cash_delta_ves: number;
+};
+
+export type LinkedSaleReturnSummary = Pick<Return, "id" | "type" | "date" | "credit_usd">;
 
 export type CasheaSettings = {
   serviceFeePct: number;

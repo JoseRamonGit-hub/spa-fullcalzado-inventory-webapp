@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   Dialog,
   DialogContent,
@@ -14,9 +15,12 @@ import { ActiveBusinessContext } from "@/features/business/components/active-bus
 type ResponsiveModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  title: string;
+  title: ReactNode;
   description: string;
-  children: React.ReactNode;
+  headerMedia?: ReactNode;
+  headerSubtitle?: ReactNode;
+  headerExtra?: ReactNode;
+  children: ReactNode;
   avoidCloseFromOutsideClick?: boolean;
   avoidCloseFromEsc?: boolean;
   dialogClassName?: string;
@@ -24,7 +28,7 @@ type ResponsiveModalProps = {
   titleClassName?: string;
   bodyClassName?: string;
   footerClassName?: string;
-  footer: React.ReactNode;
+  footer: ReactNode;
 };
 
 export function ResponsiveModal({
@@ -32,6 +36,9 @@ export function ResponsiveModal({
   onOpenChange,
   title,
   description,
+  headerMedia,
+  headerSubtitle,
+  headerExtra,
   children,
   avoidCloseFromOutsideClick,
   avoidCloseFromEsc,
@@ -49,7 +56,9 @@ export function ResponsiveModal({
       <DialogContent
         className={cn(
           "grid grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0",
-          isMobile ? "max-h-[90dvh] w-screen max-w-none rounded-none" : "max-h-[90dvh]",
+          isMobile
+            ? "max-h-[90dvh] w-screen max-w-none rounded-none"
+            : "max-h-[90dvh] transition-[max-width] duration-150 ease-out motion-reduce:transition-none",
           !isMobile && dialogClassName,
         )}
         animationClassName={
@@ -60,11 +69,30 @@ export function ResponsiveModal({
         onInteractOutside={avoidCloseFromOutsideClick ? (e) => e.preventDefault() : undefined}
         onEscapeKeyDown={avoidCloseFromEsc ? (e) => e.preventDefault() : undefined}
       >
-        <DialogHeader className={cn("border-b px-4 pt-4 pb-2", headerClassName)}>
-          <DialogTitle className={cn("text-sm font-bold tracking-wide uppercase", titleClassName)}>{title}</DialogTitle>
-          <ActiveBusinessContext />
-          <DialogDescription className="sr-only text-xs">{description}</DialogDescription>
-        </DialogHeader>
+        <div className="border-b">
+          <DialogHeader
+            className={cn(
+              "px-4 pt-4 pb-2.5 text-left sm:px-5",
+              headerMedia && "flex-row items-center gap-3 pr-10",
+              headerClassName,
+            )}
+          >
+            {headerMedia}
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <DialogTitle className={cn("text-sm font-bold tracking-wide uppercase", titleClassName)}>
+                {title}
+              </DialogTitle>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <ActiveBusinessContext />
+                {headerSubtitle && (
+                  <span className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{headerSubtitle}</span>
+                )}
+              </div>
+              <DialogDescription className="sr-only text-xs">{description}</DialogDescription>
+            </div>
+          </DialogHeader>
+          {headerExtra}
+        </div>
         <DialogBody className={cn("min-h-0", isMobile && "px-4 py-3", bodyClassName)}>{children}</DialogBody>
         <DialogFooter className={footerClassName}>{footer}</DialogFooter>
       </DialogContent>

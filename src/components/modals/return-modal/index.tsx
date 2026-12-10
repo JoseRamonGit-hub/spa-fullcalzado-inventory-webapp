@@ -3,6 +3,7 @@ import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { useModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
 import { usePendingReturn } from "./hooks/use-pending-return";
 import { useSubmitReturn } from "./hooks/use-submit-return";
 import { ProductReturnForm } from "./components/product-return-form";
@@ -125,7 +126,6 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
         title="Devolución"
         description="Registra devoluciones o cambios de productos."
         dialogClassName="sm:max-w-4xl"
-        bodyClassName="md:overflow-y-hidden"
         avoidCloseFromOutsideClick
         avoidCloseFromEsc
         footer={
@@ -182,7 +182,7 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
             </Tabs>
           </header>
 
-          <article className="bg-card -mx-2 flex h-40 flex-col overflow-hidden rounded-md border md:h-64">
+          <article className="bg-card -mx-2 flex h-40 flex-col overflow-hidden rounded-md border md:h-56">
             <ReturnItemsPanel
               returnItems={returnItems}
               exchangeItems={exchangeItems}
@@ -190,6 +190,25 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
               onRemoveExchangeItem={removeExchangeItem}
             />
           </article>
+
+          <aside
+            role="note"
+            aria-label="Guía para compras con Cashea"
+            className="bg-muted/40 -mx-2 flex items-start gap-2.5 rounded-md border px-3 py-2 text-xs leading-snug"
+          >
+            <CasheaLogoIcon className="mt-0.5 size-4 shrink-0 rounded-[4px]" />
+            <div className="text-muted-foreground min-w-0 space-y-0.5">
+              <p className="text-foreground font-medium">¿Compra con Cashea?</p>
+              <p>
+                <strong className="text-foreground font-medium">Orden vigente:</strong> registra aquí el cambio o la
+                devolución parcial sin anular la Orden Cashea.
+              </p>
+              <p>
+                <strong className="text-foreground font-medium">Orden cancelada:</strong> un Administrador debe anular
+                la Orden Cashea por «Devolución del cliente» el mismo día; de caja solo se reembolsa la Inicial.
+              </p>
+            </div>
+          </aside>
         </section>
       </ResponsiveModal>
 

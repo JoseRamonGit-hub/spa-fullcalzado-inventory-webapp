@@ -85,7 +85,7 @@ function DayStateLabel({ state }: { state: DayCloseState }) {
         </span>
       );
     case "unclosed":
-      return state.hadSales ? (
+      return state.activity !== "none" ? (
         <span className="text-warning-foreground dark:text-warning inline-flex items-center gap-1.5">
           <span className="bg-warning size-1.5 shrink-0 rounded-full" aria-hidden="true" />
           Sin cierre
@@ -99,7 +99,7 @@ function DayStateLabel({ state }: { state: DayCloseState }) {
 const WARNING_TEXT_CLASS_NAME = "text-warning-foreground dark:text-warning font-medium";
 
 function dayCount(count: number) {
-  return count === 1 ? "1 día con ventas sin cerrar" : `${count} días con ventas sin cerrar`;
+  return count === 1 ? "1 día con actividad sin cerrar" : `${count} días con actividad sin cerrar`;
 }
 
 function lastCloseLabel(state: Extract<DayCloseState, { kind: "open" }>) {
@@ -184,14 +184,24 @@ function getRailContent(state: DayCloseState): RailContent {
           </>
         ),
       };
-    case "unclosed":
+    case "unclosed": {
+      const activityMessage =
+        state.activity === "sales"
+          ? "Tuvo ventas y no se cerró."
+          : state.activity === "returns"
+            ? "Tuvo devoluciones y no se cerró."
+            : state.activity === "cashea"
+              ? "Tuvo anulaciones Cashea y no se cerró."
+              : null;
+
       return {
-        result: state.hadSales ? (
-          <span className={WARNING_TEXT_CLASS_NAME}>Tuvo ventas y no se cerró.</span>
+        result: activityMessage ? (
+          <span className={WARNING_TEXT_CLASS_NAME}>{activityMessage}</span>
         ) : (
-          "Sin ventas ni cierre."
+          "Sin actividad ni cierre."
         ),
       };
+    }
   }
 }
 

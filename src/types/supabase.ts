@@ -446,6 +446,7 @@ export type Database = {
           service_fee_pct: number;
           status: Database["public"]["Enums"]["cashea_order_status"];
           total_usd: number;
+          void_exchange_rate: number | null;
           void_note: string | null;
           void_reason: Database["public"]["Enums"]["cashea_void_reason"] | null;
           voided_at: string | null;
@@ -476,6 +477,7 @@ export type Database = {
           service_fee_pct: number;
           status?: Database["public"]["Enums"]["cashea_order_status"];
           total_usd: number;
+          void_exchange_rate?: number | null;
           void_note?: string | null;
           void_reason?: Database["public"]["Enums"]["cashea_void_reason"] | null;
           voided_at?: string | null;
@@ -506,6 +508,7 @@ export type Database = {
           service_fee_pct?: number;
           status?: Database["public"]["Enums"]["cashea_order_status"];
           total_usd?: number;
+          void_exchange_rate?: number | null;
           void_note?: string | null;
           void_reason?: Database["public"]["Enums"]["cashea_void_reason"] | null;
           voided_at?: string | null;
@@ -782,6 +785,9 @@ export type Database = {
           exchange_rate: number;
           id: string;
           notes: string | null;
+          origin_cashea_order_id: string | null;
+          origin_sale_id: string | null;
+          replacement_sale_id: string | null;
           time: string;
           type: Database["public"]["Enums"]["return_types"];
           user_id: string;
@@ -797,6 +803,9 @@ export type Database = {
           exchange_rate: number;
           id?: string;
           notes?: string | null;
+          origin_cashea_order_id?: string | null;
+          origin_sale_id?: string | null;
+          replacement_sale_id?: string | null;
           time?: string;
           type: Database["public"]["Enums"]["return_types"];
           user_id: string;
@@ -812,6 +821,9 @@ export type Database = {
           exchange_rate?: number;
           id?: string;
           notes?: string | null;
+          origin_cashea_order_id?: string | null;
+          origin_sale_id?: string | null;
+          replacement_sale_id?: string | null;
           time?: string;
           type?: Database["public"]["Enums"]["return_types"];
           user_id?: string;
@@ -823,6 +835,27 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "businesses";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "returns_business_origin_cashea_order_fkey";
+            columns: ["business_id", "origin_cashea_order_id"];
+            isOneToOne: false;
+            referencedRelation: "cashea_orders";
+            referencedColumns: ["business_id", "id"];
+          },
+          {
+            foreignKeyName: "returns_business_origin_sale_fkey";
+            columns: ["business_id", "origin_sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["business_id", "id"];
+          },
+          {
+            foreignKeyName: "returns_business_replacement_sale_fkey";
+            columns: ["business_id", "replacement_sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["business_id", "id"];
           },
           {
             foreignKeyName: "returns_user_id_fkey";
@@ -1368,12 +1401,28 @@ export type Database = {
           total_ves: number;
         }[];
       };
+      process_cashea_return: {
+        Args: {
+          p_business_id: string;
+          p_exchange_rate: number;
+          p_mode: string;
+          p_new_cashea?: Json;
+          p_new_items?: Json;
+          p_note: string;
+          p_order_id: string;
+          p_returned_items: Json;
+          p_use_order_total_credit?: boolean;
+        };
+        Returns: Json;
+      };
       process_return: {
         Args: {
           p_business_id: string;
           p_exchange_rate?: number;
           p_new_items?: Json;
           p_notes?: string;
+          p_origin_sale_id?: string;
+          p_pending_cashea_order_id?: string;
           p_returned_items: Json;
           p_type: string;
         };

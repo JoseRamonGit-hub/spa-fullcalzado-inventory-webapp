@@ -177,6 +177,7 @@ describe("getCasheaOrderHistoryEvents", () => {
     attached_at: null,
     collected_at: null,
     deposit_id: null,
+    void_exchange_rate: null,
     void_note: null,
     void_reason: null,
     voided_at: null,

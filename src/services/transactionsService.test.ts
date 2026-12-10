@@ -39,6 +39,7 @@ describe("transactionsService", () => {
 
     await transactionsService.getAll("business-1");
 
+    expect(chain.select).toHaveBeenCalledWith(expect.stringContaining("void_reason"));
     expect(eq).toHaveBeenCalledWith("business_id", "business-1");
     expect(eq).toHaveBeenCalledWith("date", "2026-12-06");
     expect(chain.gte).not.toHaveBeenCalled();

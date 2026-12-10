@@ -60,8 +60,9 @@ export function getActiveCasheaOrder(transaction: Pick<TransactionWithRelations,
 type AttachCasheaOrderSource = Pick<TransactionWithRelations, "sale_id" | "return_id" | "date" | "sales">;
 
 /**
- * «Asociar orden Cashea» se ofrece en los Renglones de una Venta sin Orden Cashea vigente: al empleado solo si la
- * venta es de hoy; al Administrador, de cualquier fecha. La base de datos aplica la misma regla.
+ * «Asociar orden Cashea» se ofrece en los Renglones de una Venta sin Orden Cashea vigente ni anulada por
+ * «Devolución del cliente»: al empleado solo si la venta es de hoy; al Administrador, de cualquier fecha.
+ * La base de datos aplica la misma regla.
  */
 export function canAttachCasheaOrder(
   transaction: AttachCasheaOrderSource,
@@ -69,6 +70,13 @@ export function canAttachCasheaOrder(
 ) {
   if (transaction.sale_id === null || transaction.return_id !== null) return false;
   if (getActiveCasheaOrder(transaction)) return false;
+  if (
+    transaction.sales?.cashea_orders.some(
+      (order) => order.status === "voided" && order.void_reason === "customer_return",
+    )
+  ) {
+    return false;
+  }
   return isAdmin || transaction.date === today;
 }
 

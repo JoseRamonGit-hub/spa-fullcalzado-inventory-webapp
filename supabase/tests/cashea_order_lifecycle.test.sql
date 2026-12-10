@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(38);
+SELECT plan(42);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -336,7 +336,16 @@ SELECT lives_ok(
       ' ADJ-401 ', ' F-401 ', 100, 30, 70, '  Se tecleó mal la inicial  '
     )
   $$,
-  'El Administrador ajusta una orden Pendiente'
+  'El Administrador ajusta una orden Pendiente de un día pasado cerrado'
+);
+
+SELECT results_eq(
+  $$
+    SELECT to_jsonb(c) FROM public.cash_closes c
+    WHERE business_id = '3b000000-0000-0000-0000-0000000000a1' AND date = current_setting('test.today')::date - 1
+  $$,
+  $$ SELECT to_jsonb(c) FROM closed_day c $$,
+  'Ajustar una orden Pendiente de un día pasado cerrado no altera el cierre guardado'
 );
 
 SELECT results_eq(
@@ -523,6 +532,68 @@ SELECT results_eq(
     )
   $$,
   'La orden queda Anulada con quién, cuándo, motivo y nota recortada'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT public.attach_cashea_order(
+      '3b000000-0000-0000-0000-0000000000a1',
+      '3b000000-0000-0000-0000-000000000111',
+      '{"order_number":"8009","invoice_number":"552-0009","total_usd":100,"paid_today_usd":40,"financed_usd":60}'::jsonb
+    )
+  $$,
+  'P0001', 'No se puede asociar una Orden Cashea a una venta cuya orden fue anulada por devolución del cliente',
+  'El Administrador no puede reasociar una Orden Cashea tras anular por devolución del cliente'
+);
+
+SELECT public.void_cashea_order(
+  '3b000000-0000-0000-0000-0000000000a1',
+  (
+    SELECT id FROM public.cashea_orders
+    WHERE business_id = '3b000000-0000-0000-0000-0000000000a1'
+      AND sale_id = current_setting('test.today_sale_id')::uuid
+      AND status = 'pending'
+  ),
+  'customer_return',
+  'Devolución del mismo día'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
+
+SELECT throws_ok(
+  $$
+    SELECT public.attach_cashea_order(
+      '3b000000-0000-0000-0000-0000000000a1',
+      current_setting('test.today_sale_id')::uuid,
+      '{"order_number":"8010","invoice_number":"552-0010","total_usd":100,"paid_today_usd":40,"financed_usd":60}'::jsonb
+    )
+  $$,
+  'P0001', 'No se puede asociar una Orden Cashea a una venta cuya orden fue anulada por devolución del cliente',
+  'El Empleado tampoco puede reasociar una Orden Cashea en venta de hoy tras devolución del cliente'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+
+SELECT public.void_cashea_order(
+  '3b000000-0000-0000-0000-0000000000a1',
+  (
+    SELECT id FROM public.cashea_orders
+    WHERE business_id = '3b000000-0000-0000-0000-0000000000a1'
+      AND order_number = '8007'
+  ),
+  'registration_error',
+  'Factura equivocada en venta pasada'
+);
+
+SELECT lives_ok(
+  $$
+    SELECT public.attach_cashea_order(
+      '3b000000-0000-0000-0000-0000000000a1',
+      '3b000000-0000-0000-0000-000000000101',
+      '{"order_number":"8007","invoice_number":"552-0011","total_usd":80,"paid_today_usd":30,"financed_usd":50}'::jsonb
+    )
+  $$,
+  'El Administrador puede reasociar una Orden Cashea en una venta pasada tras anular por error de registro'
 );
 
 SELECT throws_ok(

@@ -14,7 +14,7 @@ import type { TransactionsTableMeta } from "./columns";
 import { canAttachCasheaOrder, groupSaleRows } from "./sales-display";
 
 export function TransactionsPage() {
-  const { from, to } = Route.useSearch();
+  const { from, to, saleId } = Route.useSearch();
   const navigate = useNavigate({ from: "/transactions" });
   const range: CalendarDateRange = { from, to };
   const hasRange = Boolean(from || to);
@@ -26,15 +26,23 @@ export function TransactionsPage() {
     navigate({
       search: (prev) => ({
         ...prev,
+        saleId: undefined,
         from: isDefaultToday ? undefined : nextRange.from,
         to: isDefaultToday ? undefined : nextRange.to,
       }),
     });
   };
 
-  const { data: transactions, isLoading, isError, isFetching, refetch } = useTransactions(range);
-  const summaryQuery = useSalesSummary(range);
+  const {
+    data: transactions,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useTransactions(saleId ? { ...range, saleId } : range);
+  const summaryQuery = useSalesSummary(range, { enabled: !saleId });
   const saleRows = groupSaleRows(transactions ?? []);
+  const selectedRow = saleId ? saleRows.find((row) => row.sale_id === saleId) : undefined;
 
   const isAdmin = useAuthStore((state) => state.user?.role === "admin");
   const attachDialog = useDialogTarget<string>();
@@ -47,12 +55,14 @@ export function TransactionsPage() {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <Topbar from={from} to={to} onRangeChange={setRange} />
-      <SalesSummary
-        summary={summaryQuery.data}
-        isPending={summaryQuery.isPending}
-        isError={summaryQuery.isError && !summaryQuery.data}
-      />
+      <Topbar from={from} to={to} onlySale={Boolean(saleId)} onRangeChange={setRange} />
+      {!saleId && (
+        <SalesSummary
+          summary={summaryQuery.data}
+          isPending={summaryQuery.isPending}
+          isError={summaryQuery.isError && !summaryQuery.data}
+        />
+      )}
       <DataTable
         columns={columns}
         paginationNoun="ventas"
@@ -67,13 +77,16 @@ export function TransactionsPage() {
             : undefined
         }
         getRowId={(row) => row.id}
+        autoExpandRowId={selectedRow?.lines ? selectedRow.id : undefined}
         meta={tableMeta}
         emptyMessage={
-          isSingleDay
-            ? "No hay ventas registradas para esta fecha."
-            : hasRange
-              ? "No hay ventas registradas en el rango seleccionado."
-              : "No hay ventas registradas hoy."
+          saleId
+            ? "No se encontró la venta en el negocio activo."
+            : isSingleDay
+              ? "No hay ventas registradas para esta fecha."
+              : hasRange
+                ? "No hay ventas registradas en el rango seleccionado."
+                : "No hay ventas registradas hoy."
         }
         scrollAreaLabel="Ventas"
       />

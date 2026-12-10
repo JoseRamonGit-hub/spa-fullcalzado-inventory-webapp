@@ -21,6 +21,7 @@ export function NumberField({
   descriptionBelow,
   compact,
   hideErrorMessage,
+  hideLabel,
   showZero = false,
   emptyValue = 0,
   ...props
@@ -55,6 +56,7 @@ export function NumberField({
       descriptionBelow={descriptionBelow}
       compact={compact}
       hideErrorMessage={hideErrorMessage}
+      hideLabel={hideLabel}
     >
       <Input
         {...props}

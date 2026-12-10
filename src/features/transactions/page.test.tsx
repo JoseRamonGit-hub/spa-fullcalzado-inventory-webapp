@@ -161,4 +161,37 @@ describe("TransactionsPage", () => {
     const summary = await screen.findByRole("region", { name: "Resumen de ventas" });
     expect(within(summary).getAllByText("—")).toHaveLength(3);
   });
+
+  it("oculta «Asociar orden Cashea» cuando la orden previa se anuló por devolución del cliente y la mantiene tras error de registro", async () => {
+    vi.mocked(transactionsService.getAll).mockResolvedValue([
+      makeTransaction({
+        id: "line-return",
+        sale_id: "sale-return",
+        products: { code: "FC-DEV", description: "Venta con devolución Cashea" },
+        sales: {
+          cashea_orders: [{ id: "ord-1", order_number: "6400701", status: "voided", void_reason: "customer_return" }],
+        },
+      }),
+      makeTransaction({
+        id: "line-error",
+        sale_id: "sale-error",
+        products: { code: "FC-ERR", description: "Venta con error de registro" },
+        sales: {
+          cashea_orders: [
+            { id: "ord-2", order_number: "6400702", status: "voided", void_reason: "registration_error" },
+          ],
+        },
+      }),
+    ]);
+    vi.mocked(transactionsService.getSummary).mockResolvedValue({ salesCount: 2, netUsd: 100, netVes: 9_000 });
+
+    await renderTransactionsPage();
+
+    const returnRow = (await screen.findByText("FC-DEV")).closest("tr");
+    const errorRow = screen.getByText("FC-ERR").closest("tr");
+    expect(returnRow).not.toBeNull();
+    expect(errorRow).not.toBeNull();
+    expect(within(returnRow!).queryByRole("button", { name: "Asociar orden Cashea" })).not.toBeInTheDocument();
+    expect(within(errorRow!).getByRole("button", { name: "Asociar orden Cashea" })).toBeInTheDocument();
+  });
 });

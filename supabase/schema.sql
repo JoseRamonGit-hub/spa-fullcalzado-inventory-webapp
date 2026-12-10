@@ -568,6 +568,17 @@ begin
     raise exception 'Esta venta ya tiene una Orden Cashea';
   end if;
 
+  if exists (
+    select 1
+    from public.cashea_orders o
+    where o.business_id = p_business_id
+      and o.sale_id = p_sale_id
+      and o.status = 'voided'
+      and o.void_reason = 'customer_return'
+  ) then
+    raise exception 'No se puede asociar una Orden Cashea a una venta cuya orden fue anulada por devolución del cliente';
+  end if;
+
   v_order_id := private.insert_cashea_order(p_business_id, p_sale_id, p_cashea);
 
   update public.cashea_orders
@@ -1919,20 +1930,22 @@ begin
         (cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate,
         2
       ) as receivable_ves,
+      round(
+        (cashea_order.financed_usd + cashea_order.initial_coupon_usd)
+          * coalesce(cashea_order.void_exchange_rate, cashea_order.exchange_rate),
+        2
+      ) as voided_return_ves,
       (v_from is null or cashea_order.sale_date >= v_from)
         and (v_to is null or cashea_order.sale_date <= v_to)
         and (
           cashea_order.status <> 'voided'
-          or (
-            cashea_order.void_reason = 'customer_return'
-            and (cashea_order.voided_at at time zone 'America/Caracas')::date > cashea_order.sale_date
-          )
+          or cashea_order.void_reason = 'customer_return'
         ) as is_receivable,
       cashea_order.status = 'voided'
         and cashea_order.void_reason = 'customer_return'
         and (v_from is null or (cashea_order.voided_at at time zone 'America/Caracas')::date >= v_from)
         and (v_to is null or (cashea_order.voided_at at time zone 'America/Caracas')::date <= v_to)
-        and cashea_order.sale_date < (cashea_order.voided_at at time zone 'America/Caracas')::date as is_voided_return
+        as is_voided_return
     from public.cashea_orders cashea_order
     where cashea_order.business_id = p_business_id
       and (
@@ -1945,7 +1958,6 @@ begin
           and cashea_order.void_reason = 'customer_return'
           and (v_from is null or (cashea_order.voided_at at time zone 'America/Caracas')::date >= v_from)
           and (v_to is null or (cashea_order.voided_at at time zone 'America/Caracas')::date <= v_to)
-          and cashea_order.sale_date < (cashea_order.voided_at at time zone 'America/Caracas')::date
         )
       )
   ),
@@ -1998,7 +2010,7 @@ begin
       coalesce(sum(line.receivable_usd) filter (where line.is_receivable), 0)::numeric as cashea_receivable_usd,
       coalesce(sum(line.receivable_ves) filter (where line.is_receivable), 0)::numeric as cashea_receivable_ves,
       coalesce(sum(line.receivable_usd) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_usd,
-      coalesce(sum(line.receivable_ves) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_ves
+      coalesce(sum(line.voided_return_ves) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_ves
     from cashea_order_line line
   )
   select
@@ -2069,17 +2081,37 @@ begin
   perform private.require_business_read_access(p_business_id);
 
   return query
-  with unclosed_days as (
-    select distinct transaction_line.date
+  with activity_days as (
+    select transaction_line.date
     from public.transactions transaction_line
     where transaction_line.business_id = p_business_id
       and transaction_line.date < v_today
-      and not exists (
-        select 1
-        from public.cash_closes cash_close
-        where cash_close.business_id = p_business_id
-          and cash_close.date = transaction_line.date
-      )
+
+    union
+
+    select customer_return.date
+    from public.returns customer_return
+    where customer_return.business_id = p_business_id
+      and customer_return.date < v_today
+
+    union
+
+    select (cashea_order.voided_at at time zone 'America/Caracas')::date as date
+    from public.cashea_orders cashea_order
+    where cashea_order.business_id = p_business_id
+      and cashea_order.status = 'voided'
+      and cashea_order.void_reason = 'customer_return'
+      and (cashea_order.voided_at at time zone 'America/Caracas')::date < v_today
+  ),
+  unclosed_days as (
+    select activity_day.date
+    from activity_days activity_day
+    where not exists (
+      select 1
+      from public.cash_closes cash_close
+      where cash_close.business_id = p_business_id
+        and cash_close.date = activity_day.date
+    )
   ),
   cashea_receivable_lines as (
     select
@@ -2097,10 +2129,7 @@ begin
     where cashea_order.business_id = p_business_id
       and (
         cashea_order.status <> 'voided'
-        or (
-          cashea_order.void_reason = 'customer_return'
-          and (cashea_order.voided_at at time zone 'America/Caracas')::date > cashea_order.sale_date
-        )
+        or cashea_order.void_reason = 'customer_return'
       )
   ),
   cashea_receivable_sales as (
@@ -2122,7 +2151,13 @@ begin
       (cashea_order.voided_at at time zone 'America/Caracas')::date as date,
       coalesce(sum(cashea_order.financed_usd + cashea_order.initial_coupon_usd), 0)::numeric as voided_return_usd,
       coalesce(
-        sum(round((cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate, 2)),
+        sum(
+          round(
+            (cashea_order.financed_usd + cashea_order.initial_coupon_usd)
+              * coalesce(cashea_order.void_exchange_rate, cashea_order.exchange_rate),
+            2
+          )
+        ),
         0
       )::numeric as voided_return_ves
     from public.cashea_orders cashea_order
@@ -2130,7 +2165,6 @@ begin
     where cashea_order.business_id = p_business_id
       and cashea_order.status = 'voided'
       and cashea_order.void_reason = 'customer_return'
-      and cashea_order.sale_date < (cashea_order.voided_at at time zone 'America/Caracas')::date
     group by (cashea_order.voided_at at time zone 'America/Caracas')::date
   ),
   tx_by_day as (
@@ -2504,7 +2538,318 @@ $$;
 ALTER FUNCTION "private"."log_product_entry"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_new_cashea" "jsonb" DEFAULT NULL::"jsonb", "p_use_order_total_credit" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_order public.cashea_orders%rowtype;
+  v_note text := nullif(btrim(p_note), '');
+  v_exchange_rate numeric(12,4);
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+  v_return_id uuid;
+  v_replacement_sale_id uuid;
+  v_resolved_items jsonb;
+  v_items_credit_usd numeric(12,2);
+  v_all_prices_positive boolean;
+  v_matches_original_sale boolean;
+  v_credit_usd numeric(12,2);
+  v_credit_ves numeric(12,2);
+  v_diff_usd numeric(12,2);
+  v_diff_ves numeric(12,2);
+  v_receivable_usd numeric(12,2);
+  v_receivable_ves numeric(12,2);
+  v_new_cash_usd numeric := 0;
+  v_new_cash_ves numeric := 0;
+begin
+  perform private.require_business_admin_access(
+    p_business_id,
+    'Solo un administrador puede procesar una devolución desde una Orden Cashea'
+  );
+
+  if p_mode is null or p_mode not in ('full_refund', 'replace_cash', 'replace_cashea') then
+    raise exception 'Modalidad de devolución Cashea inválida o no soportada';
+  end if;
+
+  if p_mode = 'full_refund' and (p_new_items is not null or p_new_cashea is not null) then
+    raise exception 'Una devolución total no admite productos ni Orden Cashea de reemplazo';
+  end if;
+
+  if p_mode = 'replace_cash' and p_new_cashea is not null then
+    raise exception 'Un reemplazo de contado no admite una Orden Cashea de reemplazo';
+  end if;
+
+  if p_mode <> 'full_refund' and jsonb_typeof(p_new_items) is distinct from 'array' then
+    raise exception 'La Venta debe contener una lista de Renglones';
+  end if;
+
+  if p_exchange_rate is null or p_exchange_rate <= 0 then
+    raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
+  end if;
+
+  v_exchange_rate := round(p_exchange_rate, 4);
+  if v_exchange_rate <= 0 then
+    raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
+  end if;
+
+  if v_note is null then
+    raise exception 'La nota de la devolución es requerida';
+  end if;
+
+  if p_returned_items is null
+     or jsonb_typeof(p_returned_items) <> 'array'
+     or jsonb_array_length(p_returned_items) = 0 then
+    raise exception 'Debe indicar al menos un producto devuelto';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_returned_items) as items(item)
+    where jsonb_typeof(item) is distinct from 'object'
+      or jsonb_typeof(item->'product_id') is distinct from 'string'
+      or jsonb_typeof(item->'quantity') is distinct from 'number'
+  ) then
+    raise exception 'Cada producto devuelto debe incluir producto y cantidad válidos';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_returned_items) as items(item)
+    where (item->>'quantity')::numeric <= 0
+      or (item->>'quantity')::numeric <> trunc((item->>'quantity')::numeric)
+  ) then
+    raise exception 'Las cantidades deben ser enteros mayores a cero';
+  end if;
+
+  select *
+  into v_order
+  from public.cashea_orders o
+  where o.business_id = p_business_id
+    and o.id = p_order_id
+  for update;
+
+  if not found then
+    raise exception 'Orden Cashea inexistente o perteneciente a otro negocio';
+  end if;
+
+  if v_order.status = 'collected' then
+    raise exception 'No se permiten devoluciones sobre una Orden Cashea Cobrada';
+  end if;
+
+  if v_order.status = 'voided' then
+    raise exception 'La Orden Cashea ya está anulada';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_returned_items) as items(item)
+    left join public.products p
+      on p.business_id = p_business_id
+      and p.id = (item->>'product_id')::uuid
+    where p.id is null
+  ) then
+    raise exception 'Producto devuelto inexistente o perteneciente a otro negocio';
+  end if;
+
+  with returned_agg as (
+    select
+      (item->>'product_id')::uuid as product_id,
+      sum((item->>'quantity')::integer)::integer as quantity
+    from jsonb_array_elements(p_returned_items) as items(item)
+    group by (item->>'product_id')::uuid
+  ),
+  sale_agg as (
+    select
+      t.product_id,
+      sum(t.quantity)::integer as quantity,
+      (array_agg(t.price_usd order by t.created_at, t.id))[1] as historical_price_usd
+    from public.transactions t
+    where t.business_id = p_business_id
+      and t.sale_id = v_order.sale_id
+    group by t.product_id
+  ),
+  resolved_items as (
+    select
+      r.product_id,
+      r.quantity,
+      coalesce(s.historical_price_usd, p.price_usd) as unit_price_usd,
+      round(coalesce(s.historical_price_usd, p.price_usd) * v_exchange_rate, 2) as unit_price_ves
+    from returned_agg r
+    join public.products p
+      on p.business_id = p_business_id
+      and p.id = r.product_id
+    left join sale_agg s
+      on s.product_id = r.product_id
+  )
+  select
+    jsonb_agg(
+      jsonb_build_object(
+        'product_id', ri.product_id,
+        'quantity', ri.quantity,
+        'price_usd', ri.unit_price_usd,
+        'price_ves', ri.unit_price_ves
+      )
+      order by ri.product_id
+    ),
+    coalesce(sum(ri.unit_price_usd * ri.quantity), 0)::numeric(12,2),
+    bool_and(ri.unit_price_usd > 0 and ri.unit_price_ves > 0),
+    not exists (
+      select 1
+      from returned_agg r
+      full outer join sale_agg s on s.product_id = r.product_id
+      where r.product_id is null
+        or s.product_id is null
+        or r.quantity <> s.quantity
+    )
+  into v_resolved_items, v_items_credit_usd, v_all_prices_positive, v_matches_original_sale
+  from resolved_items ri;
+
+  if not coalesce(v_all_prices_positive, false) then
+    raise exception 'Todos los productos devueltos deben tener un precio positivo';
+  end if;
+
+  if coalesce(p_use_order_total_credit, false) and not v_matches_original_sale then
+    raise exception 'El ajuste al total de la Orden Cashea solo aplica cuando los productos devueltos coinciden con la Venta original';
+  end if;
+
+  if coalesce(p_use_order_total_credit, false) then
+    v_credit_usd := v_order.total_usd;
+  else
+    v_credit_usd := v_items_credit_usd;
+  end if;
+
+  v_credit_ves := round(v_credit_usd * v_exchange_rate, 2);
+  v_diff_usd := -v_credit_usd;
+  v_diff_ves := -v_credit_ves;
+
+  v_receivable_usd := v_order.financed_usd + v_order.initial_coupon_usd;
+  v_receivable_ves := round(v_receivable_usd * v_exchange_rate, 2);
+
+  if p_mode <> 'full_refund' then
+    -- Toma los bloqueos de ambos movimientos en orden de Producto, incluso en cambios cruzados.
+    perform 1
+    from public.products p
+    where p.business_id = p_business_id
+      and p.id in (
+        select (item->>'product_id')::uuid from jsonb_array_elements(v_resolved_items) as items(item)
+        union
+        select (item->>'product_id')::uuid from jsonb_array_elements(p_new_items) as items(item)
+      )
+    order by p.id
+    for update;
+  end if;
+
+  update public.cashea_orders
+  set status = 'voided',
+      voided_at = now(),
+      voided_by = v_actor,
+      void_reason = 'customer_return',
+      void_note = v_note,
+      void_exchange_rate = v_exchange_rate
+  where business_id = p_business_id
+    and id = v_order.id;
+
+  insert into public.returns (
+    business_id,
+    type,
+    credit_usd,
+    credit_ves,
+    difference_usd,
+    difference_ves,
+    exchange_rate,
+    user_id,
+    date,
+    time,
+    notes,
+    origin_sale_id,
+    origin_cashea_order_id,
+    replacement_sale_id
+  )
+  values (
+    p_business_id,
+    'refund',
+    v_credit_usd,
+    v_credit_ves,
+    v_diff_usd,
+    v_diff_ves,
+    v_exchange_rate,
+    v_actor,
+    v_date,
+    v_time,
+    v_note,
+    v_order.sale_id,
+    v_order.id,
+    null
+  )
+  returning id into v_return_id;
+
+  insert into public.return_items (
+    business_id,
+    return_id,
+    product_id,
+    quantity,
+    price_usd,
+    price_ves
+  )
+  select
+    p_business_id,
+    v_return_id,
+    item.product_id,
+    item.quantity,
+    item.price_usd,
+    item.price_ves
+  from jsonb_to_recordset(v_resolved_items) as item(
+    product_id uuid,
+    quantity integer,
+    price_usd numeric(12,2),
+    price_ves numeric(12,2)
+  )
+  order by item.product_id;
+
+  -- Los renglones devueltos ya reintegraron las existencias antes de cualquier salida.
+  if p_mode = 'replace_cash' then
+    v_replacement_sale_id := private.create_sale(p_business_id, p_new_items, v_exchange_rate);
+
+    select sum(t.total_usd), sum(t.total_ves)
+    into v_new_cash_usd, v_new_cash_ves
+    from public.transactions t
+    where t.business_id = p_business_id and t.sale_id = v_replacement_sale_id;
+  elsif p_mode = 'replace_cashea' then
+    v_replacement_sale_id := private.create_cashea_sale(p_business_id, p_new_items, v_exchange_rate, p_new_cashea);
+
+    select o.paid_today_usd, round(o.paid_today_usd * o.exchange_rate, 2)
+    into v_new_cash_usd, v_new_cash_ves
+    from public.cashea_orders o
+    where o.business_id = p_business_id and o.sale_id = v_replacement_sale_id
+      and o.status = 'pending';
+  end if;
+
+  if v_replacement_sale_id is not null then
+    update public.returns
+    set replacement_sale_id = v_replacement_sale_id
+    where business_id = p_business_id and id = v_return_id;
+  end if;
+
+  return jsonb_build_object(
+    'return_id', v_return_id,
+    'replacement_sale_id', v_replacement_sale_id,
+    'credit_usd', v_credit_usd,
+    'credit_ves', v_credit_ves,
+    'voided_receivable_usd', v_receivable_usd,
+    'voided_receivable_ves', v_receivable_ves,
+    'cash_delta_usd', v_receivable_usd - v_credit_usd + v_new_cash_usd,
+    'cash_delta_ves', v_receivable_ves - v_credit_ves + v_new_cash_ves
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -2527,6 +2872,15 @@ declare
 begin
   perform private.require_business_write_access(p_business_id);
   v_user_role := private.current_user_role();
+
+  if p_origin_sale_id is not null and not exists (
+    select 1
+    from public.sales s
+    where s.business_id = p_business_id
+      and s.id = p_origin_sale_id
+  ) then
+    raise exception 'Venta original inexistente o perteneciente a otro negocio';
+  end if;
 
   if p_exchange_rate is null or p_exchange_rate <= 0 then
     raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
@@ -2610,6 +2964,23 @@ begin
     end if;
   end if;
 
+  if p_pending_cashea_order_id is not null then
+    perform private.require_business_admin_access(p_business_id);
+
+    -- Serialize with collection and cancellation of the order shown in the wizard.
+    perform 1
+    from public.cashea_orders o
+    where o.business_id = p_business_id
+      and o.sale_id = p_origin_sale_id
+      and o.id = p_pending_cashea_order_id
+      and o.status = 'pending'
+    for update;
+
+    if not found then
+      raise exception 'La Orden Cashea ya no está pendiente para esta Venta';
+    end if;
+  end if;
+
   insert into public.returns (
     business_id,
     type,
@@ -2621,7 +2992,8 @@ begin
     user_id,
     date,
     time,
-    notes
+    notes,
+    origin_sale_id
   )
   values (
     p_business_id,
@@ -2634,7 +3006,8 @@ begin
     v_actor,
     v_date,
     v_time,
-    p_notes
+    p_notes,
+    p_origin_sale_id
   )
   returning id into v_return_id;
 
@@ -2702,7 +3075,7 @@ end;
 $$;
 
 
-ALTER FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
+ALTER FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."process_return_item"() RETURNS "trigger"
@@ -3583,6 +3956,8 @@ CREATE OR REPLACE FUNCTION "private"."void_cashea_order"("p_business_id" "uuid",
     AS $$
 declare
   v_status public.cashea_order_status;
+  v_order_exchange_rate numeric(12,4);
+  v_void_exchange_rate numeric(12,4);
 begin
   perform private.require_business_admin_access(
     p_business_id,
@@ -3597,8 +3972,8 @@ begin
     raise exception 'La nota de la anulación es requerida';
   end if;
 
-  select o.status
-  into v_status
+  select o.status, o.exchange_rate
+  into v_status, v_order_exchange_rate
   from public.cashea_orders o
   where o.business_id = p_business_id
     and o.id = p_order_id
@@ -3616,12 +3991,26 @@ begin
     raise exception 'La Orden Cashea ya está anulada';
   end if;
 
+  if p_reason = 'customer_return' then
+    select er.rate
+    into v_void_exchange_rate
+    from public.exchange_rates er
+    where er.business_id = p_business_id
+    order by er.updated_at desc, er.id desc
+    limit 1;
+
+    v_void_exchange_rate := coalesce(v_void_exchange_rate, v_order_exchange_rate);
+  else
+    v_void_exchange_rate := null;
+  end if;
+
   update public.cashea_orders
   set status = 'voided',
       voided_at = now(),
       voided_by = (select auth.uid()),
       void_reason = p_reason,
-      void_note = btrim(p_note)
+      void_note = btrim(p_note),
+      void_exchange_rate = v_void_exchange_rate
   where business_id = p_business_id
     and id = p_order_id;
 end;
@@ -3900,15 +4289,26 @@ $$;
 ALTER FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_exchange_rate" numeric DEFAULT NULL::numeric, "p_notes" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_new_cashea" "jsonb" DEFAULT NULL::"jsonb", "p_use_order_total_credit" boolean DEFAULT false) RETURNS "jsonb"
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $_$
-  select private.process_return($1, $2, $3, $4, $5, $6)
+  select private.process_cashea_return($1, $2, $3, $4, $5, $6, $7, $8, $9)
 $_$;
 
 
-ALTER FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_exchange_rate" numeric DEFAULT NULL::numeric, "p_notes" "text" DEFAULT NULL::"text", "p_origin_sale_id" "uuid" DEFAULT NULL::"uuid", "p_pending_cashea_order_id" "uuid" DEFAULT NULL::"uuid") RETURNS "jsonb"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select private.process_return($1, $2, $3, $4, $5, $6, $7, $8)
+$_$;
+
+
+ALTER FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS "uuid"
@@ -4117,6 +4517,7 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
     "islr_pct" numeric(5,2) DEFAULT 2,
     "advance_discount_usd" numeric(12,2) GENERATED ALWAYS AS ("private"."cashea_advance_discount"("financed_usd", "advance_fee_pct")) STORED NOT NULL,
     "initial_coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "void_exchange_rate" numeric(12,4),
     CONSTRAINT "cashea_orders_amounts_sum_check" CHECK (("abs"(((("paid_today_usd" + "initial_coupon_usd") + "financed_usd") - "total_usd")) <= 0.01)),
     CONSTRAINT "cashea_orders_coupon_usd_check" CHECK (((("coupon_usd" >= (0)::numeric) AND ("coupon_usd" <= "total_usd")) AND ("coupon_usd" = "round"("coupon_usd", 2)))),
     CONSTRAINT "cashea_orders_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
@@ -4130,7 +4531,9 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
     CONSTRAINT "cashea_orders_paid_today_usd_check" CHECK (("paid_today_usd" >= (0)::numeric)),
     CONSTRAINT "cashea_orders_status_check" CHECK (((("status" = 'pending'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'collected'::"public"."cashea_order_status") AND ("deposit_id" IS NOT NULL) AND ("collected_at" IS NOT NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NOT NULL) AND ("voided_by" IS NOT NULL) AND ("void_reason" IS NOT NULL) AND ("void_note" IS NOT NULL) AND ("btrim"("void_note") <> ''::"text")))),
     CONSTRAINT "cashea_orders_tax_rates_check" CHECK (((("iva_pct" IS NOT NULL) AND ("islr_pct" IS NOT NULL)) OR (("status" <> 'pending'::"public"."cashea_order_status") AND ("iva_pct" IS NULL) AND ("islr_pct" IS NULL)))),
-    CONSTRAINT "cashea_orders_total_usd_check" CHECK (("total_usd" > (0)::numeric))
+    CONSTRAINT "cashea_orders_total_usd_check" CHECK (("total_usd" > (0)::numeric)),
+    CONSTRAINT "cashea_orders_void_exchange_rate_check" CHECK ((("void_exchange_rate" IS NULL) OR ("void_exchange_rate" > (0)::numeric))),
+    CONSTRAINT "cashea_orders_void_exchange_rate_reason_check" CHECK ((("void_exchange_rate" IS NULL) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("void_reason" = 'customer_return'::"public"."cashea_void_reason"))))
 );
 
 
@@ -4150,6 +4553,10 @@ COMMENT ON COLUMN "public"."cashea_orders"."coupon_usd" IS 'Importe total del cu
 
 
 COMMENT ON COLUMN "public"."cashea_orders"."initial_coupon_usd" IS 'Porción del cupón que Cashea cubre en la cuota inicial y reembolsa a la tienda sin comisión de adelanto; forma parte del Por cobrar Cashea junto con financed_usd.';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."void_exchange_rate" IS 'Tasa de cambio vigente al anular la Orden Cashea por devolución del cliente; valora Cashea anulado por devolución en bolívares.';
 
 
 
@@ -4256,13 +4663,30 @@ CREATE TABLE IF NOT EXISTS "public"."returns" (
     "created_at" timestamp with time zone DEFAULT "now"(),
     "notes" "text",
     "business_id" "uuid" NOT NULL,
+    "origin_sale_id" "uuid",
+    "origin_cashea_order_id" "uuid",
+    "replacement_sale_id" "uuid",
     CONSTRAINT "returns_credit_usd_check" CHECK (("credit_usd" >= (0)::numeric)),
     CONSTRAINT "returns_credit_ves_check" CHECK (("credit_ves" >= (0)::numeric)),
-    CONSTRAINT "returns_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric))
+    CONSTRAINT "returns_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
+    CONSTRAINT "returns_origin_cashea_order_requires_sale_check" CHECK ((("origin_cashea_order_id" IS NULL) OR ("origin_sale_id" IS NOT NULL))),
+    CONSTRAINT "returns_replacement_sale_check" CHECK ((("replacement_sale_id" IS NULL) OR (("origin_cashea_order_id" IS NOT NULL) AND ("replacement_sale_id" <> "origin_sale_id"))))
 );
 
 
 ALTER TABLE "public"."returns" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."returns"."origin_sale_id" IS 'Venta original a la que corresponde esta Devolución o Cambio (opcional; ADR 0003).';
+
+
+
+COMMENT ON COLUMN "public"."returns"."origin_cashea_order_id" IS 'Orden Cashea anulada por devolución del cliente enlazada a esta Devolución (opcional; ADR 0003).';
+
+
+
+COMMENT ON COLUMN "public"."returns"."replacement_sale_id" IS 'Nueva Venta o Venta Cashea de reemplazo creada atómicamente junto a esta Devolución (opcional; ADR 0003).';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."sales" (
@@ -4589,6 +5013,18 @@ CREATE INDEX "returns_business_date_created_idx" ON "public"."returns" USING "bt
 
 
 
+CREATE INDEX "returns_business_origin_cashea_order_idx" ON "public"."returns" USING "btree" ("business_id", "origin_cashea_order_id") WHERE ("origin_cashea_order_id" IS NOT NULL);
+
+
+
+CREATE INDEX "returns_business_origin_sale_idx" ON "public"."returns" USING "btree" ("business_id", "origin_sale_id") WHERE ("origin_sale_id" IS NOT NULL);
+
+
+
+CREATE INDEX "returns_business_replacement_sale_idx" ON "public"."returns" USING "btree" ("business_id", "replacement_sale_id") WHERE ("replacement_sale_id" IS NOT NULL);
+
+
+
 CREATE INDEX "sales_business_date_created_idx" ON "public"."sales" USING "btree" ("business_id", "date" DESC, "created_at" DESC);
 
 
@@ -4780,6 +5216,21 @@ ALTER TABLE ONLY "public"."return_items"
 
 ALTER TABLE ONLY "public"."returns"
     ADD CONSTRAINT "returns_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."returns"
+    ADD CONSTRAINT "returns_business_origin_cashea_order_fkey" FOREIGN KEY ("business_id", "origin_cashea_order_id") REFERENCES "public"."cashea_orders"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."returns"
+    ADD CONSTRAINT "returns_business_origin_sale_fkey" FOREIGN KEY ("business_id", "origin_sale_id") REFERENCES "public"."sales"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."returns"
+    ADD CONSTRAINT "returns_business_replacement_sale_fkey" FOREIGN KEY ("business_id", "replacement_sale_id") REFERENCES "public"."sales"("business_id", "id") ON DELETE RESTRICT;
 
 
 
@@ -5203,9 +5654,15 @@ REVOKE ALL ON FUNCTION "private"."log_product_entry"() FROM PUBLIC;
 
 
 
-REVOKE ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "service_role";
 
 
 
@@ -5407,9 +5864,15 @@ GRANT ALL ON FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "u
 
 
 
-REVOKE ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb", "p_new_cashea" "jsonb", "p_use_order_total_credit" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "service_role";
 
 
 

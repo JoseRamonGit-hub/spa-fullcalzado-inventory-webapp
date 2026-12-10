@@ -1,4 +1,9 @@
+import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { TriangleAlert, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
 import { DataTable } from "@/components/ui/data-table";
 import type { CasheaOrder } from "@/types";
@@ -8,23 +13,30 @@ import { CasheaPendingSummary } from "./components/cashea-pending-summary";
 import { CasheaListFooter } from "./components/cashea-list-footer";
 import { CasheaOrderSheet, type CasheaOrderActions } from "./components/cashea-order-sheet";
 import { AdjustCasheaOrderDialog } from "./components/adjust-cashea-order-dialog";
+import { CasheaReturnDialog } from "./components/cashea-return-dialog";
 import { VoidCasheaOrderDialog } from "./components/void-cashea-order-dialog";
 import { RegisterCasheaDepositDialog } from "./components/register-cashea-deposit-dialog";
 import { RevertCasheaDepositDialog } from "./components/revert-cashea-deposit-dialog";
 import { useCasheaPageModel } from "./hooks/useCasheaPageModel";
+import type { CasheaReturnOrderStatus } from "./cashea-return-draft";
 
 export function CasheaPage() {
   const model = useCasheaPageModel();
   const isAdmin = useAuthStore((state) => state.user?.role === "admin");
+  const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
 
   const adjustDialog = useDialogTarget<CasheaOrder>();
+  const returnDialog = useDialogTarget<{ order: CasheaOrder; initialOrderStatus?: CasheaReturnOrderStatus }>();
   const voidDialog = useDialogTarget<CasheaOrder>();
   const depositDialog = useDialogTarget<CasheaOrder[]>();
   const revertDialog = useDialogTarget<string>();
+  const [cashCloseReminderBusinessId, setCashCloseReminderBusinessId] = useState<string | null>(null);
+  const showCashCloseReminder = Boolean(activeBusinessId && cashCloseReminderBusinessId === activeBusinessId);
 
   const orderActions: CasheaOrderActions = {
     onCollectOrder: (order) => depositDialog.open([order]),
     onAdjustOrder: adjustDialog.open,
+    onReturnOrder: (order) => returnDialog.open({ order }),
     onVoidOrder: voidDialog.open,
     onRevertDeposit: (order) => order.deposit_id && revertDialog.open(order.deposit_id),
   };
@@ -55,6 +67,32 @@ export function CasheaPage() {
         isPending={model.isPendingSummaryLoading || model.tableQuery.isPending}
         isError={model.isPendingSummaryError}
       />
+      {showCashCloseReminder && (
+        <div
+          role="status"
+          aria-label="Recordatorio de Cierre de caja"
+          className="border-warning/35 bg-warning/10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs md:px-4"
+        >
+          <p className="text-warning-foreground dark:text-warning flex items-center gap-2 font-medium">
+            <TriangleAlert className="text-warning size-4 shrink-0" aria-hidden="true" />
+            <span>Ya existe un Cierre de caja guardado para hoy. Actualízalo para reflejar esta operación.</span>
+          </p>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="outline" size="xs">
+              <Link to="/cash-closes">Ir a Cierres de caja</Link>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Cerrar recordatorio"
+              onClick={() => setCashCloseReminderBusinessId(null)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
       <DataTable
         columns={getCasheaColumns({ isAdmin })}
         paginationNoun="órdenes"
@@ -121,12 +159,25 @@ export function CasheaPage() {
           order={adjustDialog.target}
         />
       )}
+      {returnDialog.target && (
+        <CasheaReturnDialog
+          key={`return-${returnDialog.key}`}
+          isOpen={returnDialog.isOpen}
+          onOpenChange={returnDialog.setIsOpen}
+          {...returnDialog.target}
+          onCompleted={({ orderId, hasTodayCashClose }) => {
+            model.deselectOrderIds([orderId]);
+            if (hasTodayCashClose && activeBusinessId) setCashCloseReminderBusinessId(activeBusinessId);
+          }}
+        />
+      )}
       {voidDialog.target && (
         <VoidCasheaOrderDialog
-          key={voidDialog.key}
+          key={`void-${voidDialog.key}`}
           isOpen={voidDialog.isOpen}
           onOpenChange={voidDialog.setIsOpen}
           order={voidDialog.target}
+          onStartReturn={(order) => returnDialog.open({ order, initialOrderStatus: "canceled" })}
           onVoided={(orderId) => model.deselectOrderIds([orderId])}
         />
       )}

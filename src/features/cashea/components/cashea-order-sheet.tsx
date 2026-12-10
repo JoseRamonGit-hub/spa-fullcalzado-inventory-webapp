@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Ban, Check, Pencil, Undo2, X } from "lucide-react";
+import { Ban, Check, IterationCcw, Pencil, Undo2, X } from "lucide-react";
 import { ActivityTimeline } from "@/components/ui/activity-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { CasheaOrderProducts } from "./cashea-order-products";
 export type CasheaOrderActions = {
   onCollectOrder: (order: CasheaOrder) => void;
   onAdjustOrder: (order: CasheaOrder) => void;
+  onReturnOrder: (order: CasheaOrder) => void;
   onVoidOrder: (order: CasheaOrder) => void;
   onRevertDeposit: (order: CasheaOrder) => void;
 };
@@ -66,6 +67,7 @@ export function CasheaOrderSheet({
   const sheetActions: CasheaOrderActions | undefined = actions && {
     onCollectOrder: closeThen(actions.onCollectOrder),
     onAdjustOrder: closeThen(actions.onAdjustOrder),
+    onReturnOrder: closeThen(actions.onReturnOrder),
     onVoidOrder: closeThen(actions.onVoidOrder),
     onRevertDeposit: closeThen(actions.onRevertDeposit),
   };
@@ -241,35 +243,49 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
   if (order.status === "voided") return null;
 
   return (
-    <SheetFooter className="grid shrink-0 grid-cols-2 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:grid-cols-[1fr_auto_auto] @sm:px-6">
+    <SheetFooter className="shrink-0 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:px-6">
       {order.status === "collected" ? (
         <Button
           variant="ghost"
-          className={cn("col-span-full justify-self-end", DESTRUCTIVE_GHOST_CLASS_NAME)}
+          className={cn("self-end", DESTRUCTIVE_GHOST_CLASS_NAME)}
           onClick={() => actions.onRevertDeposit(order)}
         >
           <Undo2 data-icon="inline-start" aria-hidden="true" />
           Revertir depósito
         </Button>
       ) : (
-        <>
-          <Button
-            variant="ghost"
-            className={cn("@sm:justify-self-start", DESTRUCTIVE_GHOST_CLASS_NAME)}
-            onClick={() => actions.onVoidOrder(order)}
-          >
-            <Ban data-icon="inline-start" aria-hidden="true" />
-            Anular
-          </Button>
-          <Button variant="outline" onClick={() => actions.onAdjustOrder(order)}>
-            <Pencil data-icon="inline-start" aria-hidden="true" />
-            Ajustar
-          </Button>
-          <Button className="col-span-full @sm:col-span-1" onClick={() => actions.onCollectOrder(order)}>
-            <Check data-icon="inline-start" aria-hidden="true" />
-            Cobrar orden
-          </Button>
-        </>
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-1 gap-2 @min-[27rem]:grid-cols-2">
+            <Button variant="outline" onClick={() => actions.onReturnOrder(order)}>
+              <IterationCcw data-icon="inline-start" aria-hidden="true" />
+              Devolución / Cambio
+            </Button>
+            <Button onClick={() => actions.onCollectOrder(order)}>
+              <Check data-icon="inline-start" aria-hidden="true" />
+              Cobrar orden
+            </Button>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn("-ms-2.5", DESTRUCTIVE_GHOST_CLASS_NAME)}
+              onClick={() => actions.onVoidOrder(order)}
+            >
+              <Ban data-icon="inline-start" aria-hidden="true" />
+              Anular
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground hover:text-foreground -me-2.5"
+              onClick={() => actions.onAdjustOrder(order)}
+            >
+              <Pencil data-icon="inline-start" aria-hidden="true" />
+              Ajustar
+            </Button>
+          </div>
+        </div>
       )}
     </SheetFooter>
   );
