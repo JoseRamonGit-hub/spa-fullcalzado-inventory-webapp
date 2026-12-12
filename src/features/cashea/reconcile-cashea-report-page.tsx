@@ -89,8 +89,8 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
     .map((id, index) => [id, orderQueries[index]] as const)
     .filter(([id]) => !isSearching || id === activeBusinessId);
   const hasError = businessesQuery.isError || visibleQueries.some(([, query]) => query.isError);
-  const hasCompleteData =
-    businessesById.has(activeBusinessId) && visibleQueries.every(([, query]) => query.data !== undefined);
+  const activeBusiness = businessesById.get(activeBusinessId);
+  const hasCompleteData = activeBusiness && visibleQueries.every(([, query]) => query.data !== undefined);
   const reconciliation = hasCompleteData
     ? reconcileCasheaWeeklyReport({
         report,
@@ -101,18 +101,17 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
     : null;
 
   function retry() {
-    if (businessesQuery.isError || !businessesById.has(activeBusinessId)) void businessesQuery.refetch();
+    if (businessesQuery.isError || !activeBusiness) void businessesQuery.refetch();
     for (const query of orderQueries) {
       if (query.isError) void query.refetch();
     }
   }
 
-  const isDepositStep = showDeposit && reconciliation?.canRegisterDeposit;
-
   return (
     <>
-      {isDepositStep && reconciliation ? (
+      {showDeposit && reconciliation?.canRegisterDeposit && activeBusiness ? (
         <CasheaWeeklyReportDepositStep
+          reportBusiness={activeBusiness}
           report={report}
           reconciliation={reconciliation}
           initialDraft={draft}

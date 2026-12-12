@@ -7,7 +7,7 @@ import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
 import { DataTable } from "@/components/ui/data-table";
 import type { CasheaOrder } from "@/types";
-import { getCasheaColumns, type CasheaTableMeta } from "./columns";
+import { casheaRowClassName, getCasheaColumns, type CasheaTableMeta } from "./columns";
 import { Topbar } from "./components/topbar";
 import { CasheaPendingSummary } from "./components/cashea-pending-summary";
 import { CasheaListFooter } from "./components/cashea-list-footer";
@@ -116,7 +116,7 @@ export function CasheaPage() {
         emptyMessage={model.emptyMessage}
         onRowClick={model.openOrderSheet}
         getRowAriaLabel={(row) => `Ver detalle de la orden Cashea ${row.order_number}`}
-        getRowClassName={(row) => (model.selectedOrderIds.has(row.id) ? "bg-primary/5 hover:bg-primary/8" : undefined)}
+        getRowClassName={casheaRowClassName}
         scrollAreaLabel="Cuentas por cobrar Cashea"
         footer={
           isAdmin ? (

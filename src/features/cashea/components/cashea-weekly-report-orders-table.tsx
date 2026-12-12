@@ -211,9 +211,19 @@ function ReportOrders({
             critical ? "text-destructive font-semibold" : "text-warning-foreground dark:text-warning",
           );
           return (
-            <TableRow key={reportOrder.orderNumber} className={critical ? "bg-destructive/5" : "even:bg-table-stripe"}>
+            <TableRow
+              key={reportOrder.orderNumber}
+              className={cn(
+                critical ? "bg-destructive/5" : "even:bg-table-stripe",
+                row.status === "already_collected" && "text-muted-foreground [&_.product-code]:text-muted-foreground",
+              )}
+            >
               <TableCell>
-                <CasheaOrderNumber value={reportOrder.orderNumber} />
+                <CasheaOrderNumber
+                  value={reportOrder.orderNumber}
+                  deposit={appOrder?.deposit}
+                  registeredElsewhere={business && business.id !== activeBusinessId ? business.name : undefined}
+                />
               </TableCell>
               {showStatus && (
                 <TableCell>

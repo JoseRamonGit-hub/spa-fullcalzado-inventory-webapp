@@ -3351,7 +3351,7 @@ $$;
 ALTER FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
+CREATE OR REPLACE FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text", "p_report_business_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -3382,6 +3382,10 @@ begin
 
   if p_total_received_ves >= 1000000000000 then
     raise exception 'Los bolívares recibidos exceden el máximo permitido';
+  end if;
+
+  if p_report_business_id is not null then
+    perform private.require_business_admin_access(p_report_business_id);
   end if;
 
   v_entry_count := jsonb_array_length(p_entries);
@@ -3463,13 +3467,19 @@ begin
       p_applied_rate,
       p_reference
     );
+    if p_report_business_id is not null and p_report_business_id <> v_entry.entry_business_id then
+      update public.cashea_deposits d
+      set report_business_id = p_report_business_id
+      where d.id = register_cashea_deposits_across_businesses.deposit_id
+        and d.business_id = v_entry.entry_business_id;
+    end if;
     return next;
   end loop;
 end;
 $$;
 
 
-ALTER FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+ALTER FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."remember_cashea_order_deposit"() RETURNS "trigger"
@@ -4443,16 +4453,16 @@ $_$;
 ALTER FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
+CREATE OR REPLACE FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text", "p_report_business_id" "uuid" DEFAULT NULL::"uuid") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $_$
   select r.business_id, r.deposit_id
-  from private.register_cashea_deposits_across_businesses($1, $2, $3, $4, $5) r
+  from private.register_cashea_deposits_across_businesses($1, $2, $3, $4, $5, $6) r
 $_$;
 
 
-ALTER FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") RETURNS "void"
@@ -4569,11 +4579,13 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_deposits" (
     "revert_note" "text",
     "created_by" "uuid" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "report_business_id" "uuid",
     CONSTRAINT "cashea_deposits_applied_rate_check" CHECK ((("applied_rate" IS NULL) OR ("applied_rate" > (0)::numeric))),
     CONSTRAINT "cashea_deposits_difference_requires_rate_check" CHECK ((("difference_usd" IS NULL) OR ("applied_rate" IS NOT NULL))),
     CONSTRAINT "cashea_deposits_implied_rate_check" CHECK ((("implied_rate" IS NULL) OR ("implied_rate" > (0)::numeric))),
     CONSTRAINT "cashea_deposits_received_ves_check" CHECK (("received_ves" > (0)::numeric)),
     CONSTRAINT "cashea_deposits_reference_check" CHECK ((("reference" IS NULL) OR (("btrim"("reference") <> ''::"text") AND ("reference" = "btrim"("reference"))))),
+    CONSTRAINT "cashea_deposits_report_business_check" CHECK (("report_business_id" <> "business_id")),
     CONSTRAINT "cashea_deposits_revert_check" CHECK (((("reverted_at" IS NULL) AND ("reverted_by" IS NULL) AND ("revert_note" IS NULL)) OR (("reverted_at" IS NOT NULL) AND ("reverted_by" IS NOT NULL) AND ("revert_note" IS NOT NULL) AND ("btrim"("revert_note") <> ''::"text"))))
 );
 
@@ -5243,6 +5255,11 @@ ALTER TABLE ONLY "public"."cashea_deposits"
 
 
 ALTER TABLE ONLY "public"."cashea_deposits"
+    ADD CONSTRAINT "cashea_deposits_report_business_id_fkey" FOREIGN KEY ("report_business_id") REFERENCES "public"."businesses"("id");
+
+
+
+ALTER TABLE ONLY "public"."cashea_deposits"
     ADD CONSTRAINT "cashea_deposits_reverted_by_fkey" FOREIGN KEY ("reverted_by") REFERENCES "public"."users"("id") ON DELETE RESTRICT;
 
 
@@ -5813,9 +5830,9 @@ GRANT ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid"
 
 
 
-REVOKE ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") TO "service_role";
 
 
 
@@ -6021,9 +6038,9 @@ GRANT ALL ON FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid",
 
 
 
-REVOKE ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text", "p_report_business_id" "uuid") TO "service_role";
 
 
 

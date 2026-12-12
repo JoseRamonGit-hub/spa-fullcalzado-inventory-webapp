@@ -16,7 +16,12 @@ export type AppSettings = Tables<"app_settings">;
 export type Return = Tables<"returns">;
 export type ReturnItem = Tables<"return_items">;
 export type Sale = Tables<"sales">;
-export type CasheaOrder = Tables<"cashea_orders">;
+export type CasheaOrder = Tables<"cashea_orders"> & {
+  deposit?: {
+    report_business_id: string | null;
+    report_business: Pick<Business, "name"> | null;
+  } | null;
+};
 export type CasheaDeposit = Tables<"cashea_deposits">;
 export type CasheaOrderDetail = CasheaOrder & {
   activity?: {
@@ -299,6 +304,7 @@ export type CasheaDepositBusinessEntry = {
 };
 
 export type CasheaDepositsAcrossBusinessesInput = {
+  reportBusinessId: string;
   entries: CasheaDepositBusinessEntry[];
   totalReceivedVes: number;
   depositDate: string;
