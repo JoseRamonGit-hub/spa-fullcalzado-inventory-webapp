@@ -141,7 +141,12 @@ export const casheaService = {
     const chunkPromises = orderNumberChunks.map(async (chunk) => {
       let query = supabase
         .from("cashea_orders")
-        .select(ORDER_WITH_REPORT)
+        .select(
+          `*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(
+          ${REPORT_ORIGIN},original_net_usd,expected_net_usd,report_adjustments,
+          orders:cashea_orders!cashea_orders_business_deposit_fkey(count)
+        )`,
+        )
         .eq("business_id", businessId)
         .in("order_number", chunk)
         .order("created_at", { ascending: false })

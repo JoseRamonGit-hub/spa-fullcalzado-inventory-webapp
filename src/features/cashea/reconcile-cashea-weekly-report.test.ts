@@ -165,8 +165,24 @@ function createSampleReport(options?: {
 
 describe("reconcileCasheaWeeklyReport", () => {
   it("aplica solo la retención elegida por el administrador y conserva el neto original de Estilos", () => {
+    // Synthetic orders reproduce the 117 installments and statement totals without customer data.
+    const orders = Array.from({ length: 39 }, (_, i) =>
+      createCasheaOrder({
+        id: String(i),
+        business_id: estilosBusiness.id,
+        order_number: String(100000000 + i),
+        total_usd: i === 38 ? 80 : 50,
+        paid_today_usd: i === 38 ? 24.7 : 25,
+        financed_usd: i === 38 ? 55.3 : 25,
+      }),
+    );
     const report = createSampleReport({
-      orders: [{ date: "23/11/2026", number: "252095274", total: 1980, financed: 1005.3 }],
+      orders: orders.map((o) => ({
+        date: "23/11/2026",
+        number: o.order_number,
+        total: o.total_usd,
+        financed: o.financed_usd,
+      })),
       totalSalesUsd: 1980,
       paidInStoreUsd: 974.7,
       financedUsd: 1005.3,
@@ -178,15 +194,9 @@ describe("reconcileCasheaWeeklyReport", () => {
       advanceDiscountUsd: 40.21,
       totalPayableUsd: 884.3,
     });
-    const order = createCasheaOrder({
-      business_id: estilosBusiness.id,
-      total_usd: 1980,
-      paid_today_usd: 974.7,
-      financed_usd: 1005.3,
-    });
     const input = {
       report,
-      ordersByBusiness: new Map([[estilosBusiness.id, [order]]]),
+      ordersByBusiness: new Map([[estilosBusiness.id, orders]]),
       activeBusinessId: estilosBusiness.id,
       businessesById,
     };
@@ -197,6 +207,7 @@ describe("reconcileCasheaWeeklyReport", () => {
     });
     const result = reconcileCasheaWeeklyReport({ ...input, selectedAdjustments: ["iva_withheld"] });
     expect(result).toMatchObject({
+      counts: { matched: 39, collectible: 39 },
       originalNetUsd: 874.8,
       depositExpectedNetUsd: 884.3,
       netDifferenceUsd: 0,
@@ -458,6 +469,40 @@ describe("reconcileCasheaWeeklyReport", () => {
     expect(partial.depositExpectedNetUsd).toBe(53.04);
   });
 
+  it("separa cancelaciones y reintegros, incluso cuando el total neto es cero", () => {
+    const report = createSampleReport();
+    report.summary.priorPeriodCancellationSubtotalUsd = 5;
+    report.summary.priorPeriodCanceledServicesRefundUsd = 5;
+    const result = reconcileCasheaWeeklyReport({
+      report,
+      activeBusinessId: fullCalzadoBusiness.id,
+      businessesById,
+      ordersByBusiness: new Map([
+        [
+          fullCalzadoBusiness.id,
+          [
+            createCasheaOrder({}),
+            createCasheaOrder({
+              id: "o2",
+              order_number: "252241702",
+              sale_date: "2026-11-24",
+              total_usd: 200,
+              paid_today_usd: 100,
+              financed_usd: 100,
+            }),
+          ],
+        ],
+      ]),
+      selectedAdjustments: ["service_refund"],
+    });
+    expect(result.depositExpectedNetUsd).toBe(144.92);
+    expect(result.availableAdjustments).toEqual([
+      { key: "prior_cancellations", amountUsd: -5 },
+      { key: "service_refund", amountUsd: 5 },
+    ]);
+    expect(result.netDifferenceUsd).toBe(5);
+  });
+
   it("toma el ajuste neto por cancelaciones una vez, incluido el reintegro de servicios", () => {
     const report = createSampleReport({ priorAdjustmentsUsd: -1.25, totalPayableUsd: 141.17 });
     report.summary.priorPeriodCanceledServicesRefundUsd = 1.25;
@@ -481,10 +526,80 @@ describe("reconcileCasheaWeeklyReport", () => {
           ],
         ],
       ]),
-      selectedAdjustments: ["prior_cancellations"],
+      selectedAdjustments: ["service_refund", "prior_cancellations"],
     });
     expect(result.depositExpectedNetUsd).toBe(141.17);
     expect(result.netDifferenceUsd).toBe(0);
+  });
+
+  it("al reponer un depósito solo ofrece la parte del ajuste que queda por cobrar", () => {
+    const report = createSampleReport({ ivaWithheldUsd: 1.44, totalServicesUsd: 12.24, totalPayableUsd: 141.36 });
+    const first = createCasheaOrder({ status: "collected", deposit_id: "paid" });
+    first.deposit = {
+      orders: [{ count: 1 }],
+      report_business_id: null,
+      report_business: null,
+      original_net_usd: 53.04,
+      expected_net_usd: 53.52,
+      report_adjustments: { iva_withheld: 0.48 },
+    };
+    const second = createCasheaOrder({
+      id: "o2",
+      business_id: estilosBusiness.id,
+      order_number: "252241702",
+      sale_date: "2026-11-24",
+      total_usd: 200,
+      paid_today_usd: 100,
+      financed_usd: 100,
+    });
+    const input = {
+      report,
+      activeBusinessId: fullCalzadoBusiness.id,
+      businessesById,
+      ordersByBusiness: new Map([
+        [fullCalzadoBusiness.id, [first]],
+        [estilosBusiness.id, [second]],
+      ]),
+    };
+    const result = reconcileCasheaWeeklyReport({ ...input, selectedAdjustments: ["iva_withheld"] });
+    expect(result.appliedAdjustments).toEqual([{ key: "iva_withheld", amountUsd: 0.96 }]);
+    expect(result.depositExpectedNetUsd).toBe(87.84);
+    expect(result.netDifferenceUsd).toBe(0);
+    expect(result.requiresExplicitConfirmation).toBe(true);
+    first.deposit.report_business_id = "another";
+    expect(reconcileCasheaWeeklyReport({ ...input, selectedAdjustments: ["iva_withheld"] }).appliedAdjustments).toEqual(
+      [],
+    );
+  });
+
+  it("reparte la retención según el IVA y bloquea importes superiores al IVA generado", () => {
+    const second = createCasheaOrder({
+      id: "o2",
+      business_id: estilosBusiness.id,
+      order_number: "252241702",
+      sale_date: "2026-11-24",
+      total_usd: 200,
+      paid_today_usd: 100,
+      financed_usd: 100,
+    });
+    const input = {
+      activeBusinessId: fullCalzadoBusiness.id,
+      businessesById,
+      ordersByBusiness: new Map([
+        [fullCalzadoBusiness.id, [createCasheaOrder({})]],
+        [estilosBusiness.id, [second]],
+      ]),
+      selectedAdjustments: ["iva_withheld"] as const,
+    };
+    const result = reconcileCasheaWeeklyReport({
+      ...input,
+      report: createSampleReport({ ivaWithheldUsd: 1.44, totalServicesUsd: 12.24, totalPayableUsd: 141.36 }),
+    });
+    expect(result.businessGroups.map((g) => g.depositNetUsd)).toEqual([53.52, 87.84]);
+    expect(
+      reconcileCasheaWeeklyReport({ ...input, report: createSampleReport({ ivaWithheldUsd: 1.93 }) })
+        .canRegisterDeposit,
+    ).toBe(false);
   });
 
   it("agrupa órdenes entre varios negocios con el Negocio activo primero", () => {

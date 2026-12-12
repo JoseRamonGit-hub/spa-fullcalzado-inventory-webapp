@@ -10,7 +10,9 @@ Por defecto la conciliación opera únicamente sobre el Negocio activo. Como exc
 
 Al incluir todas las órdenes del reporte, el Administrador puede aplicar por concepto los ajustes identificados en el Excel. El depósito conserva el neto original, los importes aceptados con signo y la observación opcional junto con el autor y la fecha del registro. El neto ajustado sirve de base para la tasa implícita y la diferencia. Revertir conserva esta información. Las órdenes y las tasas del negocio permanecen intactas.
 
-Para un reporte compartido, la aplicación reparte cada ajuste por neto original y los bolívares por neto ajustado. La base comprueba que las partes sumen el ajuste aceptado y que los netos originales sigan vigentes al registrar los depósitos en la misma transacción. La lectura del Excel y la identificación de sus conceptos siguen a cargo del cliente.
+Para un reporte compartido, la aplicación reparte la retención según el IVA de cada negocio, los demás ajustes por neto original y los bolívares por neto ajustado. La base comprueba que las partes sumen el ajuste aceptado y que los netos originales sigan vigentes al registrar los depósitos en la misma transacción. La lectura del Excel y la identificación de sus conceptos siguen a cargo del cliente.
+
+Si un negocio revierte su depósito y los demás siguen cobrados, el Administrador puede volver a cargar el reporte. El conciliador descuenta una vez los ajustes de cada depósito vigente cuando coinciden el origen, todas sus órdenes, fechas, importes y netos originales. En un cruce incompleto no se ofrecen ajustes globales para un cobro parcial.
 
 ## Alternativas rechazadas
 

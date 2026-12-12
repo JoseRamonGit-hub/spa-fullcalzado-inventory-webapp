@@ -3223,6 +3223,7 @@ declare
   v_original numeric;
   v_net numeric;
   v_rate numeric;
+  v_iva numeric;
 begin
   perform private.require_business_admin_access(p_report_business_id);
   if jsonb_typeof(p_adjustments) is distinct from 'object' or p_adjustments = '{}'::jsonb
@@ -3230,13 +3231,13 @@ begin
     raise exception 'Ajuste de reporte Cashea inválido';
   end if;
   for v_part in select * from jsonb_each(p_adjustments) loop
-    if v_part.key not in ('iva_withheld', 'prior_cancellations', 'bank_errors', 'coupon_reversal')
+    if v_part.key not in ('iva_withheld', 'prior_cancellations', 'service_refund', 'bank_errors', 'coupon_reversal')
         or jsonb_typeof(v_part.value) <> 'number' then
       raise exception 'Ajuste de reporte Cashea inválido';
     end if;
     v_delta := v_part.value::numeric;
     if v_delta = 0 or v_delta <> round(v_delta, 2) or abs(v_delta) >= 10000000000
-        or (v_part.key = 'iva_withheld' and v_delta < 0)
+        or (v_part.key in ('iva_withheld', 'service_refund') and v_delta < 0)
         or (v_part.key = 'coupon_reversal' and v_delta > 0) then
       raise exception 'Ajuste de reporte Cashea inválido';
     end if;
@@ -3258,6 +3259,26 @@ begin
     end if;
     if jsonb_typeof(v_entry->'adjustments') is distinct from 'object' then
       raise exception 'Ajuste de reporte Cashea inválido';
+    end if;
+    if jsonb_array_length(p_entries) > 1 and v_original <= 0 then
+      raise exception 'El prorrateo requiere netos originales positivos';
+    end if;
+    if (v_entry->'adjustments') ? 'iva_withheld' then
+      -- Recompute on the collected rows while the registration still holds their locks.
+      select coalesce(sum(b.iva_usd), 0) into v_iva
+      from (
+        select sum(o.total_usd) as total_usd, sum(o.financed_usd) as financed_usd,
+          o.service_fee_pct, o.advance_fee_pct, o.iva_pct, o.islr_pct
+        from public.cashea_orders o
+        where o.deposit_id = register_adjusted_cashea_deposits.deposit_id
+        group by o.service_fee_pct, o.advance_fee_pct, o.iva_pct, o.islr_pct
+      ) g
+      cross join lateral private.cashea_deduction_breakdown(
+        g.total_usd, g.financed_usd, g.service_fee_pct, g.advance_fee_pct, g.iva_pct, g.islr_pct
+      ) b;
+      if (v_entry->'adjustments'->>'iva_withheld')::numeric > v_iva then
+        raise exception 'La retención supera el IVA de las órdenes';
+      end if;
     end if;
     v_net := v_original;
     for v_part in select * from jsonb_each(v_entry->'adjustments') loop

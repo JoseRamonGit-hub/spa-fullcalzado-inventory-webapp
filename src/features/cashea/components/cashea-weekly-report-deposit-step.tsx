@@ -184,13 +184,18 @@ export function CasheaWeeklyReportDepositStep({
                   })),
                 ]
               : []),
+            ...(reconciliation.previouslyCollectedUsd > 0
+              ? [{ label: "Ya cobrado", value: formatCurrencyUSD(reconciliation.previouslyCollectedUsd) }]
+              : []),
             ...(adjusted || reconciliation.netDifferenceUsd !== 0
               ? [{ label: "Neto del reporte", value: formatCurrencyUSD(report.summary.totalPayableUsd) }]
               : []),
             {
               label:
                 reconciliation.counts.collectible < reconciliation.counts.totalInReport
-                  ? "Neto parcial"
+                  ? adjusted
+                    ? "Neto parcial ajustado"
+                    : "Neto parcial"
                   : adjusted
                     ? "Neto ajustado"
                     : "Neto esperado",

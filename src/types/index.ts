@@ -24,6 +24,7 @@ export type CasheaDepositAudit = Partial<
 export type CasheaOrder = Tables<"cashea_orders"> & {
   deposit?:
     | (CasheaDepositAudit & {
+        orders?: { count: number }[];
         report_business_id: string | null;
         report_business: Pick<Business, "name"> | null;
       })
@@ -304,7 +305,12 @@ export type CasheaDepositInput = {
   reference: string | null;
 };
 
-export type CasheaAdjustmentKey = "iva_withheld" | "prior_cancellations" | "bank_errors" | "coupon_reversal";
+export type CasheaAdjustmentKey =
+  | "iva_withheld"
+  | "prior_cancellations"
+  | "service_refund"
+  | "bank_errors"
+  | "coupon_reversal";
 export type CasheaAdjustments = Partial<Record<CasheaAdjustmentKey, number>>;
 
 export type CasheaDepositBusinessEntry = {

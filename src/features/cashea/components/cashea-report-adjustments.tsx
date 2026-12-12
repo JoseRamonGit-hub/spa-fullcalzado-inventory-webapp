@@ -16,7 +16,7 @@ type Props = {
 export function CasheaReportAdjustments({ reconciliation, note, onNoteChange, onChange, disabled }: Props) {
   const { availableAdjustments, appliedAdjustments, originalNetUsd, counts, netDifferenceUsd, isMultiBusiness } =
     reconciliation;
-  const partial = counts.collectible !== counts.totalInReport;
+  const partial = counts.collectible !== counts.totalInReport && !reconciliation.previouslyCollectedUsd;
   const selected = appliedAdjustments.map((item) => item.key);
   return (
     <section aria-label="Excepciones del reporte" className="bg-card space-y-3 rounded-xl border p-3 shadow-xs sm:p-5">
@@ -26,7 +26,10 @@ export function CasheaReportAdjustments({ reconciliation, note, onNoteChange, on
           {partial
             ? "Para aplicar estos ajustes debes incluir todas las órdenes del reporte."
             : "Selecciona los importes del Excel que correspondan a este depósito. Las órdenes conservarán sus importes."}
-          {isMultiBusiness && !partial && " Cada ajuste se reparte en proporción al neto original de cada negocio."}
+          {reconciliation.previouslyCollectedUsd > 0 && " Se descontaron los ajustes de los depósitos ya cobrados."}
+          {isMultiBusiness &&
+            !partial &&
+            " La retención se reparte según el IVA de cada negocio y los demás ajustes según el neto original."}
         </p>
       </div>
       <div className="divide-y border-y">
@@ -64,6 +67,12 @@ export function CasheaReportAdjustments({ reconciliation, note, onNoteChange, on
           <dt className="text-muted-foreground">Neto original</dt>
           <dd className="data-value">{formatCurrencyUSD(originalNetUsd)}</dd>
         </div>
+        {reconciliation.previouslyCollectedUsd > 0 && (
+          <div className="flex gap-2">
+            <dt>Ya cobrado</dt>
+            <dd className="data-value">{formatCurrencyUSD(reconciliation.previouslyCollectedUsd)}</dd>
+          </div>
+        )}
         <div className="flex gap-2 font-medium">
           <dt>Diferencia pendiente</dt>
           <dd className="data-value">{signedAdjustment(netDifferenceUsd)}</dd>

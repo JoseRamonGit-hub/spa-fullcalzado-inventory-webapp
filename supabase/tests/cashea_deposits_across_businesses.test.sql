@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(26);
+SELECT plan(28);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -120,6 +120,22 @@ SELECT throws_ok(
 );
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 
+SELECT throws_ok(
+  $$ SELECT * FROM public.register_adjusted_cashea_deposits(
+    replace(current_setting('test.adjusted_entry'),'0.48','0.65')::jsonb, 2140.80, current_setting('test.today')::date,
+    '3f000000-0000-0000-0000-000000000001', '{"iva_withheld":0.65}') $$,
+  'P0001', 'La retención supera el IVA de las órdenes', 'No permite retener más IVA del generado'
+);
+SAVEPOINT refunds;
+SELECT * FROM public.register_adjusted_cashea_deposits(
+  replace(current_setting('test.adjusted_entry'),'"iva_withheld":0.48','"prior_cancellations":-1,"service_refund":1')::jsonb,
+  2140.80, current_setting('test.today')::date, '3f000000-0000-0000-0000-000000000001',
+  '{"prior_cancellations":-1,"service_refund":1}'
+);
+SELECT is((SELECT report_adjustments FROM public.cashea_deposits
+  WHERE business_id = '3f000000-0000-0000-0000-000000000001'),
+  '{"prior_cancellations":-1,"service_refund":1}'::jsonb,'Conserva los conceptos aun cuando se compensan');
+ROLLBACK TO refunds;
 SAVEPOINT distributed;
 SELECT * FROM public.register_adjusted_cashea_deposits(
   '[{"business_id":"3f000000-0000-0000-0000-000000000001","order_ids":["3f000000-0000-0000-0000-000000000201"],

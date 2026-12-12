@@ -77,7 +77,11 @@ function formatSignedDifferenceUsd(value: number): string {
 function getReportAlertMessages(report: ParsedCasheaWeeklyReport): string[] {
   const messages: string[] = [];
   const { alerts, summary, serviceDetails } = report;
-  if (alerts.hasPriorPeriodAdjustments && !summary.priorPeriodTotalAdjustmentsUsd)
+  if (
+    alerts.hasPriorPeriodAdjustments &&
+    !summary.priorPeriodTotalAdjustmentsUsd &&
+    !summary.priorPeriodCanceledServicesRefundUsd
+  )
     messages.push("Revisa las cancelaciones de períodos anteriores sin ajuste neto.");
   if (alerts.hasServiceIncidences)
     messages.push(`Incidencias en servicios · ${formatCurrencyUSD(serviceDetails.totalIncidencesUsd)}`);
@@ -134,6 +138,7 @@ export function CasheaWeeklyReportSummary({
   const adjusted = reconciliation.appliedAdjustments.length > 0;
   const showSuccess =
     allMatch &&
+    reconciliation.canRegisterDeposit &&
     !hasAnyFinancialComparisonDiscrepancy &&
     alertMessages.length === 0 &&
     !reconciliation.requiresExplicitConfirmation;
