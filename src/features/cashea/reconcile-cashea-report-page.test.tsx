@@ -277,7 +277,7 @@ describe("ReconcileCasheaReportPage", () => {
     ]);
     renderReconcilePage();
     await uploadMockReportFile();
-    expect(await screen.findByText("Diferencia menor")).toBeInTheDocument();
+    expect(await screen.findByText("Órdenes con diferencia menor · 1")).toBeInTheDocument();
     expect(screen.getByText("Diferencia +$0.04")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continuar al depósito" }));
     fireEvent.change(screen.getByLabelText("Bolívares recibidos"), { target: { value: "5596,80" } });
@@ -387,7 +387,7 @@ describe("ReconcileCasheaReportPage", () => {
     const { queryClient } = renderReconcilePage();
     await uploadMockReportFile();
 
-    expect(await screen.findByText("Diferencia mayor")).toBeInTheDocument();
+    expect(await screen.findByText("Órdenes con diferencia mayor · 1")).toBeInTheDocument();
     const adjustButtons = await screen.findAllByRole("button", { name: /Ajustar/i });
     expect(adjustButtons[0]).toHaveAccessibleName("Ajustar orden 252095274");
     fireEvent.click(adjustButtons[0]);
