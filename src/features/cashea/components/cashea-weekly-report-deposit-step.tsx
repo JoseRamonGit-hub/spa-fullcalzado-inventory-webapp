@@ -8,6 +8,7 @@ import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import type { Business, CasheaDepositInput } from "@/types";
 import { formatCompactCalendarRange, formatCurrencyUSD, formatCurrencyVES, formatInteger } from "@/utils/formatters";
 import { CASHEA_DEPOSIT_REGISTER_ERROR_MESSAGE, type CasheaDepositDraft } from "../cashea-deposit-draft";
+import { adjustmentAmounts, adjustmentLabels, signedAdjustment } from "../cashea-report-adjustments";
 import { useCasheaDepositForm } from "../hooks/useCasheaDepositForm";
 import { useRegisterCasheaDeposit, useRegisterCasheaDepositsAcrossBusinesses } from "../hooks/useCasheaMutations";
 import type { ParsedCasheaWeeklyReport } from "../parse-cashea-weekly-report";
@@ -22,6 +23,7 @@ type CasheaWeeklyReportDepositStepProps = {
   report: ParsedCasheaWeeklyReport;
   reconciliation: CasheaReconciliationResult;
   initialDraft?: CasheaDepositDraft;
+  adjustmentNote: string;
   isRefreshing: boolean;
   onRetry?: () => void;
   onBack: (draft: CasheaDepositDraft) => void;
@@ -34,13 +36,17 @@ export function CasheaWeeklyReportDepositStep({
   reconciliation,
   onBack,
   initialDraft,
+  adjustmentNote,
   isRefreshing,
   onRetry,
   onSuccess,
 }: CasheaWeeklyReportDepositStepProps) {
+  const adjusted = reconciliation.appliedAdjustments.length > 0;
   const confirmCheckboxId = useId();
   const [confirmedReview, setConfirmedReview] = useState<string | null>(null);
-  const review = JSON.stringify(
+  const review = JSON.stringify([
+    reconciliation.appliedAdjustments,
+    reconciliation.depositExpectedNetUsd,
     reconciliation.reportOrderRows.map(({ status, appOrder }) => [
       status,
       appOrder?.business_id,
@@ -51,7 +57,7 @@ export function CasheaWeeklyReportDepositStep({
       appOrder?.initial_coupon_usd,
       appOrder?.expected_net_usd,
     ]),
-  );
+  ]);
   const hasConfirmedDifferences = confirmedReview === review;
   const [submissionError, setSubmissionError] = useState<string | null>(null);
 
@@ -75,7 +81,7 @@ export function CasheaWeeklyReportDepositStep({
             depositForm.preview.receivedVes,
             reconciliation.businessGroups.map((group) => ({
               businessId: group.business.id,
-              expectedNetUsd: group.totals.expectedNetUsd,
+              expectedNetUsd: group.depositNetUsd,
               financedUsd: group.totals.financedUsd,
             })),
           ).map((item) => [item.businessId, item.receivedVes]),
@@ -100,7 +106,7 @@ export function CasheaWeeklyReportDepositStep({
     setSubmissionError(null);
 
     try {
-      if (singleGroup && !includesOtherBusinesses) {
+      if (singleGroup && !includesOtherBusinesses && !adjusted) {
         await registerSingleMutation.mutateAsync({
           orderIds: singleGroup.orders.map((order) => order.id),
           receivedVes: deposit.receivedVes,
@@ -111,8 +117,16 @@ export function CasheaWeeklyReportDepositStep({
       } else {
         await registerMultiMutation.mutateAsync({
           reportBusinessId: reportBusiness.id,
+          ...(adjusted && {
+            adjustments: adjustmentAmounts(reconciliation.appliedAdjustments),
+            adjustmentNote: adjustmentNote || undefined,
+          }),
           entries: reconciliation.businessGroups.map((group) => ({
             businessId: group.business.id,
+            ...(adjusted && {
+              originalNetUsd: group.totals.expectedNetUsd,
+              adjustments: adjustmentAmounts(group.adjustments),
+            }),
             orderIds: group.orders.map((order) => order.id),
             receivedVes: singleGroup ? deposit.receivedVes : (businessAllocations?.get(group.business.id) ?? 0),
           })),
@@ -161,20 +175,34 @@ export function CasheaWeeklyReportDepositStep({
             { label: "Aliado del Excel", value: <CasheaReportAlly name={report.allyName} /> },
             { label: "Negocio de origen del reporte", value: reportBusiness.name },
             { label: "Órdenes a cobrar", value: formatInteger(reconciliation.counts.collectible) },
-            ...(reconciliation.netDifferenceUsd !== 0
+            ...(adjusted
+              ? [
+                  { label: "Neto original", value: formatCurrencyUSD(reconciliation.originalNetUsd) },
+                  ...reconciliation.appliedAdjustments.map(({ key, amountUsd }) => ({
+                    label: adjustmentLabels[key],
+                    value: signedAdjustment(amountUsd),
+                  })),
+                ]
+              : []),
+            ...(adjusted || reconciliation.netDifferenceUsd !== 0
               ? [{ label: "Neto del reporte", value: formatCurrencyUSD(report.summary.totalPayableUsd) }]
               : []),
             {
               label:
                 reconciliation.counts.collectible < reconciliation.counts.totalInReport
                   ? "Neto parcial"
-                  : "Neto esperado",
+                  : adjusted
+                    ? "Neto ajustado"
+                    : "Neto esperado",
               value: formatCurrencyUSD(reconciliation.depositExpectedNetUsd),
               isKey: true,
             },
           ]}
         />
 
+        {adjusted && adjustmentNote && (
+          <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">Observación · {adjustmentNote}</p>
+        )}
         <CasheaDepositFormFields
           depositForm={depositForm}
           collapseOptionalFields
@@ -184,7 +212,7 @@ export function CasheaWeeklyReportDepositStep({
 
         {!singleGroup && (
           <section aria-label="Prorrateo por negocio" className="divide-y text-xs">
-            {reconciliation.businessGroups.some((group) => group.totals.expectedNetUsd <= 0) && (
+            {reconciliation.businessGroups.some((group) => group.depositNetUsd <= 0) && (
               <CasheaDialogWarning>
                 El reparto usa el Monto financiado porque un negocio tiene un Neto esperado igual o inferior a cero.
               </CasheaDialogWarning>

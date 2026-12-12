@@ -222,6 +222,7 @@ export type Database = {
       };
       cashea_deposits: {
         Row: {
+          adjustment_note: string | null;
           applied_rate: number | null;
           business_id: string;
           created_at: string;
@@ -231,14 +232,17 @@ export type Database = {
           expected_net_usd: number;
           id: string;
           implied_rate: number | null;
+          original_net_usd: number | null;
           received_ves: number;
           reference: string | null;
+          report_adjustments: Json | null;
           report_business_id: string | null;
           revert_note: string | null;
           reverted_at: string | null;
           reverted_by: string | null;
         };
         Insert: {
+          adjustment_note?: string | null;
           applied_rate?: number | null;
           business_id: string;
           created_at?: string;
@@ -248,14 +252,17 @@ export type Database = {
           expected_net_usd: number;
           id?: string;
           implied_rate?: number | null;
+          original_net_usd?: number | null;
           received_ves: number;
           reference?: string | null;
+          report_adjustments?: Json | null;
           report_business_id?: string | null;
           revert_note?: string | null;
           reverted_at?: string | null;
           reverted_by?: string | null;
         };
         Update: {
+          adjustment_note?: string | null;
           applied_rate?: number | null;
           business_id?: string;
           created_at?: string;
@@ -265,8 +272,10 @@ export type Database = {
           expected_net_usd?: number;
           id?: string;
           implied_rate?: number | null;
+          original_net_usd?: number | null;
           received_ves?: number;
           reference?: string | null;
+          report_adjustments?: Json | null;
           report_business_id?: string | null;
           revert_note?: string | null;
           reverted_at?: string | null;
@@ -1437,6 +1446,22 @@ export type Database = {
           p_type: string;
         };
         Returns: Json;
+      };
+      register_adjusted_cashea_deposits: {
+        Args: {
+          p_adjustments: Json;
+          p_applied_rate?: number;
+          p_deposit_date: string;
+          p_entries: Json;
+          p_note?: string;
+          p_reference?: string;
+          p_report_business_id: string;
+          p_total_received_ves: number;
+        };
+        Returns: {
+          business_id: string;
+          deposit_id: string;
+        }[];
       };
       register_cashea_deposit: {
         Args: {

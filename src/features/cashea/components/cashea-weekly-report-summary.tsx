@@ -77,13 +77,8 @@ function formatSignedDifferenceUsd(value: number): string {
 function getReportAlertMessages(report: ParsedCasheaWeeklyReport): string[] {
   const messages: string[] = [];
   const { alerts, summary, serviceDetails } = report;
-  if (alerts.hasPriorPeriodAdjustments)
-    messages.push(`Ajustes de períodos anteriores · ${formatCurrencyUSD(summary.priorPeriodTotalAdjustmentsUsd)}`);
-  if (alerts.hasBankErrorsAdjustment)
-    messages.push(`Errores bancarios · ${formatCurrencyUSD(summary.bankErrorsAdjustmentUsd)}`);
-  if (alerts.hasInitialCouponReversal)
-    messages.push(`Reverso de Cupón de cuota inicial · ${formatCurrencyUSD(summary.initialCouponReversalUsd)}`);
-  if (alerts.hasIvaWithholding) messages.push(`IVA retenido · ${formatCurrencyUSD(summary.ivaWithheldUsd)}`);
+  if (alerts.hasPriorPeriodAdjustments && !summary.priorPeriodTotalAdjustmentsUsd)
+    messages.push("Revisa las cancelaciones de períodos anteriores sin ajuste neto.");
   if (alerts.hasServiceIncidences)
     messages.push(`Incidencias en servicios · ${formatCurrencyUSD(serviceDetails.totalIncidencesUsd)}`);
   if (alerts.hasSamePeriodCanceledOrders) {
@@ -136,7 +131,12 @@ export function CasheaWeeklyReportSummary({
   const showBreakdown = isMultiBusinessSearchEnabled && businessGroups.length > 0;
   const matchingOrders = reconciliation.reportOrderRows.filter((row) => !isReconciledOrderNeedingAttention(row)).length;
   const allMatch = matchingOrders === counts.totalInReport && counts.totalInReport > 0;
-  const showSuccess = allMatch && !hasAnyFinancialComparisonDiscrepancy && !report.alerts.hasAnyAlert;
+  const adjusted = reconciliation.appliedAdjustments.length > 0;
+  const showSuccess =
+    allMatch &&
+    !hasAnyFinancialComparisonDiscrepancy &&
+    alertMessages.length === 0 &&
+    !reconciliation.requiresExplicitConfirmation;
   const countLabel = allMatch
     ? counts.totalInReport === 1
       ? "1 orden coincide"
@@ -176,7 +176,7 @@ export function CasheaWeeklyReportSummary({
         </div>
         <div className="ml-auto text-right @2xl:order-1 @2xl:pl-3">
           <p className="text-muted-foreground text-xs">
-            {counts.collectible < counts.totalInReport ? "Neto parcial" : "Neto esperado"}
+            {counts.collectible < counts.totalInReport ? "Neto parcial" : adjusted ? "Neto ajustado" : "Neto esperado"}
           </p>
           <p className="data-value text-lg font-semibold tracking-tight sm:text-xl">
             {formatCurrencyUSD(depositExpectedNetUsd)}

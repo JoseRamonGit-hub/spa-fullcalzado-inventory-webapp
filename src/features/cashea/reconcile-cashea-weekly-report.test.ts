@@ -164,6 +164,48 @@ function createSampleReport(options?: {
 }
 
 describe("reconcileCasheaWeeklyReport", () => {
+  it("aplica solo la retención elegida por el administrador y conserva el neto original de Estilos", () => {
+    const report = createSampleReport({
+      orders: [{ date: "23/11/2026", number: "252095274", total: 1980, financed: 1005.3 }],
+      totalSalesUsd: 1980,
+      paidInStoreUsd: 974.7,
+      financedUsd: 1005.3,
+      serviceFeeUsd: 79.2,
+      ivaUsd: 12.67,
+      ivaWithheldUsd: 9.5,
+      islrWithheldUsd: 1.58,
+      totalServicesUsd: 80.79,
+      advanceDiscountUsd: 40.21,
+      totalPayableUsd: 884.3,
+    });
+    const order = createCasheaOrder({
+      business_id: estilosBusiness.id,
+      total_usd: 1980,
+      paid_today_usd: 974.7,
+      financed_usd: 1005.3,
+    });
+    const input = {
+      report,
+      ordersByBusiness: new Map([[estilosBusiness.id, [order]]]),
+      activeBusinessId: estilosBusiness.id,
+      businessesById,
+    };
+    expect(reconcileCasheaWeeklyReport(input)).toMatchObject({
+      depositExpectedNetUsd: 874.8,
+      netDifferenceUsd: -9.5,
+      appliedAdjustments: [],
+    });
+    const result = reconcileCasheaWeeklyReport({ ...input, selectedAdjustments: ["iva_withheld"] });
+    expect(result).toMatchObject({
+      originalNetUsd: 874.8,
+      depositExpectedNetUsd: 884.3,
+      netDifferenceUsd: 0,
+      hasAnyFinancialComparisonDiscrepancy: false,
+      appliedAdjustments: [{ key: "iva_withheld", amountUsd: 9.5 }],
+      requiresExplicitConfirmation: false,
+    });
+  });
+
   it("concilia al centavo un reporte del negocio activo sin advertencias ni confirmación extra", () => {
     const report = createSampleReport();
     const order1 = createCasheaOrder({
@@ -365,6 +407,84 @@ describe("reconcileCasheaWeeklyReport", () => {
     expect(duplicateResult.counts.duplicateOrderNumber).toBe(1);
     expect(duplicateResult.canRegisterDeposit).toBe(false);
     expect(duplicateResult.blockingReasons[0]).toContain("números de orden duplicados");
+  });
+
+  it("distribuye cada ajuste una sola vez y deja visibles las diferencias sin explicar", () => {
+    const report = createSampleReport({
+      priorAdjustmentsUsd: 2.03,
+      bankErrorsUsd: 1,
+      initialCouponReversalUsd: 3,
+      totalPayableUsd: 133.79,
+    });
+    const first = createCasheaOrder({});
+    const second = createCasheaOrder({
+      id: "o2",
+      business_id: estilosBusiness.id,
+      order_number: "252241702",
+      sale_date: "2026-11-24",
+      total_usd: 200,
+      paid_today_usd: 100,
+      financed_usd: 100,
+    });
+    const input = {
+      report,
+      activeBusinessId: fullCalzadoBusiness.id,
+      businessesById,
+      ordersByBusiness: new Map([
+        [fullCalzadoBusiness.id, [first]],
+        [estilosBusiness.id, [second]],
+      ]),
+    };
+    const result = reconcileCasheaWeeklyReport({
+      ...input,
+      selectedAdjustments: ["prior_cancellations", "bank_errors", "coupon_reversal", "bank_errors"],
+    });
+    expect(result.depositExpectedNetUsd).toBe(133.89);
+    expect(result.netDifferenceUsd).toBe(0.1);
+    expect(result.requiresExplicitConfirmation).toBe(true);
+    expect(result.businessGroups.map((group) => group.adjustments.map((item) => item.amountUsd))).toEqual([
+      [-0.77, -0.38, -1.14],
+      [-1.26, -0.62, -1.86],
+    ]);
+    expect(reconcileCasheaWeeklyReport({ ...input, selectedAdjustments: ["bank_errors"] }).depositExpectedNetUsd).toBe(
+      138.92,
+    );
+    const partial = reconcileCasheaWeeklyReport({
+      ...input,
+      ordersByBusiness: new Map([[fullCalzadoBusiness.id, [first]]]),
+      selectedAdjustments: ["bank_errors"],
+    });
+    expect(partial.appliedAdjustments).toEqual([]);
+    expect(partial.depositExpectedNetUsd).toBe(53.04);
+  });
+
+  it("toma el ajuste neto por cancelaciones una vez, incluido el reintegro de servicios", () => {
+    const report = createSampleReport({ priorAdjustmentsUsd: -1.25, totalPayableUsd: 141.17 });
+    report.summary.priorPeriodCanceledServicesRefundUsd = 1.25;
+    const result = reconcileCasheaWeeklyReport({
+      report,
+      activeBusinessId: fullCalzadoBusiness.id,
+      businessesById,
+      ordersByBusiness: new Map([
+        [
+          fullCalzadoBusiness.id,
+          [
+            createCasheaOrder({}),
+            createCasheaOrder({
+              id: "o2",
+              order_number: "252241702",
+              sale_date: "2026-11-24",
+              total_usd: 200,
+              paid_today_usd: 100,
+              financed_usd: 100,
+            }),
+          ],
+        ],
+      ]),
+      selectedAdjustments: ["prior_cancellations"],
+    });
+    expect(result.depositExpectedNetUsd).toBe(141.17);
+    expect(result.netDifferenceUsd).toBe(0);
   });
 
   it("agrupa órdenes entre varios negocios con el Negocio activo primero", () => {

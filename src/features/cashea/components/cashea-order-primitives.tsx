@@ -89,7 +89,7 @@ export function CasheaBusinessBreakdown({
 }) {
   return (
     <ul className="min-w-0 flex-auto divide-y text-xs">
-      {groups.map(({ business, orders, totals }) => {
+      {groups.map(({ business, orders, depositNetUsd }) => {
         const amount = allocations?.get(business.id);
         return (
           <li key={business.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -102,7 +102,7 @@ export function CasheaBusinessBreakdown({
               <CasheaBusinessLabel business={business} nameClassName="font-medium" />
               <span className="text-muted-foreground tabular-value">
                 {formatInteger(orders.length)} {orders.length === 1 ? "orden" : "órdenes"} ·{" "}
-                {formatCurrencyUSD(totals.expectedNetUsd)}
+                {formatCurrencyUSD(depositNetUsd)}
               </span>
             </div>
             {allocations !== undefined && (

@@ -7,11 +7,12 @@ import { BusinessModuleTitle } from "@/features/business/components/business-mod
 import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
-import type { CasheaOrder } from "@/types";
+import type { CasheaAdjustmentKey, CasheaOrder } from "@/types";
 import { formatCompactCalendarRange } from "@/utils/formatters";
 import type { CasheaDepositDraft } from "./cashea-deposit-draft";
 import { AdjustCasheaOrderDialog } from "./components/adjust-cashea-order-dialog";
 import { CasheaDialogError } from "./components/cashea-dialog-summary";
+import { CasheaReportAdjustments } from "./components/cashea-report-adjustments";
 import { CasheaWeeklyReportDepositStep } from "./components/cashea-weekly-report-deposit-step";
 import { CasheaWeeklyReportOrdersTable } from "./components/cashea-weekly-report-orders-table";
 import { CasheaWeeklyReportStep } from "./components/cashea-weekly-report-step";
@@ -54,6 +55,8 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   const [searchOtherBusinesses, setSearchOtherBusinesses] = useState(false);
   const [transitionStartedAt, setTransitionStartedAt] = useState<number | null>(null);
   const [showDeposit, setShowDeposit] = useState(false);
+  const [selectedAdjustments, setSelectedAdjustments] = useState<CasheaAdjustmentKey[]>([]);
+  const [adjustmentNote, setAdjustmentNote] = useState("");
   const [draft, setDraft] = useState<CasheaDepositDraft>();
   const adjustDialog = useDialogTarget<{
     order: CasheaOrder;
@@ -80,6 +83,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   }, [transitionStartedAt, transitionDuration, isSearching, isFetching, isPending]);
 
   function toggleBusinessSearch(enabled: boolean) {
+    setSelectedAdjustments([]);
     setSearchOtherBusinesses(enabled);
     setTransitionStartedAt(isSearching ? null : Date.now());
   }
@@ -94,6 +98,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   const reconciliation = hasCompleteData
     ? reconcileCasheaWeeklyReport({
         report,
+        selectedAdjustments,
         ordersByBusiness: new Map(visibleQueries.map(([id, query]) => [id, query.data ?? []])),
         activeBusinessId,
         businessesById,
@@ -115,6 +120,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
           report={report}
           reconciliation={reconciliation}
           initialDraft={draft}
+          adjustmentNote={adjustmentNote.trim()}
           isRefreshing={isFetching}
           onRetry={hasError ? retry : undefined}
           onBack={(values) => {
@@ -170,6 +176,15 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                 isMultiBusinessSearchEnabled={searchOtherBusinesses}
                 onToggleMultiBusinessSearch={toggleBusinessSearch}
               />
+              {reconciliation.availableAdjustments.length > 0 && (
+                <CasheaReportAdjustments
+                  reconciliation={reconciliation}
+                  note={adjustmentNote}
+                  onNoteChange={setAdjustmentNote}
+                  onChange={setSelectedAdjustments}
+                  disabled={isSearching || isFetching || hasError}
+                />
+              )}
               <div className="bg-card @container/report divide-y rounded-xl border px-3 py-1 shadow-xs sm:px-5">
                 <CasheaWeeklyReportFinancialDetails report={report} reconciliation={reconciliation} />
                 <CasheaWeeklyReportOrdersTable

@@ -16,18 +16,25 @@ export type AppSettings = Tables<"app_settings">;
 export type Return = Tables<"returns">;
 export type ReturnItem = Tables<"return_items">;
 export type Sale = Tables<"sales">;
+export type CasheaDepositAudit = Partial<
+  Pick<Tables<"cashea_deposits">, "original_net_usd" | "expected_net_usd" | "report_adjustments" | "adjustment_note">
+> & {
+  operator?: Pick<Tables<"users">, "fullname"> | null;
+};
 export type CasheaOrder = Tables<"cashea_orders"> & {
-  deposit?: {
-    report_business_id: string | null;
-    report_business: Pick<Business, "name"> | null;
-  } | null;
+  deposit?:
+    | (CasheaDepositAudit & {
+        report_business_id: string | null;
+        report_business: Pick<Business, "name"> | null;
+      })
+    | null;
 };
 export type CasheaDeposit = Tables<"cashea_deposits">;
 export type CasheaOrderDetail = CasheaOrder & {
   activity?: {
     adjustments: Pick<Tables<"cashea_order_adjustments">, "id" | "created_at" | "note">[];
     depositReversals: (Pick<Tables<"cashea_order_deposit_reversals">, "deposit_id" | "collected_at"> & {
-      deposit: Pick<CasheaDeposit, "reverted_at" | "revert_note"> | null;
+      deposit: (CasheaDepositAudit & Pick<CasheaDeposit, "reverted_at" | "revert_note">) | null;
     })[];
   };
 };
@@ -297,13 +304,20 @@ export type CasheaDepositInput = {
   reference: string | null;
 };
 
+export type CasheaAdjustmentKey = "iva_withheld" | "prior_cancellations" | "bank_errors" | "coupon_reversal";
+export type CasheaAdjustments = Partial<Record<CasheaAdjustmentKey, number>>;
+
 export type CasheaDepositBusinessEntry = {
+  originalNetUsd?: number;
+  adjustments?: CasheaAdjustments;
   businessId: string;
   orderIds: string[];
   receivedVes: number;
 };
 
 export type CasheaDepositsAcrossBusinessesInput = {
+  adjustments?: CasheaAdjustments;
+  adjustmentNote?: string;
   reportBusinessId: string;
   entries: CasheaDepositBusinessEntry[];
   totalReceivedVes: number;

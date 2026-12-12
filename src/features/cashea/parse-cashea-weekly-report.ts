@@ -301,9 +301,11 @@ function parseWeeklySummarySheet(sheet: SpreadsheetSheetData): {
     } else if (cleanLabel === "ordenes canceladas") {
       priorPeriodCanceledServicesRefundUsd = roundCents(numericValue);
     } else if (cleanLabel === "total ajustes por cancelaciones") {
-      priorPeriodTotalAdjustmentsUsd = roundCents(numericValue);
+      priorPeriodTotalAdjustmentsUsd = roundCents(
+        normalized.startsWith("(+)") ? -Math.abs(numericValue) : numericValue,
+      );
     } else if (cleanLabel.includes("errores bancarios")) {
-      bankErrorsAdjustmentUsd = roundCents(numericValue);
+      bankErrorsAdjustmentUsd = roundCents(normalized.startsWith("(+)") ? -Math.abs(numericValue) : numericValue);
     } else if (cleanLabel.includes("pago") && cleanLabel.includes("cupon") && cleanLabel.includes("cuota inicial")) {
       initialCouponPaymentUsd = roundCents(numericValue);
     } else if (cleanLabel.includes("reverso") && cleanLabel.includes("cupon") && cleanLabel.includes("cuota inicial")) {

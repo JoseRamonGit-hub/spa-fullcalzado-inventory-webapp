@@ -212,6 +212,65 @@ afterEach(() => {
 });
 
 describe("ReconcileCasheaReportPage", () => {
+  it("permite revisar y aceptar el IVA del Excel antes de registrar el depósito ajustado", async () => {
+    vi.spyOn(reportReader, "readCasheaWeeklyReportFile").mockResolvedValue({
+      ...parsedTwoOrderReport,
+      summary: {
+        ...parsedTwoOrderReport.summary,
+        ivaWithheldUsd: 1.44,
+        totalTechnologicalServicesUsd: 12.24,
+        totalPayableUsd: 141.36,
+      },
+      alerts: { ...parsedTwoOrderReport.alerts, hasIvaWithholding: true, hasAnyAlert: true },
+    });
+    vi.mocked(businessesService.getAccessible).mockResolvedValue([fullCalzado]);
+    vi.mocked(casheaService.getOrdersForReconciliation).mockResolvedValue([
+      makeOrder({ id: "ord-1", order_number: "252095274", total_usd: 100, paid_today_usd: 40, financed_usd: 60 }),
+      makeOrder({
+        id: "ord-2",
+        order_number: "252241702",
+        sale_date: "2026-11-24",
+        total_usd: 200,
+        paid_today_usd: 100,
+        financed_usd: 100,
+      }),
+    ]);
+    vi.mocked(casheaService.registerDepositsAcrossBusinesses).mockResolvedValue([
+      { business_id: fullCalzado.id, deposit_id: "dep" },
+    ]);
+    renderReconcilePage();
+    await uploadMockReportFile();
+    const checkbox = await screen.findByRole("checkbox", { name: /Retención de IVA/i });
+    expect(checkbox).not.toBeChecked();
+    fireEvent.click(checkbox);
+    fireEvent.change(screen.getByLabelText(/Observación del ajuste/), { target: { value: "  Según el reporte  " } });
+    expect(screen.getByText("Diferencia pendiente").parentElement).toHaveTextContent("$0.00");
+    fireEvent.click(screen.getByRole("button", { name: /Continuar al depósito/ }));
+    expect(screen.getByText("Neto ajustado").parentElement).toHaveTextContent("$141.36");
+    fireEvent.click(screen.getByRole("button", { name: /Volver a conciliación/ }));
+    expect(screen.getByRole("checkbox", { name: /Retención de IVA/i })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: /Continuar al depósito/ }));
+    fireEvent.change(await screen.findByLabelText("Bolívares recibidos"), { target: { value: "5654.40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar depósito" }));
+    await waitFor(() =>
+      expect(casheaService.registerDepositsAcrossBusinesses).toHaveBeenCalledWith(
+        expect.objectContaining({
+          adjustments: { iva_withheld: 1.44 },
+          adjustmentNote: "Según el reporte",
+          entries: [
+            {
+              businessId: fullCalzado.id,
+              orderIds: ["ord-1", "ord-2"],
+              receivedVes: 5654.4,
+              originalNetUsd: 139.92,
+              adjustments: { iva_withheld: 1.44 },
+            },
+          ],
+        }),
+      ),
+    );
+  });
+
   it("concilia un reporte completo del negocio activo y registra un Depósito Cashea", async () => {
     vi.spyOn(reportReader, "readCasheaWeeklyReportFile").mockResolvedValue(parsedTwoOrderReport);
     vi.mocked(businessesService.getAccessible).mockResolvedValue([fullCalzado, estilos]);
