@@ -1,0 +1,564 @@
+import type { Business, CasheaOrder } from "@/types";
+import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
+import { fromCents, toCents } from "@/utils/money";
+import { getCasheaServicesTotalUsd, sumCasheaOrders } from "./cashea-receivables";
+import type { CasheaWeeklyReportOrder, ParsedCasheaWeeklyReport } from "./parse-cashea-weekly-report";
+
+export const ORDER_AMOUNT_MATCH_TOLERANCE_CENTS = 1;
+export const ORDER_AMOUNT_MINOR_DIFFERENCE_MAX_CENTS = 5;
+export const CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS = 2;
+
+export type ReconciledCasheaOrderStatus =
+  | "matched"
+  | "minor_amount_difference"
+  | "major_amount_difference"
+  | "already_collected"
+  | "voided_in_app"
+  | "missing_in_app"
+  | "duplicate_order_number";
+
+export type ReconciledReportOrderRow = {
+  reportOrder: CasheaWeeklyReportOrder;
+  status: ReconciledCasheaOrderStatus;
+  appOrder: CasheaOrder | null;
+  business: Business | null;
+  duplicateBusinesses: Business[];
+  totalDifferenceUsd: number | null;
+  financedDifferenceUsd: number | null;
+  hasDateDifference: boolean;
+  isCollectible: boolean;
+};
+
+export type PendingAppOrderMissingFromReport = {
+  appOrder: CasheaOrder;
+  business: Business;
+  wasCanceledInSamePeriodReport: boolean;
+};
+
+export type ReconciledBusinessGroup = {
+  business: Business;
+  orders: CasheaOrder[];
+  totals: ReturnType<typeof sumCasheaOrders>;
+};
+
+export type FinancialComparisonMetricKey =
+  | "totalSalesUsd"
+  | "paidInStoreUsd"
+  | "financedUsd"
+  | "initialCouponUsd"
+  | "technologicalServicesUsd"
+  | "advanceDiscountUsd"
+  | "expectedNetUsd";
+
+export type FinancialComparisonRow = {
+  key: FinancialComparisonMetricKey;
+  label: string;
+  reportUsd: number;
+  appUsd: number;
+  differenceUsd: number;
+  isWithinTolerance: boolean;
+  isKey?: boolean;
+};
+
+export type CasheaReconciliationResult = {
+  reportOrderRows: ReconciledReportOrderRow[];
+  pendingOrdersMissingFromReport: PendingAppOrderMissingFromReport[];
+  collectibleOrders: CasheaOrder[];
+  businessGroups: ReconciledBusinessGroup[];
+  consolidatedAppTotals: ReturnType<typeof sumCasheaOrders>;
+  depositExpectedNetUsd: number;
+  financialComparisonRows: FinancialComparisonRow[];
+  hasAnyFinancialComparisonDiscrepancy: boolean;
+  netDifferenceUsd: number;
+  hasNetDiscrepancy: boolean;
+  counts: {
+    totalInReport: number;
+    collectible: number;
+    matched: number;
+    minorAmountDifference: number;
+    majorAmountDifference: number;
+    dateDifference: number;
+    alreadyCollected: number;
+    voidedInApp: number;
+    missingInApp: number;
+    duplicateOrderNumber: number;
+    pendingMissingFromReport: number;
+  };
+  blockingReasons: string[];
+  confirmationReasons: string[];
+  canRegisterDeposit: boolean;
+  requiresExplicitConfirmation: boolean;
+  isMultiBusiness: boolean;
+};
+
+export type ReceivedVesProrationShare = {
+  businessId: string;
+  expectedNetUsd: number;
+  financedUsd: number;
+};
+
+export type ReceivedVesBusinessAllocation = {
+  businessId: string;
+  receivedVes: number;
+};
+
+type ReconcileCasheaWeeklyReportInput = {
+  report: ParsedCasheaWeeklyReport;
+  ordersByBusiness: ReadonlyMap<string, readonly CasheaOrder[]>;
+  activeBusinessId: string;
+  businessesById: ReadonlyMap<string, Business>;
+};
+
+function normalizeOrderNumber(orderNumber: string): string {
+  return orderNumber.trim().replace(/^#+/, "");
+}
+
+export function hasOrderAmountDifference(differenceUsd: number | null) {
+  return differenceUsd !== null && Math.abs(toCents(differenceUsd)) > ORDER_AMOUNT_MATCH_TOLERANCE_CENTS;
+}
+
+export function isReconciledOrderNeedingAttention(row: ReconciledReportOrderRow): boolean {
+  return row.status !== "matched" || row.hasDateDifference;
+}
+
+export function prorateReceivedVesAcrossBusinesses(
+  totalReceivedVes: number,
+  shares: readonly ReceivedVesProrationShare[],
+): ReceivedVesBusinessAllocation[] {
+  if (shares.length === 0) return [];
+
+  const totalCents = toCents(totalReceivedVes);
+  if (shares.length === 1) {
+    return [{ businessId: shares[0].businessId, receivedVes: fromCents(totalCents) }];
+  }
+
+  const expectedNetWeights = shares.map((share) => toCents(share.expectedNetUsd));
+  const useExpectedNetWeights = expectedNetWeights.every((weight) => weight > 0);
+  const rawWeights = useExpectedNetWeights
+    ? expectedNetWeights
+    : shares.map((share) => Math.max(1, toCents(share.financedUsd)));
+  const totalWeight = rawWeights.reduce((sum, weight) => sum + weight, 0);
+
+  const exactShares = rawWeights.map((weight, index) => {
+    const exactCents = (totalCents * weight) / totalWeight;
+    const flooredCents = Math.floor(exactCents);
+    return {
+      index,
+      businessId: shares[index].businessId,
+      weight,
+      cents: flooredCents,
+      remainder: exactCents - flooredCents,
+    };
+  });
+
+  const remainingCents = totalCents - exactShares.reduce((sum, entry) => sum + entry.cents, 0);
+  const sortedByRemainder = [...exactShares].sort((left, right) => {
+    if (right.remainder !== left.remainder) return right.remainder - left.remainder;
+    if (right.weight !== left.weight) return right.weight - left.weight;
+    return left.index - right.index;
+  });
+
+  for (let idx = 0; idx < remainingCents; idx++) {
+    sortedByRemainder[idx % sortedByRemainder.length].cents += 1;
+  }
+
+  if (totalCents >= exactShares.length) {
+    for (const entry of exactShares) {
+      if (entry.cents > 0) continue;
+      const donor = exactShares
+        .filter((candidate) => candidate.cents > 1)
+        .sort((left, right) => right.cents - left.cents)[0];
+      if (!donor) break;
+      donor.cents -= 1;
+      entry.cents += 1;
+    }
+  }
+
+  return exactShares.map((entry) => ({
+    businessId: entry.businessId,
+    receivedVes: fromCents(entry.cents),
+  }));
+}
+
+export function reconcileCasheaWeeklyReport({
+  report,
+  ordersByBusiness,
+  activeBusinessId,
+  businessesById,
+}: ReconcileCasheaWeeklyReportInput): CasheaReconciliationResult {
+  const reportOrderNumbers = new Set(report.orders.map((order) => normalizeOrderNumber(order.orderNumber)));
+  const samePeriodCanceledNumbers = new Set(
+    report.samePeriodCanceledOrders.map((order) => normalizeOrderNumber(order.orderNumber)),
+  );
+
+  const indexedByOrderNumber = new Map<string, Map<string, CasheaOrder[]>>();
+
+  for (const [businessId, orders] of ordersByBusiness.entries()) {
+    for (const order of orders) {
+      const normalizedNumber = normalizeOrderNumber(order.order_number);
+      let businessMap = indexedByOrderNumber.get(normalizedNumber);
+      if (!businessMap) {
+        businessMap = new Map<string, CasheaOrder[]>();
+        indexedByOrderNumber.set(normalizedNumber, businessMap);
+      }
+      const list = businessMap.get(businessId);
+      if (list) list.push(order);
+      else businessMap.set(businessId, [order]);
+    }
+  }
+
+  const reportOrderRows: ReconciledReportOrderRow[] = [];
+  const collectibleOrders: CasheaOrder[] = [];
+  const collectibleByBusiness = new Map<string, CasheaOrder[]>();
+
+  let matchedCount = 0;
+  let minorAmountDifferenceCount = 0;
+  let majorAmountDifferenceCount = 0;
+  let dateDifferenceCount = 0;
+  let alreadyCollectedCount = 0;
+  let voidedInAppCount = 0;
+  let missingInAppCount = 0;
+  let duplicateOrderNumberCount = 0;
+
+  for (const reportOrder of report.orders) {
+    const normalizedNumber = normalizeOrderNumber(reportOrder.orderNumber);
+    const matchesByBusiness = indexedByOrderNumber.get(normalizedNumber);
+
+    if (!matchesByBusiness || matchesByBusiness.size === 0) {
+      missingInAppCount += 1;
+      reportOrderRows.push({
+        reportOrder,
+        status: "missing_in_app",
+        appOrder: null,
+        business: null,
+        duplicateBusinesses: [],
+        totalDifferenceUsd: null,
+        financedDifferenceUsd: null,
+        hasDateDifference: false,
+        isCollectible: false,
+      });
+      continue;
+    }
+
+    const activeMatches: Array<{ businessId: string; order: CasheaOrder }> = [];
+    const voidedMatches: Array<{ businessId: string; order: CasheaOrder }> = [];
+
+    for (const [businessId, orders] of matchesByBusiness.entries()) {
+      for (const order of orders) {
+        const matches = order.status === "voided" ? voidedMatches : activeMatches;
+        matches.push({ businessId, order });
+      }
+    }
+
+    if (activeMatches.length > 1) {
+      duplicateOrderNumberCount += 1;
+      const duplicateBusinesses = Array.from(new Set(activeMatches.map((match) => match.businessId)))
+        .map((id) => businessesById.get(id))
+        .filter((business): business is Business => Boolean(business));
+
+      reportOrderRows.push({
+        reportOrder,
+        status: "duplicate_order_number",
+        appOrder: null,
+        business: null,
+        duplicateBusinesses,
+        totalDifferenceUsd: null,
+        financedDifferenceUsd: null,
+        hasDateDifference: false,
+        isCollectible: false,
+      });
+      continue;
+    }
+
+    if (activeMatches.length === 0) {
+      const preferredVoided = voidedMatches.find((match) => match.businessId === activeBusinessId) ?? voidedMatches[0];
+      voidedInAppCount += 1;
+      reportOrderRows.push({
+        reportOrder,
+        status: "voided_in_app",
+        appOrder: preferredVoided.order,
+        business: businessesById.get(preferredVoided.businessId) ?? null,
+        duplicateBusinesses: [],
+        totalDifferenceUsd: null,
+        financedDifferenceUsd: null,
+        hasDateDifference: preferredVoided.order.sale_date !== reportOrder.purchaseDate,
+        isCollectible: false,
+      });
+      continue;
+    }
+
+    const { businessId, order: appOrder } = activeMatches[0];
+    const business = businessesById.get(businessId) ?? null;
+    const totalDiffCents = toCents(appOrder.total_usd) - toCents(reportOrder.totalUsd);
+    const financedDiffCents = toCents(appOrder.financed_usd) - toCents(reportOrder.financedUsd);
+    const hasDateDifference = appOrder.sale_date !== reportOrder.purchaseDate;
+
+    if (appOrder.status === "collected") {
+      alreadyCollectedCount += 1;
+      reportOrderRows.push({
+        reportOrder,
+        status: "already_collected",
+        appOrder,
+        business,
+        duplicateBusinesses: [],
+        totalDifferenceUsd: fromCents(totalDiffCents),
+        financedDifferenceUsd: fromCents(financedDiffCents),
+        hasDateDifference,
+        isCollectible: false,
+      });
+      continue;
+    }
+
+    const maxAmountDiffCents = Math.max(Math.abs(totalDiffCents), Math.abs(financedDiffCents));
+    let status: ReconciledCasheaOrderStatus;
+    if (maxAmountDiffCents <= ORDER_AMOUNT_MATCH_TOLERANCE_CENTS) {
+      status = "matched";
+      matchedCount += 1;
+    } else if (maxAmountDiffCents <= ORDER_AMOUNT_MINOR_DIFFERENCE_MAX_CENTS) {
+      status = "minor_amount_difference";
+      minorAmountDifferenceCount += 1;
+    } else {
+      status = "major_amount_difference";
+      majorAmountDifferenceCount += 1;
+    }
+
+    if (hasDateDifference) dateDifferenceCount += 1;
+
+    collectibleOrders.push(appOrder);
+    const businessOrders = collectibleByBusiness.get(businessId);
+    if (businessOrders) businessOrders.push(appOrder);
+    else collectibleByBusiness.set(businessId, [appOrder]);
+
+    reportOrderRows.push({
+      reportOrder,
+      status,
+      appOrder,
+      business,
+      duplicateBusinesses: [],
+      totalDifferenceUsd: fromCents(totalDiffCents),
+      financedDifferenceUsd: fromCents(financedDiffCents),
+      hasDateDifference,
+      isCollectible: true,
+    });
+  }
+
+  const pendingOrdersMissingFromReport: PendingAppOrderMissingFromReport[] = [];
+  for (const [businessId, orders] of ordersByBusiness.entries()) {
+    const business = businessesById.get(businessId);
+    if (!business) continue;
+
+    for (const order of orders) {
+      if (order.status !== "pending") continue;
+      if (order.sale_date < report.periodFrom || order.sale_date > report.periodTo) continue;
+      const normalizedNumber = normalizeOrderNumber(order.order_number);
+      if (reportOrderNumbers.has(normalizedNumber)) continue;
+
+      pendingOrdersMissingFromReport.push({
+        appOrder: order,
+        business,
+        wasCanceledInSamePeriodReport: samePeriodCanceledNumbers.has(normalizedNumber),
+      });
+    }
+  }
+
+  pendingOrdersMissingFromReport.sort((left, right) => {
+    if (left.business.id === activeBusinessId && right.business.id !== activeBusinessId) return -1;
+    if (right.business.id === activeBusinessId && left.business.id !== activeBusinessId) return 1;
+    return left.appOrder.sale_date.localeCompare(right.appOrder.sale_date);
+  });
+
+  const businessGroups: ReconciledBusinessGroup[] = Array.from(collectibleByBusiness.entries())
+    .map(([businessId, orders]) => {
+      const business = businessesById.get(businessId);
+      if (!business) return null;
+      return {
+        business,
+        orders,
+        totals: sumCasheaOrders(orders),
+      };
+    })
+    .filter((group): group is ReconciledBusinessGroup => group !== null)
+    .sort((left, right) => {
+      if (left.business.id === activeBusinessId) return -1;
+      if (right.business.id === activeBusinessId) return 1;
+      return left.business.name.localeCompare(right.business.name, "es-VE");
+    });
+
+  const consolidatedAppTotals = sumCasheaOrders(collectibleOrders);
+  const depositExpectedNetCents = businessGroups.reduce((sum, group) => sum + toCents(group.totals.expectedNetUsd), 0);
+  const depositExpectedNetUsd = fromCents(depositExpectedNetCents);
+
+  const appServicesTotalUsd = getCasheaServicesTotalUsd({
+    service_fee_usd: consolidatedAppTotals.serviceFeeUsd,
+    iva_usd: consolidatedAppTotals.ivaUsd,
+    islr_usd: consolidatedAppTotals.islrUsd,
+  });
+
+  const buildComparisonRow = (
+    key: FinancialComparisonMetricKey,
+    label: string,
+    reportUsd: number,
+    appUsd: number,
+    toleranceCents: number,
+    isKey?: boolean,
+  ): FinancialComparisonRow => {
+    const differenceCents = toCents(appUsd) - toCents(reportUsd);
+    return {
+      key,
+      label,
+      reportUsd,
+      appUsd,
+      differenceUsd: fromCents(differenceCents),
+      isWithinTolerance: Math.abs(differenceCents) <= toleranceCents,
+      isKey,
+    };
+  };
+
+  const financialComparisonRows: FinancialComparisonRow[] = [
+    buildComparisonRow(
+      "totalSalesUsd",
+      "Ventas totales",
+      report.summary.totalSalesUsd,
+      consolidatedAppTotals.totalUsd,
+      1,
+    ),
+    buildComparisonRow(
+      "paidInStoreUsd",
+      "Inicial",
+      report.summary.paidInStoreUsd,
+      consolidatedAppTotals.paidTodayUsd,
+      1,
+    ),
+    buildComparisonRow(
+      "financedUsd",
+      "Monto financiado",
+      report.summary.financedUsd,
+      consolidatedAppTotals.financedUsd,
+      1,
+    ),
+  ];
+
+  if (report.summary.initialCouponPaymentUsd > 0 || consolidatedAppTotals.initialCouponUsd > 0) {
+    financialComparisonRows.push(
+      buildComparisonRow(
+        "initialCouponUsd",
+        "Cupón de cuota inicial",
+        report.summary.initialCouponPaymentUsd,
+        consolidatedAppTotals.initialCouponUsd,
+        1,
+      ),
+    );
+  }
+
+  financialComparisonRows.push(
+    buildComparisonRow(
+      "technologicalServicesUsd",
+      "Servicios tecnológicos",
+      report.summary.totalTechnologicalServicesUsd,
+      appServicesTotalUsd,
+      CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS,
+    ),
+    buildComparisonRow(
+      "advanceDiscountUsd",
+      "Descuento sobre el monto financiado",
+      report.summary.advanceDiscountUsd,
+      consolidatedAppTotals.advanceDiscountUsd,
+      CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS,
+    ),
+    buildComparisonRow(
+      "expectedNetUsd",
+      "Neto esperado",
+      report.summary.totalPayableUsd,
+      depositExpectedNetUsd,
+      CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS,
+      true,
+    ),
+  );
+
+  const hasAnyFinancialComparisonDiscrepancy = financialComparisonRows.some((row) => !row.isWithinTolerance);
+  const netDifferenceCents = depositExpectedNetCents - toCents(report.summary.totalPayableUsd);
+  const netDifferenceUsd = fromCents(netDifferenceCents);
+  const hasNetDiscrepancy = Math.abs(netDifferenceCents) > CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS;
+  const blockingReasons: string[] = [];
+  if (duplicateOrderNumberCount > 0) {
+    blockingReasons.push("Revisa los números de orden duplicados antes de cobrar.");
+  } else if (collectibleOrders.length === 0) {
+    blockingReasons.push(
+      report.orders.length > 0 && alreadyCollectedCount === report.orders.length
+        ? "Todas las órdenes del reporte ya están cobradas."
+        : "No hay Órdenes Cashea pendientes para cobrar.",
+    );
+  }
+
+  const confirmationReasons: string[] = [];
+  if (majorAmountDifferenceCount > 0) {
+    confirmationReasons.push(
+      majorAmountDifferenceCount === 1
+        ? "1 orden con diferencia mayor."
+        : `${formatInteger(majorAmountDifferenceCount)} órdenes con diferencias mayores.`,
+    );
+  }
+  if (missingInAppCount > 0) {
+    confirmationReasons.push(
+      missingInAppCount === 1
+        ? "Se excluye 1 orden faltante."
+        : `Se excluyen ${formatInteger(missingInAppCount)} órdenes faltantes.`,
+    );
+  }
+  if (voidedInAppCount > 0) {
+    confirmationReasons.push(
+      voidedInAppCount === 1
+        ? "Se excluye 1 orden anulada."
+        : `Se excluyen ${formatInteger(voidedInAppCount)} órdenes anuladas.`,
+    );
+  }
+  if (alreadyCollectedCount > 0) {
+    confirmationReasons.push(
+      alreadyCollectedCount === 1
+        ? "Se excluye 1 orden ya cobrada."
+        : `Se excluyen ${formatInteger(alreadyCollectedCount)} órdenes ya cobradas.`,
+    );
+  }
+  if (report.alerts.hasPriorPeriodAdjustments) confirmationReasons.push("Ajustes de períodos anteriores.");
+  if (report.alerts.hasBankErrorsAdjustment) confirmationReasons.push("Ajustes por errores bancarios.");
+  if (report.alerts.hasInitialCouponReversal) confirmationReasons.push("Reverso de Cupón de cuota inicial.");
+  if (report.alerts.hasIvaWithholding) confirmationReasons.push("Retención de IVA.");
+  const isMinorNetDifference =
+    minorAmountDifferenceCount > 0 && Math.abs(netDifferenceCents) <= ORDER_AMOUNT_MINOR_DIFFERENCE_MAX_CENTS;
+  if (hasNetDiscrepancy && !isMinorNetDifference && confirmationReasons.length === 0) {
+    confirmationReasons.push(
+      `El Neto esperado difiere del reporte en ${formatCurrencyUSD(Math.abs(netDifferenceUsd))}.`,
+    );
+  }
+
+  return {
+    reportOrderRows,
+    pendingOrdersMissingFromReport,
+    collectibleOrders,
+    businessGroups,
+    consolidatedAppTotals,
+    depositExpectedNetUsd,
+    financialComparisonRows,
+    hasAnyFinancialComparisonDiscrepancy,
+    netDifferenceUsd,
+    hasNetDiscrepancy,
+    counts: {
+      totalInReport: report.orders.length,
+      collectible: collectibleOrders.length,
+      matched: matchedCount,
+      minorAmountDifference: minorAmountDifferenceCount,
+      majorAmountDifference: majorAmountDifferenceCount,
+      dateDifference: dateDifferenceCount,
+      alreadyCollected: alreadyCollectedCount,
+      voidedInApp: voidedInAppCount,
+      missingInApp: missingInAppCount,
+      duplicateOrderNumber: duplicateOrderNumberCount,
+      pendingMissingFromReport: pendingOrdersMissingFromReport.length,
+    },
+    blockingReasons,
+    confirmationReasons,
+    canRegisterDeposit: blockingReasons.length === 0,
+    requiresExplicitConfirmation: blockingReasons.length === 0 && confirmationReasons.length > 0,
+    isMultiBusiness: businessGroups.length > 1,
+  };
+}

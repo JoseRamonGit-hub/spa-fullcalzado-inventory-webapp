@@ -177,6 +177,11 @@ export function formatCalendarDateString(dateString?: string): string {
   return isNaN(date.getTime()) ? "" : calendarDateDisplayFormatter.format(date);
 }
 
+export function formatCompactCalendarRange(from: string, to: string) {
+  if (!isCalendarDate(from) || !isCalendarDate(to) || from > to) return formatCalendarRangeLabel(from, to);
+  return calendarDateDisplayFormatter.formatRange(new Date(`${from}T00:00:00Z`), new Date(`${to}T00:00:00Z`));
+}
+
 export function formatCalendarRangeLabel(from?: string, to?: string, placeholder = "Seleccionar fechas") {
   if (from && to && from !== to) return `${formatCalendarDateString(from)} – ${formatCalendarDateString(to)}`;
   if (from && to) return formatCalendarDateString(from);

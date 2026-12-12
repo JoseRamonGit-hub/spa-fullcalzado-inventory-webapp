@@ -7,8 +7,10 @@ import type {
   CalendarDateRange,
   CasheaCashCloseOrder,
   CasheaCollectionStatus,
+  CasheaDepositAcrossBusinessesResult,
   CasheaDepositInput,
   CasheaDepositReversal,
+  CasheaDepositsAcrossBusinessesInput,
   CasheaDepositWithOrders,
   CasheaOrder,
   CasheaOrderAdjustment,
@@ -18,6 +20,7 @@ import type {
   CasheaOrderVoid,
   CasheaOrdersFilter,
   CasheaReceivableSummary,
+  CasheaReconciliationOrdersFilter,
   CasheaSettings,
   CasheaSettingsUpdate,
   CasheaStatusFilter,
@@ -95,6 +98,65 @@ export const casheaService = {
     if (signal) query = query.abortSignal(signal);
 
     return readAllPages(query);
+  },
+
+  getOrdersForReconciliation: async (
+    businessId: string,
+    filter: CasheaReconciliationOrdersFilter,
+    signal?: AbortSignal,
+  ): Promise<CasheaOrder[]> => {
+    const uniqueOrderNumbers = Array.from(
+      new Set(
+        filter.orderNumbers.flatMap((value) => {
+          const trimmed = value.trim();
+          if (!trimmed) return [];
+          const stripped = trimmed.replace(/^#+/, "");
+          if (!stripped) return [trimmed];
+          return [stripped, `#${stripped}`];
+        }),
+      ),
+    );
+    const orderNumberChunks: string[][] = [];
+    const chunkSize = 100;
+    for (let index = 0; index < uniqueOrderNumbers.length; index += chunkSize) {
+      orderNumberChunks.push(uniqueOrderNumbers.slice(index, index + chunkSize));
+    }
+
+    let pendingPeriodQuery = supabase
+      .from("cashea_orders")
+      .select("*")
+      .eq("business_id", businessId)
+      .eq("status", "pending")
+      .gte("sale_date", filter.from)
+      .lte("sale_date", filter.to)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (signal) pendingPeriodQuery = pendingPeriodQuery.abortSignal(signal);
+
+    const chunkPromises = orderNumberChunks.map(async (chunk) => {
+      let query = supabase
+        .from("cashea_orders")
+        .select("*")
+        .eq("business_id", businessId)
+        .in("order_number", chunk)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
+      if (signal) query = query.abortSignal(signal);
+      return readAllPages(query);
+    });
+
+    const [pendingInPeriod, ...matchedByOrderNumber] = await Promise.all([
+      readAllPages(pendingPeriodQuery),
+      ...chunkPromises,
+    ]);
+
+    const ordersById = new Map<string, CasheaOrder>();
+    for (const order of pendingInPeriod) ordersById.set(order.id, order);
+    for (const batch of matchedByOrderNumber) {
+      for (const order of batch) ordersById.set(order.id, order);
+    }
+
+    return Array.from(ordersById.values());
   },
 
   getOrdersForCashClose: async (
@@ -280,6 +342,25 @@ export const casheaService = {
       p_deposit_date: deposit.depositDate,
       p_applied_rate: deposit.appliedRate ?? undefined,
       p_reference: deposit.reference ?? undefined,
+    });
+
+    if (error) throw toServiceError(error);
+    return data;
+  },
+
+  registerDepositsAcrossBusinesses: async (
+    payload: CasheaDepositsAcrossBusinessesInput,
+  ): Promise<CasheaDepositAcrossBusinessesResult[]> => {
+    const { data, error } = await supabase.rpc("register_cashea_deposits_across_businesses", {
+      p_entries: payload.entries.map((entry) => ({
+        business_id: entry.businessId,
+        order_ids: entry.orderIds,
+        received_ves: entry.receivedVes,
+      })) as Json,
+      p_total_received_ves: payload.totalReceivedVes,
+      p_deposit_date: payload.depositDate,
+      p_applied_rate: payload.appliedRate ?? undefined,
+      p_reference: payload.reference ?? undefined,
     });
 
     if (error) throw toServiceError(error);

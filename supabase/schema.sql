@@ -3351,6 +3351,127 @@ $$;
 ALTER FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_entry_count integer;
+  v_distinct_business_count integer;
+  v_sum_received_ves numeric := 0;
+  v_entry record;
+  v_business_id uuid;
+  v_order_ids uuid[];
+  v_received_ves numeric;
+begin
+  if not private.is_admin() then
+    raise exception 'Solo un administrador puede registrar un Depósito Cashea';
+  end if;
+
+  if p_entries is null or jsonb_typeof(p_entries) <> 'array' or jsonb_array_length(p_entries) = 0 then
+    raise exception 'Selecciona al menos un negocio con Órdenes Cashea';
+  end if;
+
+  if p_total_received_ves is null or p_total_received_ves <= 0 then
+    raise exception 'Los bolívares recibidos deben ser mayores a cero';
+  end if;
+
+  if p_total_received_ves <> round(p_total_received_ves, 2) then
+    raise exception 'Los bolívares recibidos admiten como máximo dos decimales';
+  end if;
+
+  if p_total_received_ves >= 1000000000000 then
+    raise exception 'Los bolívares recibidos exceden el máximo permitido';
+  end if;
+
+  v_entry_count := jsonb_array_length(p_entries);
+
+  for v_entry in
+    select value as payload
+    from jsonb_array_elements(p_entries)
+  loop
+    if jsonb_typeof(v_entry.payload) <> 'object' then
+      raise exception 'Formato inválido en el desglose del depósito por negocio';
+    end if;
+
+    if jsonb_typeof(v_entry.payload->'business_id') <> 'string' then
+      raise exception 'Cada entrada del depósito debe indicar un negocio válido';
+    end if;
+
+    begin
+      v_business_id := (v_entry.payload->>'business_id')::uuid;
+    exception
+      when invalid_text_representation then
+        raise exception 'Cada entrada del depósito debe indicar un negocio válido';
+    end;
+
+    if jsonb_typeof(v_entry.payload->'order_ids') <> 'array' then
+      raise exception 'Selecciona al menos una Orden Cashea';
+    end if;
+
+    if jsonb_typeof(v_entry.payload->'received_ves') <> 'number' then
+      raise exception 'Los bolívares recibidos deben ser mayores a cero';
+    end if;
+
+    v_received_ves := (v_entry.payload->>'received_ves')::numeric;
+    if v_received_ves <= 0 then
+      raise exception 'Los bolívares recibidos deben ser mayores a cero';
+    end if;
+
+    if v_received_ves <> round(v_received_ves, 2) then
+      raise exception 'Los bolívares recibidos admiten como máximo dos decimales';
+    end if;
+
+    v_sum_received_ves := v_sum_received_ves + v_received_ves;
+  end loop;
+
+  select count(distinct (elem->>'business_id')::uuid)
+  into v_distinct_business_count
+  from jsonb_array_elements(p_entries) elem;
+
+  if v_distinct_business_count < v_entry_count then
+    raise exception 'Un negocio está repetido en el depósito';
+  end if;
+
+  if v_sum_received_ves <> p_total_received_ves then
+    raise exception 'La suma de bolívares por negocio no coincide con el total recibido';
+  end if;
+
+  for v_entry in
+    select
+      (elem->>'business_id')::uuid as entry_business_id,
+      elem->'order_ids' as raw_order_ids,
+      (elem->>'received_ves')::numeric as entry_received_ves
+    from jsonb_array_elements(p_entries) elem
+    order by (elem->>'business_id')::uuid
+  loop
+    begin
+      select coalesce(array_agg(order_id_text::uuid), array[]::uuid[])
+      into v_order_ids
+      from jsonb_array_elements_text(v_entry.raw_order_ids) as order_id_text;
+    exception
+      when invalid_text_representation then
+        raise exception 'Orden Cashea inexistente o perteneciente a otro negocio';
+    end;
+
+    business_id := v_entry.entry_business_id;
+    deposit_id := private.register_cashea_deposit(
+      v_entry.entry_business_id,
+      v_order_ids,
+      v_entry.entry_received_ves,
+      p_deposit_date,
+      p_applied_rate,
+      p_reference
+    );
+    return next;
+  end loop;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."remember_cashea_order_deposit"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4320,6 +4441,18 @@ $_$;
 
 
 ALTER FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select r.business_id, r.deposit_id
+  from private.register_cashea_deposits_across_businesses($1, $2, $3, $4, $5) r
+$_$;
+
+
+ALTER FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") RETURNS "void"
@@ -5680,6 +5813,12 @@ GRANT ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid"
 
 
 
+REVOKE ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "private"."remember_cashea_order_deposit"() FROM PUBLIC;
 
 
@@ -5879,6 +6018,12 @@ GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type"
 REVOKE ALL ON FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."register_cashea_deposits_across_businesses"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
 
 
 

@@ -108,6 +108,10 @@ Suma del Monto financiado y el Cupón de cuota inicial de las Órdenes Cashea an
 Pago agrupado que Cashea hace a la tienda, en bolívares y neto de deducciones, por una o varias Órdenes Cashea.
 _Avoid_: Lote, liquidación
 
+**Reporte semanal Cashea**:
+Estado de cuenta emitido por Cashea para un período con el desglose de ventas, deducciones, cupones, ajustes, neto a pagar y el detalle de las Órdenes Cashea incluidas.
+_Avoid_: Archivo Cashea, factoring, liquidación, planilla
+
 **Total de deducciones Cashea**:
 Suma de los servicios tecnológicos y el descuento sobre el Monto financiado. A los servicios prestados se les suma el IVA y se les resta el ISLR retenido, ambos calculados sobre el importe del servicio antes de impuestos.
 

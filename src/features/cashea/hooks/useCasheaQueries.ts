@@ -1,8 +1,8 @@
-import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQueries, useQuery } from "@tanstack/react-query";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { casheaService } from "@/services/casheaService";
 import { returnsService } from "@/services/returnsService";
-import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter } from "@/types";
+import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter, CasheaReconciliationOrdersFilter } from "@/types";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 import type { CasheaStatusFilter } from "../cashea-constants";
 import { resolveCasheaOrderCountFilters } from "../cashea-filters";
@@ -17,6 +17,8 @@ export const casheaKeys = {
     [...casheaKeys.orders(businessId), "detail", orderId] as const,
   cashCloseOrders: (businessId: string | null, date?: string, closedAt?: string) =>
     [...casheaKeys.orders(businessId), "cash-close", { date, closedAt }] as const,
+  reconciliationOrders: (businessId: string | null, filter: CasheaReconciliationOrdersFilter | null) =>
+    [...casheaKeys.orders(businessId), "reconciliation", filter] as const,
   orderCounts: (businessId: string | null, filters: Record<CasheaStatusFilter, CasheaOrdersFilter>) =>
     [...casheaKeys.orders(businessId), "counts", filters] as const,
   collectionStatus: (businessId: string | null, range?: CalendarDateRange) => {
@@ -132,8 +134,26 @@ export function useCasheaReceivableSummary(range?: CalendarDateRange, enabled = 
   });
 }
 
-export function useCasheaSaleTotal(saleId: string, enabled = true) {
-  const businessId = useBusinessStore((state) => state.activeBusinessId);
+export function useCasheaReconciliationOrders(
+  businessIds: readonly string[],
+  filter: CasheaReconciliationOrdersFilter | null,
+  enabled = true,
+) {
+  return useQueries({
+    queries: businessIds.map((businessId) => ({
+      queryKey: casheaKeys.reconciliationOrders(businessId, filter),
+      queryFn:
+        enabled && filter
+          ? ({ signal }: { signal: AbortSignal }) =>
+              casheaService.getOrdersForReconciliation(businessId, filter, signal)
+          : skipToken,
+    })),
+  });
+}
+
+export function useCasheaSaleTotal(saleId: string, enabled = true, targetBusinessId?: string) {
+  const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
+  const businessId = targetBusinessId ?? activeBusinessId;
 
   return useQuery({
     queryKey: casheaKeys.saleTotal(businessId, saleId),

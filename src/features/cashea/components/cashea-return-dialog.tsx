@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ArrowLeft, Check, IterationCcw } from "lucide-react";
+import { ArrowLeft, IterationCcw } from "lucide-react";
 import { toast } from "sonner";
 import { COMPACT_FIELD_LABEL_CLASS_NAME } from "@/components/forms/field-wrapper";
 import { ReturnMovementBadge } from "@/components/modals/return-modal/components/return-movement-badge";
@@ -51,6 +51,7 @@ import { CasheaBadgedLogo } from "./cashea-logo-icon";
 import { CasheaOrderFormCard } from "./cashea-order-form-card";
 import { CasheaOrderNumber } from "./cashea-order-primitives";
 import { CasheaReturnItemsEditor } from "./cashea-return-items-editor";
+import { CasheaStepProgress } from "./cashea-step-progress";
 
 const SUBMIT_ERROR_MESSAGE = "No se pudo registrar la operación. Revisa la conexión e intenta de nuevo.";
 
@@ -124,54 +125,6 @@ function formatSignedUsd(amount: number) {
 function negateAmount(amount: number | null): number | null {
   if (amount === null) return null;
   return amount === 0 ? 0 : -amount;
-}
-
-function StepProgress({ current }: { current: CasheaReturnStep }) {
-  const activeIndex = WIZARD_STEPS.findIndex((item) => item.id === current);
-
-  return (
-    <ol
-      aria-label="Pasos del asistente"
-      className="bg-muted/30 flex items-center gap-2 border-t px-4 py-1.5 text-[11px] sm:px-5"
-    >
-      {WIZARD_STEPS.map((item, index) => {
-        const isCurrent = index === activeIndex;
-        const isDone = index < activeIndex;
-        return (
-          <li
-            key={item.id}
-            aria-current={isCurrent ? "step" : undefined}
-            className={cn(
-              "flex min-w-0 items-center gap-1.5",
-              isCurrent
-                ? "text-primary font-semibold"
-                : isDone
-                  ? "text-foreground font-medium"
-                  : "text-muted-foreground font-normal",
-            )}
-          >
-            {index > 0 && (
-              <span aria-hidden="true" className="text-border select-none">
-                /
-              </span>
-            )}
-            <span
-              aria-hidden="true"
-              className={cn(
-                "inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums",
-                isCurrent && "bg-primary text-primary-foreground",
-                isDone && "bg-primary/15 text-primary",
-                !isCurrent && !isDone && "bg-muted text-muted-foreground",
-              )}
-            >
-              {isDone ? <Check className="size-2.5" strokeWidth={3} /> : index + 1}
-            </span>
-            <span className="truncate">{item.label}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
 }
 
 function OrderContextStrip({ order, isLiveOrder }: { order: CasheaOrder; isLiveOrder: boolean }) {
@@ -531,7 +484,7 @@ export function CasheaReturnDialog({
           Factura <CasheaOrderInvoice order={order} />
         </>
       }
-      headerExtra={<StepProgress current={step} />}
+      headerExtra={<CasheaStepProgress compact steps={WIZARD_STEPS} current={step} />}
       description="Verifica el estado de la orden en Cashea antes de registrar la devolución o el cambio."
       dialogClassName={STEP_DIALOG_WIDTH[step]}
       avoidCloseFromOutsideClick={isSubmitting}

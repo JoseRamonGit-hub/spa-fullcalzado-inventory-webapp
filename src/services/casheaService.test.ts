@@ -9,6 +9,8 @@ function createOrdersChain() {
   const chain = {
     select: vi.fn(),
     eq: vi.fn(),
+    gte: vi.fn(),
+    in: vi.fn(),
     or: vi.fn(),
     lte: vi.fn(),
     order: vi.fn(),
@@ -16,6 +18,8 @@ function createOrdersChain() {
   };
   chain.select.mockReturnValue(chain);
   chain.eq.mockReturnValue(chain);
+  chain.gte.mockReturnValue(chain);
+  chain.in.mockReturnValue(chain);
   chain.or.mockReturnValue(chain);
   chain.lte.mockReturnValue(chain);
   chain.order.mockReturnValue(chain);
@@ -60,5 +64,25 @@ describe("casheaService.getOrdersForCashClose", () => {
     );
     expect(chain.lte).toHaveBeenCalledWith("created_at", closedAt);
     expect(chain.or).toHaveBeenNthCalledWith(2, `attached_at.is.null,attached_at.lte."${closedAt}"`);
+  });
+});
+
+describe("casheaService.getOrdersForReconciliation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("consulta tanto el número sin prefijo como con prefijo # para no omitir órdenes históricas", async () => {
+    const periodChain = createOrdersChain();
+    const lookupChain = createOrdersChain();
+    mockFrom.mockReturnValueOnce(periodChain as never).mockReturnValueOnce(lookupChain as never);
+
+    await casheaService.getOrdersForReconciliation("business-1", {
+      orderNumbers: ["252095274", "#252241702"],
+      from: "2026-11-23",
+      to: "2026-11-29",
+    });
+
+    expect(lookupChain.in).toHaveBeenCalledWith("order_number", ["252095274", "#252095274", "252241702", "#252241702"]);
   });
 });

@@ -50,6 +50,7 @@ export function CasheaPage() {
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       <Topbar
+        isAdmin={isAdmin}
         onlyOrder={model.onlyOrder}
         onClearFilters={model.clearFilters}
         search={model.searchInput}

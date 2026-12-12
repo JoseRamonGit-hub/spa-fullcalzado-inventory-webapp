@@ -292,6 +292,31 @@ export type CasheaDepositInput = {
   reference: string | null;
 };
 
+export type CasheaDepositBusinessEntry = {
+  businessId: string;
+  orderIds: string[];
+  receivedVes: number;
+};
+
+export type CasheaDepositsAcrossBusinessesInput = {
+  entries: CasheaDepositBusinessEntry[];
+  totalReceivedVes: number;
+  depositDate: string;
+  appliedRate: number | null;
+  reference: string | null;
+};
+
+export type CasheaDepositAcrossBusinessesResult = {
+  business_id: string;
+  deposit_id: string;
+};
+
+export type CasheaReconciliationOrdersFilter = {
+  orderNumbers: readonly string[];
+  from: string;
+  to: string;
+};
+
 export type CasheaDepositReversal = {
   depositId: string;
   note: string;

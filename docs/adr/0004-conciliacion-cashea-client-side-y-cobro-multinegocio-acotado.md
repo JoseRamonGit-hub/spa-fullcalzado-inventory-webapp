@@ -1,0 +1,11 @@
+# Conciliación de Reporte semanal Cashea en el cliente y cobro multinegocio acotado
+
+La conciliación del Reporte semanal Cashea se ejecuta íntegramente en el navegador mediante lectura diferida del archivo y no persiste metadatos adicionales del reporte en `cashea_deposits`: el cruce por número de orden impide cobros duplicados y los importes quedan auditados en cada Orden Cashea y en su Depósito Cashea.
+
+Por defecto la conciliación opera únicamente sobre el Negocio activo. Como excepción deliberada y acotada para cerrar semanas históricas donde Cashea emitió un único reporte y un único pago en bolívares por ventas repartidas entre negocios, el Administrador puede ampliar la búsqueda bajo demanda a los demás negocios autorizados sin mover Ventas ni Órdenes Cashea entre negocios. Al confirmar un cobro que abarca varios negocios, `register_cashea_deposits_across_businesses` valida el rol de Administrador en cada negocio, recibe los bolívares prorrateados en proporción al Neto esperado de cada uno (con ajuste de céntimos para conservar la suma exacta) y registra un Depósito Cashea independiente por negocio en una sola transacción. Cada depósito conserva el aislamiento por `business_id` y puede revertirse individualmente con `revert_cashea_deposit`.
+
+## Alternativas rechazadas
+
+- **Mover Ventas u Órdenes Cashea entre negocios para cuadrar semanas mixtas.** Rompe el aislamiento por `business_id`, altera existencias, Historial de producto y Cierres de caja históricos en contra de [ADR 0001](./0001-ventas-con-identidad-sin-reconstruir-el-historico.md) y [ADR 0002](./0002-cashea-registro-manual-con-cuentas-por-cobrar.md).
+- **Guardar columnas del Reporte semanal Cashea o un identificador de lote multinegocio en `cashea_deposits`.** Acopla el esquema a un formato externo cambiante y añade complejidad permanente por un conjunto acotado de semanas históricas que no volverán a mezclarse.
+- **Encadenar llamadas secuenciales a `register_cashea_deposit` desde el cliente.** Un fallo de red o una concurrencia en el segundo negocio dejaría el primer depósito aplicado a medias y obligaría a revertirlo manualmente.

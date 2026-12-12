@@ -1,0 +1,256 @@
+BEGIN;
+
+SELECT plan(14);
+
+SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
+SELECT set_config('app.suppress_log_entry', 'true', true);
+
+CREATE FUNCTION pg_temp.insert_order(
+  p_id uuid,
+  p_business_id uuid,
+  p_sale_id uuid,
+  p_sale_date date,
+  p_order_number text,
+  p_invoice_number text,
+  p_total_usd numeric,
+  p_paid_today_usd numeric,
+  p_financed_usd numeric,
+  p_status public.cashea_order_status DEFAULT 'pending',
+  p_deposit_id uuid DEFAULT NULL,
+  p_void_reason public.cashea_void_reason DEFAULT NULL,
+  p_void_note text DEFAULT NULL
+) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO public.cashea_orders (
+    id, business_id, sale_id, sale_date, exchange_rate, order_number, invoice_number,
+    total_usd, paid_today_usd, financed_usd, coupon_usd, initial_coupon_usd,
+    service_fee_pct, advance_fee_pct, iva_pct, islr_pct, expected_net_usd,
+    status, deposit_id, collected_at, voided_at, voided_by, void_reason, void_note, created_by
+  ) VALUES (
+    p_id, p_business_id, p_sale_id, p_sale_date, 40, p_order_number, p_invoice_number,
+    p_total_usd, p_paid_today_usd, p_financed_usd, 0, 0,
+    4, 4, 16, 2,
+    private.cashea_expected_net(p_total_usd, p_financed_usd, 4, 4, 16, 2, 0),
+    p_status,
+    p_deposit_id,
+    CASE WHEN p_status = 'collected' THEN now() END,
+    CASE WHEN p_status = 'voided' THEN now() END,
+    CASE WHEN p_status = 'voided' THEN 'a0000000-0000-0000-0000-000000000001'::uuid END,
+    p_void_reason,
+    p_void_note,
+    'a0000000-0000-0000-0000-000000000001'
+  );
+$$;
+
+INSERT INTO public.businesses (id, name, slug)
+VALUES
+  ('3f000000-0000-0000-0000-000000000001', 'Negocio A Conciliación', 'negocio-a-conciliacion'),
+  ('3f000000-0000-0000-0000-000000000002', 'Negocio B Conciliación', 'negocio-b-conciliacion');
+
+INSERT INTO public.user_business_access (user_id, business_id)
+VALUES
+  ('a0000000-0000-0000-0000-000000000002', '3f000000-0000-0000-0000-000000000001'),
+  ('a0000000-0000-0000-0000-000000000002', '3f000000-0000-0000-0000-000000000002');
+
+INSERT INTO public.sales (id, business_id, user_id, date)
+VALUES
+  ('3f000000-0000-0000-0000-000000000101', '3f000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', current_setting('test.today')::date),
+  ('3f000000-0000-0000-0000-000000000102', '3f000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', current_setting('test.today')::date),
+  ('3f000000-0000-0000-0000-000000000103', '3f000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', current_setting('test.today')::date);
+
+SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000201', '3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000101', current_setting('test.today')::date, 'CONC-A1', 'F-601', 100, 40, 60);
+SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000202', '3f000000-0000-0000-0000-000000000002', '3f000000-0000-0000-0000-000000000102', current_setting('test.today')::date, 'CONC-B1', 'F-602', 200, 100, 100);
+SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000203', '3f000000-0000-0000-0000-000000000002', '3f000000-0000-0000-0000-000000000103', current_setting('test.today')::date, 'CONC-B-VOID', 'F-603', 50, 20, 30, 'voided', NULL, 'registration_error', 'Anulada');
+
+SELECT set_config('app.suppress_log_entry', 'false', true);
+
+SELECT ok(
+  NOT has_function_privilege('anon', 'public.register_cashea_deposits_across_businesses(jsonb,numeric,date,numeric,text)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'private.register_cashea_deposits_across_businesses(jsonb,numeric,date,numeric,text)', 'EXECUTE'),
+  'anon no puede ejecutar register_cashea_deposits_across_businesses'
+);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      jsonb_build_array(
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 2000)
+      ),
+      2000, current_setting('test.today')::date, 40, 'REF-EMP'
+    )
+  $$,
+  'P0001', 'Solo un administrador puede registrar un Depósito Cashea',
+  'El empleado no puede registrar depósitos entre negocios'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+
+SELECT throws_ok(
+  $$ SELECT * FROM public.register_cashea_deposits_across_businesses('[]'::jsonb, 1000, current_setting('test.today')::date) $$,
+  'P0001', 'Selecciona al menos un negocio con Órdenes Cashea',
+  'Una lista vacía de negocios se rechaza'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      jsonb_build_array(
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 1000),
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 1000)
+      ),
+      2000, current_setting('test.today')::date
+    )
+  $$,
+  'P0001', 'Un negocio está repetido en el depósito',
+  'Un negocio repetido en el desglose se rechaza'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      jsonb_build_array(
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 2000),
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000002', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000202'), 'received_ves', 3000)
+      ),
+      5000.01, current_setting('test.today')::date
+    )
+  $$,
+  'P0001', 'La suma de bolívares por negocio no coincide con el total recibido',
+  'Si la suma por negocio no coincide con el total se rechaza'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      jsonb_build_array(
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 2121.60),
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000002', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000203'), 'received_ves', 3475.20)
+      ),
+      5596.80, current_setting('test.today')::date, 40, 'REF-FALLO'
+    )
+  $$,
+  'P0001', 'Una de las Órdenes Cashea está anulada',
+  'Un error en el segundo negocio revierte toda la operación'
+);
+
+SELECT results_eq(
+  $$
+    SELECT
+      (SELECT count(*) FROM public.cashea_deposits WHERE business_id IN ('3f000000-0000-0000-0000-000000000001', '3f000000-0000-0000-0000-000000000002')),
+      (SELECT status FROM public.cashea_orders WHERE id = '3f000000-0000-0000-0000-000000000201')
+  $$,
+  $$ VALUES (0::bigint, 'pending'::public.cashea_order_status) $$,
+  'Cuando el segundo negocio falla, el primero no crea depósito ni cobra sus órdenes'
+);
+
+CREATE TEMP TABLE created_deposits ON COMMIT DROP AS
+SELECT business_id, deposit_id
+FROM public.register_cashea_deposits_across_businesses(
+  jsonb_build_array(
+    jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000002', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000202'), 'received_ves', 3475.20),
+    jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 2121.60)
+  ),
+  5596.80, current_setting('test.today')::date, 40, '  REF-SEMANA-48  '
+);
+
+SELECT is(
+  (SELECT count(*)::integer FROM created_deposits),
+  2,
+  'Crea exactamente un Depósito Cashea por cada negocio involucrado'
+);
+
+SELECT results_eq(
+  $$
+    SELECT d.business_id::text, d.received_ves, d.expected_net_usd, d.applied_rate, d.implied_rate, d.difference_usd, d.reference
+    FROM public.cashea_deposits d
+    JOIN created_deposits c ON c.deposit_id = d.id AND c.business_id = d.business_id
+    ORDER BY d.business_id
+  $$,
+  $$
+    VALUES
+      ('3f000000-0000-0000-0000-000000000001', 2121.60::numeric, 53.04::numeric, 40::numeric, 40::numeric, 0::numeric, 'REF-SEMANA-48'::text),
+      ('3f000000-0000-0000-0000-000000000002', 3475.20::numeric, 86.88::numeric, 40::numeric, 40::numeric, 0::numeric, 'REF-SEMANA-48'::text)
+  $$,
+  'Cada depósito guarda sus bolívares prorrateados, su Neto esperado, tasa aplicada y referencia'
+);
+
+SELECT results_eq(
+  $$
+    SELECT o.id::text, o.status, o.deposit_id = c.deposit_id
+    FROM public.cashea_orders o
+    JOIN created_deposits c ON c.business_id = o.business_id
+    WHERE o.id IN ('3f000000-0000-0000-0000-000000000201', '3f000000-0000-0000-0000-000000000202')
+    ORDER BY o.id
+  $$,
+  $$
+    VALUES
+      ('3f000000-0000-0000-0000-000000000201', 'collected'::public.cashea_order_status, true),
+      ('3f000000-0000-0000-0000-000000000202', 'collected'::public.cashea_order_status, true)
+  $$,
+  'Las órdenes de ambos negocios quedan Cobradas enlazadas a su depósito respectivo'
+);
+
+SELECT public.revert_cashea_deposit(
+  '3f000000-0000-0000-0000-000000000001',
+  (SELECT deposit_id FROM created_deposits WHERE business_id = '3f000000-0000-0000-0000-000000000001'),
+  'Reversión independiente del negocio A'
+);
+
+SELECT results_eq(
+  $$
+    SELECT id::text, status
+    FROM public.cashea_orders
+    WHERE id IN ('3f000000-0000-0000-0000-000000000201', '3f000000-0000-0000-0000-000000000202')
+    ORDER BY id
+  $$,
+  $$
+    VALUES
+      ('3f000000-0000-0000-0000-000000000201', 'pending'::public.cashea_order_status),
+      ('3f000000-0000-0000-0000-000000000202', 'collected'::public.cashea_order_status)
+  $$,
+  'Revertir el depósito de un negocio deja intacto el depósito del otro negocio'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      jsonb_build_array(
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 1000)
+      ),
+      1000, current_setting('test.today')::date + 1
+    )
+  $$,
+  'P0001', 'La fecha del depósito no puede ser futura',
+  'Reutiliza las validaciones de fecha futura de register_cashea_deposit'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      jsonb_build_array(
+        jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 1000.123)
+      ),
+      1000.12, current_setting('test.today')::date
+    )
+  $$,
+  'P0001', 'Los bolívares recibidos admiten como máximo dos decimales',
+  'Rechaza más de dos decimales en una entrada por negocio'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      jsonb_build_array(
+        jsonb_build_object('business_id', 'not-a-uuid', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 1000)
+      ),
+      1000, current_setting('test.today')::date
+    )
+  $$,
+  'P0001', 'Cada entrada del depósito debe indicar un negocio válido',
+  'Rechaza un business_id con formato inválido'
+);
+
+SELECT * FROM finish();
+ROLLBACK;

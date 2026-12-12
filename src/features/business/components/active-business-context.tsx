@@ -1,10 +1,12 @@
-import { useActiveBusiness } from "@/features/business/hooks/useBusinessQueries";
+import { useActiveBusiness, useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import { getBusinessDotStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { cn } from "@/lib/utils";
 
-export function ActiveBusinessContext({ className }: { className?: string }) {
-  const business = useActiveBusiness();
+export function ActiveBusinessContext({ className, businessId }: { className?: string; businessId?: string | null }) {
+  const activeBusiness = useActiveBusiness();
+  const { data: businesses = [] } = useBusinesses();
+  const business = businessId ? businesses.find((item) => item.id === businessId) : activeBusiness;
 
   if (!business) return null;
 

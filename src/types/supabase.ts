@@ -1439,6 +1439,19 @@ export type Database = {
         };
         Returns: string;
       };
+      register_cashea_deposits_across_businesses: {
+        Args: {
+          p_applied_rate?: number;
+          p_deposit_date: string;
+          p_entries: Json;
+          p_reference?: string;
+          p_total_received_ves: number;
+        };
+        Returns: {
+          business_id: string;
+          deposit_id: string;
+        }[];
+      };
       revert_cashea_deposit: {
         Args: { p_business_id: string; p_deposit_id: string; p_note: string };
         Returns: undefined;
