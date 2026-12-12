@@ -19,6 +19,7 @@ type ModalConfirmDialogProps = {
   onOpenChange: (isOpen: boolean) => void;
   title: ReactNode;
   description?: ReactNode;
+  businessId?: string;
   media?: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
@@ -67,6 +68,7 @@ export function ModalConfirmDialog({
   onOpenChange,
   title,
   description,
+  businessId,
   media,
   confirmLabel,
   cancelLabel = "Cancelar",
@@ -149,7 +151,7 @@ export function ModalConfirmDialog({
           {media}
           <div className="flex min-w-0 flex-1 flex-col">
             <AlertDialogTitle className="text-base leading-tight">{title}</AlertDialogTitle>
-            <ActiveBusinessContext className="mt-1" />
+            <ActiveBusinessContext businessId={businessId} className="mt-1" />
             {description && (
               <AlertDialogDescription className="mt-1 text-sm leading-snug">{description}</AlertDialogDescription>
             )}

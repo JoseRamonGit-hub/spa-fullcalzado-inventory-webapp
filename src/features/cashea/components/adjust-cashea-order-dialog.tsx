@@ -10,6 +10,7 @@ import { isSameCasheaOrder, toCasheaOrderDraft } from "../cashea-order-draft";
 import { useAdjustCasheaOrder } from "../hooks/useCasheaMutations";
 import { useConfirmableCasheaOrderForm } from "../hooks/useCasheaOrderForm";
 import { useCasheaSaleTotal } from "../hooks/useCasheaQueries";
+import type { CasheaWeeklyReportOrder } from "../parse-cashea-weekly-report";
 import { CasheaDialogWarning } from "./cashea-dialog-summary";
 import { CasheaBadgedLogo } from "./cashea-logo-icon";
 import { CasheaOrderFormCard } from "./cashea-order-form-card";
@@ -22,17 +23,25 @@ type AdjustCasheaOrderDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   order: CasheaOrder;
+  businessId?: string;
+  reportOrder?: CasheaWeeklyReportOrder;
 };
 
-export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustCasheaOrderDialogProps) {
-  const saleTotalQuery = useCasheaSaleTotal(order.sale_id, isOpen);
+export function AdjustCasheaOrderDialog({
+  isOpen,
+  onOpenChange,
+  order,
+  businessId,
+  reportOrder,
+}: AdjustCasheaOrderDialogProps) {
+  const saleTotalQuery = useCasheaSaleTotal(order.sale_id, isOpen, businessId);
   const saleTotalUsd = saleTotalQuery.data ?? null;
   const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, {
     initialDraft: toCasheaOrderDraft(order),
     resetOnOrderNumberChange: false,
     onSubmit: adjustOrder,
   });
-  const adjustMutation = useAdjustCasheaOrder();
+  const adjustMutation = useAdjustCasheaOrder(businessId);
   const isPastSaleDate = Boolean(order.sale_date && order.sale_date < formatDateForBackend(new Date()));
 
   const adjustedOrder = orderForm.confirmedOrder;
@@ -57,6 +66,7 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
       asForm
       isOpen={isOpen}
       onOpenChange={onOpenChange}
+      businessId={businessId}
       title={
         <>
           Ajustar orden Cashea <CasheaOrderNumber value={order.order_number} />
@@ -101,19 +111,25 @@ export function AdjustCasheaOrderDialog({ isOpen, onOpenChange, order }: AdjustC
           </div>
         )}
         <div className="custom-scrollbar max-h-44 overflow-y-auto">
-          <CasheaOrderProducts saleId={order.sale_id} isOpen={isOpen} />
+          <CasheaOrderProducts saleId={order.sale_id} businessId={businessId} isOpen={isOpen} />
         </div>
       </section>
 
       {isPastSaleDate && (
-        <CasheaDialogWarning>
-          <p>
-            Esta orden corresponde a una venta del <strong>{formatCalendarDateString(order.sale_date)}</strong>. Puedes
-            ajustarla para conciliar el Depósito Cashea, pero el Cierre de caja guardado de esa fecha no se recalculará.
-          </p>
-        </CasheaDialogWarning>
+        <CasheaDialogWarning>El Cierre de caja guardado de esa fecha no se recalculará.</CasheaDialogWarning>
       )}
 
+      {reportOrder && (
+        <div className="bg-muted/50 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border px-3 py-2 text-xs">
+          <span className="font-medium">Reporte semanal Cashea</span>
+          <span>
+            Total <strong className="data-value">{formatCurrencyUSD(reportOrder.totalUsd)}</strong>
+          </span>
+          <span>
+            Monto financiado <strong className="data-value">{formatCurrencyUSD(reportOrder.financedUsd)}</strong>
+          </span>
+        </div>
+      )}
       <CasheaOrderFormCard showLogo={false} editableCoupon orderForm={orderForm} disabled={adjustMutation.isPending} />
 
       <orderForm.form.AppField name="note" {...requiredFieldOptions("Escribe una nota para el ajuste")}>

@@ -12,6 +12,14 @@ const filterToggleItemClassName = cn(
   "text-muted-foreground data-[state=on]:text-foreground",
 );
 
+const filterToggleGridClassName =
+  "grid w-full min-w-0 grid-cols-2 max-md:gap-px max-md:overflow-hidden max-md:border max-md:border-input max-md:bg-input sm:grid-cols-4 md:flex md:w-auto";
+
+const filterToggleGridItemClassName = cn(
+  filterToggleItemClassName,
+  "max-md:rounded-none! max-md:border-0! max-md:bg-card max-md:focus-visible:ring-inset",
+);
+
 function filterStateClassName(active: boolean) {
   return active ? "border-primary/40 text-foreground" : "text-muted-foreground";
 }
@@ -24,6 +32,8 @@ export {
   filterControlTextClassName,
   filterIconClassName,
   filterStateClassName,
+  filterToggleGridClassName,
+  filterToggleGridItemClassName,
   filterToggleItemClassName,
   filterTriggerClassName,
 };

@@ -10,6 +10,7 @@ type SaleProductLine = Pick<TransactionWithRelations, "id" | "quantity" | "produ
 
 type CasheaOrderProductsProps = {
   saleId: string;
+  businessId?: string;
   isOpen: boolean;
   preloadedLines?: readonly SaleProductLine[];
   showLineTotals?: boolean;
@@ -17,11 +18,12 @@ type CasheaOrderProductsProps = {
 
 export function CasheaOrderProducts({
   saleId,
+  businessId,
   isOpen,
   preloadedLines,
   showLineTotals = false,
 }: CasheaOrderProductsProps) {
-  const query = useSaleLines(saleId, { enabled: isOpen && preloadedLines === undefined });
+  const query = useSaleLines(saleId, { enabled: isOpen && preloadedLines === undefined, businessId });
   const lines: readonly SaleProductLine[] | undefined = preloadedLines ?? query.data;
 
   return (

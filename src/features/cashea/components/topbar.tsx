@@ -1,9 +1,11 @@
-import { Search } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { FileSpreadsheet, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import {
   filterStateClassName,
-  filterToggleItemClassName,
+  filterToggleGridClassName,
+  filterToggleGridItemClassName,
   filterTriggerClassName,
 } from "@/components/ui/filter-control";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -21,6 +23,7 @@ import {
 } from "../cashea-constants";
 
 type TopbarProps = {
+  isAdmin: boolean;
   onlyOrder: boolean;
   onClearFilters: () => void;
   search: string;
@@ -34,6 +37,7 @@ type TopbarProps = {
 };
 
 export function Topbar({
+  isAdmin,
   onlyOrder,
   onClearFilters,
   search,
@@ -46,7 +50,7 @@ export function Topbar({
   onRangeChange,
 }: TopbarProps) {
   return (
-    <header className="bg-background flex shrink-0 flex-col gap-2 border-b px-3 py-2 md:h-(--topbar-height) md:flex-row md:items-center md:justify-between md:px-4 md:py-0">
+    <header className="bg-background flex shrink-0 flex-col gap-2 border-b px-3 py-2 md:px-4 xl:min-h-(--topbar-height) xl:flex-row xl:items-center xl:justify-between xl:py-1">
       <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:flex-1 md:flex-nowrap md:gap-4">
         <BusinessModuleTitle title="Cashea" />
         {!onlyOrder && (
@@ -77,7 +81,7 @@ export function Topbar({
       </div>
 
       {!onlyOrder && (
-        <div className="flex w-full min-w-0 flex-col gap-2 md:w-auto md:flex-row md:items-center md:gap-1.5">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:gap-1.5 xl:w-auto">
           <ToggleGroup
             type="single"
             variant="outline"
@@ -87,13 +91,13 @@ export function Topbar({
               if (isCasheaStatusFilter(value)) onStatusChange(value);
             }}
             aria-label="Estado de la cuenta por cobrar"
-            className="bg-card grid w-full min-w-0 grid-cols-2 md:flex md:w-auto"
+            className={cn(filterToggleGridClassName, "md:bg-card")}
           >
             {casheaStatusFilters.map((value) => (
               <ToggleGroupItem
                 key={value}
                 value={value}
-                className={cn("group/status h-8 min-w-0 gap-1.5 px-2.5", filterToggleItemClassName)}
+                className={cn("group/status gap-1.5 px-2.5", filterToggleGridItemClassName)}
               >
                 {casheaStatusFilterLabels[value]}
                 {statusCounts ? (
@@ -112,6 +116,19 @@ export function Topbar({
             onChange={onRangeChange}
             compactEmptyOnMobile
           />
+          {isAdmin && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className={cn(filterTriggerClassName, filterStateClassName(false), "flex-1 md:flex-none")}
+            >
+              <Link to="/receivables/cashea/reconcile">
+                <FileSpreadsheet className="size-3.5" aria-hidden="true" />
+                Conciliar reporte
+              </Link>
+            </Button>
+          )}
         </div>
       )}
     </header>

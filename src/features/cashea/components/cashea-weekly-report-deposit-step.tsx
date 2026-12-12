@@ -1,0 +1,237 @@
+import { useId, useState } from "react";
+import { ArrowLeft, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ActiveBusinessContext } from "@/features/business/components/active-business-context";
+import { getBusinessRuleErrorMessage } from "@/lib/errors";
+import type { CasheaDepositInput } from "@/types";
+import { formatCompactCalendarRange, formatCurrencyUSD, formatCurrencyVES, formatInteger } from "@/utils/formatters";
+import { CASHEA_DEPOSIT_REGISTER_ERROR_MESSAGE, type CasheaDepositDraft } from "../cashea-deposit-draft";
+import { useCasheaDepositForm } from "../hooks/useCasheaDepositForm";
+import { useRegisterCasheaDeposit, useRegisterCasheaDepositsAcrossBusinesses } from "../hooks/useCasheaMutations";
+import type { ParsedCasheaWeeklyReport } from "../parse-cashea-weekly-report";
+import { prorateReceivedVesAcrossBusinesses, type CasheaReconciliationResult } from "../reconcile-cashea-weekly-report";
+import { CasheaDepositFormFields, CasheaDepositPreviewSummary } from "./cashea-deposit-preview";
+import { CasheaDialogError, CasheaDialogSummary, CasheaDialogWarning } from "./cashea-dialog-summary";
+import { CasheaBusinessBreakdown } from "./cashea-order-primitives";
+import { CasheaWeeklyReportStep } from "./cashea-weekly-report-step";
+
+type CasheaWeeklyReportDepositStepProps = {
+  report: ParsedCasheaWeeklyReport;
+  reconciliation: CasheaReconciliationResult;
+  initialDraft?: CasheaDepositDraft;
+  isRefreshing: boolean;
+  onRetry?: () => void;
+  onBack: (draft: CasheaDepositDraft) => void;
+  onSuccess: () => void;
+};
+
+export function CasheaWeeklyReportDepositStep({
+  report,
+  reconciliation,
+  onBack,
+  initialDraft,
+  isRefreshing,
+  onRetry,
+  onSuccess,
+}: CasheaWeeklyReportDepositStepProps) {
+  const confirmCheckboxId = useId();
+  const [confirmedReview, setConfirmedReview] = useState<string | null>(null);
+  const review = JSON.stringify(
+    reconciliation.reportOrderRows.map(({ status, appOrder }) => [
+      status,
+      appOrder?.business_id,
+      appOrder?.id,
+      appOrder?.order_number,
+      appOrder?.total_usd,
+      appOrder?.financed_usd,
+      appOrder?.initial_coupon_usd,
+      appOrder?.expected_net_usd,
+    ]),
+  );
+  const hasConfirmedDifferences = confirmedReview === review;
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+
+  const singleGroup = reconciliation.businessGroups.length === 1 ? reconciliation.businessGroups[0] : null;
+  const registerSingleMutation = useRegisterCasheaDeposit(singleGroup?.business.id);
+  const registerMultiMutation = useRegisterCasheaDepositsAcrossBusinesses();
+  const isSubmitting = registerSingleMutation.isPending || registerMultiMutation.isPending;
+
+  const depositForm = useCasheaDepositForm({
+    orders: reconciliation.collectibleOrders,
+    initialDraft,
+    expectedNetUsdOverride: reconciliation.depositExpectedNetUsd,
+    onSubmit: handleSubmitDeposit,
+  });
+
+  const businessAllocations =
+    depositForm.preview.receivedVes !== null && reconciliation.businessGroups.length > 1
+      ? new Map(
+          prorateReceivedVesAcrossBusinesses(
+            depositForm.preview.receivedVes,
+            reconciliation.businessGroups.map((group) => ({
+              businessId: group.business.id,
+              expectedNetUsd: group.totals.expectedNetUsd,
+              financedUsd: group.totals.financedUsd,
+            })),
+          ).map((item) => [item.businessId, item.receivedVes]),
+        )
+      : null;
+
+  const invalidAllocation =
+    businessAllocations && Array.from(businessAllocations.values()).some((amount) => amount <= 0);
+  const isConfirmationSatisfied = !reconciliation.requiresExplicitConfirmation || hasConfirmedDifferences;
+  const canSubmit = Boolean(
+    depositForm.deposit &&
+    reconciliation.canRegisterDeposit &&
+    isConfirmationSatisfied &&
+    !isSubmitting &&
+    !isRefreshing &&
+    !onRetry &&
+    !invalidAllocation,
+  );
+
+  async function handleSubmitDeposit(deposit: CasheaDepositInput) {
+    if (!canSubmit) return;
+    setSubmissionError(null);
+
+    try {
+      if (singleGroup) {
+        await registerSingleMutation.mutateAsync({
+          orderIds: singleGroup.orders.map((order) => order.id),
+          receivedVes: deposit.receivedVes,
+          depositDate: deposit.depositDate,
+          appliedRate: deposit.appliedRate,
+          reference: deposit.reference,
+        });
+        toast.success(
+          singleGroup.orders.length === 1
+            ? "Orden Cashea cobrada"
+            : `${formatInteger(singleGroup.orders.length)} órdenes Cashea cobradas`,
+        );
+      } else {
+        await registerMultiMutation.mutateAsync({
+          entries: reconciliation.businessGroups.map((group) => ({
+            businessId: group.business.id,
+            orderIds: group.orders.map((order) => order.id),
+            receivedVes: businessAllocations?.get(group.business.id) ?? 0,
+          })),
+          totalReceivedVes: deposit.receivedVes,
+          depositDate: deposit.depositDate,
+          appliedRate: deposit.appliedRate,
+          reference: deposit.reference,
+        });
+        toast.success(
+          `${formatInteger(reconciliation.counts.collectible)} órdenes cobradas en ${formatInteger(reconciliation.businessGroups.length)} negocios`,
+        );
+      }
+
+      onSuccess();
+    } catch (error) {
+      setSubmissionError(getBusinessRuleErrorMessage(error, CASHEA_DEPOSIT_REGISTER_ERROR_MESSAGE));
+    }
+  }
+
+  return (
+    <CasheaWeeklyReportStep
+      step="deposit"
+      title={singleGroup ? "Depósito Cashea" : "Depósitos Cashea por negocio"}
+      subtitle={singleGroup && <ActiveBusinessContext businessId={singleGroup.business.id} />}
+    >
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canSubmit) void depositForm.form.handleSubmit();
+        }}
+        className="flex flex-col gap-4"
+      >
+        <CasheaDialogSummary
+          variant="card"
+          label="Resumen del depósito"
+          rows={[
+            { label: "Período", value: formatCompactCalendarRange(report.periodFrom, report.periodTo) },
+            { label: "Órdenes a cobrar", value: formatInteger(reconciliation.counts.collectible) },
+            ...(reconciliation.netDifferenceUsd !== 0
+              ? [{ label: "Neto del reporte", value: formatCurrencyUSD(report.summary.totalPayableUsd) }]
+              : []),
+            { label: "Neto esperado", value: formatCurrencyUSD(reconciliation.depositExpectedNetUsd), isKey: true },
+          ]}
+        />
+
+        <CasheaDepositFormFields
+          depositForm={depositForm}
+          collapseOptionalFields
+          disabled={isSubmitting}
+          className="grid-cols-1 sm:grid-cols-2"
+        />
+
+        {!singleGroup && (
+          <section aria-label="Prorrateo por negocio" className="divide-y text-xs">
+            {reconciliation.businessGroups.some((group) => group.totals.expectedNetUsd <= 0) && (
+              <CasheaDialogWarning>
+                El reparto usa el Monto financiado porque un negocio tiene un Neto esperado igual o inferior a cero.
+              </CasheaDialogWarning>
+            )}
+            <CasheaBusinessBreakdown groups={reconciliation.businessGroups} allocations={businessAllocations} />
+            {invalidAllocation && (
+              <CasheaDialogError>
+                El monto debe cubrir al menos {formatCurrencyVES(0.01)} por negocio.
+              </CasheaDialogError>
+            )}
+          </section>
+        )}
+        <CasheaDepositPreviewSummary preview={depositForm.preview} />
+
+        {reconciliation.requiresExplicitConfirmation && (
+          <CasheaDialogWarning role="status">
+            <ul className="list-disc space-y-0.5 pl-4">
+              {reconciliation.confirmationReasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+            <label
+              htmlFor={confirmCheckboxId}
+              className="text-foreground mt-1.5 flex cursor-pointer items-center gap-2 font-medium"
+            >
+              <Checkbox
+                id={confirmCheckboxId}
+                checked={hasConfirmedDifferences}
+                onCheckedChange={(checked) => setConfirmedReview(checked === true ? review : null)}
+                disabled={isSubmitting}
+              />
+              <span>Acepto estas diferencias</span>
+            </label>
+          </CasheaDialogWarning>
+        )}
+
+        {onRetry && (
+          <CasheaDialogError onRetry={onRetry} isRetrying={isRefreshing}>
+            Actualiza las órdenes antes de cobrar.
+          </CasheaDialogError>
+        )}
+        {submissionError && <CasheaDialogError>{submissionError}</CasheaDialogError>}
+        <div className="flex flex-col-reverse gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isSubmitting}
+            onClick={() => onBack(depositForm.form.state.values)}
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Volver a conciliación
+          </Button>
+          <Button type="submit" disabled={!canSubmit}>
+            {isSubmitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+            {isSubmitting
+              ? "Registrando..."
+              : reconciliation.isMultiBusiness
+                ? "Registrar depósitos"
+                : "Registrar depósito"}
+          </Button>
+        </div>
+      </form>
+    </CasheaWeeklyReportStep>
+  );
+}

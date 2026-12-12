@@ -1,7 +1,10 @@
 import { TicketPercent } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import type { CasheaOrderStatus } from "@/types";
-import { formatCurrencyUSD } from "@/utils/formatters";
+import { getBusinessDotStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
+import { cn } from "@/lib/utils";
+import type { Business, CasheaOrderStatus } from "@/types";
+import { formatCurrencyUSD, formatInteger, formatCurrencyVES } from "@/utils/formatters";
+import type { ReconciledBusinessGroup } from "../reconcile-cashea-weekly-report";
 import { casheaOrderStatusBadgeVariants, casheaOrderStatusLabels } from "../cashea-constants";
 
 export function CasheaOrderNumber({ value }: { value: string }) {
@@ -18,5 +21,60 @@ export function CasheaCouponBadge({ amount }: { amount: number }) {
       <TicketPercent aria-hidden="true" className="size-3 shrink-0" />
       Cupón {formatCurrencyUSD(-amount)}
     </span>
+  );
+}
+
+export function CasheaBusinessLabel({
+  business,
+  className,
+  nameClassName,
+}: {
+  business: Business;
+  className?: string;
+  nameClassName?: string;
+}) {
+  const theme = getBusinessTheme(business);
+  return (
+    <span className={cn("inline-flex items-center gap-1.5", className)}>
+      <span className="size-1.5 shrink-0 rounded-full" style={getBusinessDotStyle(theme)} aria-hidden="true" />
+      <span className={nameClassName}>{business.name}</span>
+    </span>
+  );
+}
+
+export function CasheaBusinessBreakdown({
+  groups,
+  allocations,
+}: {
+  groups: ReconciledBusinessGroup[];
+  allocations?: ReadonlyMap<string, number> | null;
+}) {
+  return (
+    <ul className="min-w-0 flex-auto divide-y text-xs">
+      {groups.map(({ business, orders, totals }) => {
+        const amount = allocations?.get(business.id);
+        return (
+          <li key={business.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div
+              className={cn(
+                "flex flex-auto flex-wrap items-center justify-between gap-1.5",
+                allocations !== undefined && "grid justify-start gap-1",
+              )}
+            >
+              <CasheaBusinessLabel business={business} nameClassName="font-medium" />
+              <span className="text-muted-foreground tabular-value">
+                {formatInteger(orders.length)} {orders.length === 1 ? "orden" : "órdenes"} ·{" "}
+                {formatCurrencyUSD(totals.expectedNetUsd)}
+              </span>
+            </div>
+            {allocations !== undefined && (
+              <span className="data-value text-sm font-semibold">
+                {amount === undefined ? "—" : formatCurrencyVES(amount)}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

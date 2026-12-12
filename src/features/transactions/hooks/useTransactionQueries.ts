@@ -40,8 +40,9 @@ export const salesSummaryQueryOptions = (businessId: string | null, range?: Cale
     queryFn: businessId ? () => transactionsService.getSummary(businessId, range) : skipToken,
   });
 
-export function useSaleLines(saleId: string, options?: TransactionQueryOptions) {
-  const businessId = useBusinessStore((state) => state.activeBusinessId);
+export function useSaleLines(saleId: string, options?: TransactionQueryOptions & { businessId?: string }) {
+  const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
+  const businessId = options?.businessId ?? activeBusinessId;
 
   return useQuery({
     queryKey: transactionKeys.saleLines(businessId, saleId),

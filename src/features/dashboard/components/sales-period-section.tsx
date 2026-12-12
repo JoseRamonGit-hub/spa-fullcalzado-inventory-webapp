@@ -10,6 +10,8 @@ import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
   filterIconClassName,
   filterStateClassName,
+  filterToggleGridClassName,
+  filterToggleGridItemClassName,
   filterToggleItemClassName,
   filterTriggerClassName,
 } from "@/components/ui/filter-control";
@@ -107,18 +109,13 @@ export function SalesPeriodSection({ selection, onSelectionChange }: SalesPeriod
               onSelectionChange({ ...selection, preset: value as DashboardSalesPeriodPreset });
             }}
             aria-label="Período de facturación"
-            className="bg-card grid w-full grid-cols-2 overflow-hidden rounded-md border shadow-xs md:flex md:w-auto md:overflow-visible md:border-0 md:bg-transparent"
+            className={filterToggleGridClassName}
           >
-            {SALES_PERIOD_OPTIONS.map((option, index) => (
+            {SALES_PERIOD_OPTIONS.map((option) => (
               <ToggleGroupItem
                 key={option.value}
                 value={option.value}
-                className={cn(
-                  "h-9 min-w-0 max-md:rounded-none max-md:!border-0 max-md:shadow-none md:h-8 md:flex-none",
-                  index < 2 && "max-md:!border-b",
-                  index % 2 === 0 && "max-md:!border-r",
-                  filterToggleItemClassName,
-                )}
+                className={cn(filterToggleGridItemClassName, "max-md:h-9")}
               >
                 {option.label}
               </ToggleGroupItem>

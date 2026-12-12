@@ -24,6 +24,7 @@ import { Route as AppCashClosesRouteImport } from './routes/_app/cash-closes'
 import { Route as AppReceivablesIndexRouteImport } from './routes/_app/receivables/index'
 import { Route as AppReceivablesCasheaRouteImport } from './routes/_app/receivables/cashea'
 import { Route as AppInventoryProductIdRouteImport } from './routes/_app/inventory_.$productId'
+import { Route as AppReceivablesCasheaReconcileRouteImport } from './routes/_app/receivables/cashea_.reconcile'
 
 const AuthRoute = AuthRouteImport.update({
   id: '/_auth',
@@ -98,6 +99,12 @@ const AppInventoryProductIdRoute = AppInventoryProductIdRouteImport.update({
   path: '/inventory/$productId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppReceivablesCasheaReconcileRoute =
+  AppReceivablesCasheaReconcileRouteImport.update({
+    id: '/receivables/cashea_/reconcile',
+    path: '/receivables/cashea/reconcile',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -113,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/inventory/$productId': typeof AppInventoryProductIdRoute
   '/receivables/cashea': typeof AppReceivablesCasheaRoute
   '/receivables/': typeof AppReceivablesIndexRoute
+  '/receivables/cashea/reconcile': typeof AppReceivablesCasheaReconcileRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -128,6 +136,7 @@ export interface FileRoutesByTo {
   '/inventory/$productId': typeof AppInventoryProductIdRoute
   '/receivables/cashea': typeof AppReceivablesCasheaRoute
   '/receivables': typeof AppReceivablesIndexRoute
+  '/receivables/cashea/reconcile': typeof AppReceivablesCasheaReconcileRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -146,6 +155,7 @@ export interface FileRoutesById {
   '/_app/inventory_/$productId': typeof AppInventoryProductIdRoute
   '/_app/receivables/cashea': typeof AppReceivablesCasheaRoute
   '/_app/receivables/': typeof AppReceivablesIndexRoute
+  '/_app/receivables/cashea_/reconcile': typeof AppReceivablesCasheaReconcileRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -163,6 +173,7 @@ export interface FileRouteTypes {
     | '/inventory/$productId'
     | '/receivables/cashea'
     | '/receivables/'
+    | '/receivables/cashea/reconcile'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -178,6 +189,7 @@ export interface FileRouteTypes {
     | '/inventory/$productId'
     | '/receivables/cashea'
     | '/receivables'
+    | '/receivables/cashea/reconcile'
   id:
     | '__root__'
     | '/'
@@ -195,6 +207,7 @@ export interface FileRouteTypes {
     | '/_app/inventory_/$productId'
     | '/_app/receivables/cashea'
     | '/_app/receivables/'
+    | '/_app/receivables/cashea_/reconcile'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -310,6 +323,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInventoryProductIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/receivables/cashea_/reconcile': {
+      id: '/_app/receivables/cashea_/reconcile'
+      path: '/receivables/cashea/reconcile'
+      fullPath: '/receivables/cashea/reconcile'
+      preLoaderRoute: typeof AppReceivablesCasheaReconcileRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -325,6 +345,7 @@ interface AppRouteChildren {
   AppInventoryProductIdRoute: typeof AppInventoryProductIdRoute
   AppReceivablesCasheaRoute: typeof AppReceivablesCasheaRoute
   AppReceivablesIndexRoute: typeof AppReceivablesIndexRoute
+  AppReceivablesCasheaReconcileRoute: typeof AppReceivablesCasheaReconcileRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -339,6 +360,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInventoryProductIdRoute: AppInventoryProductIdRoute,
   AppReceivablesCasheaRoute: AppReceivablesCasheaRoute,
   AppReceivablesIndexRoute: AppReceivablesIndexRoute,
+  AppReceivablesCasheaReconcileRoute: AppReceivablesCasheaReconcileRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

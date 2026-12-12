@@ -11,7 +11,7 @@ export type CasheaDepositDraft = {
   appliedRate: string;
 };
 
-type CasheaDepositPreview = {
+export type CasheaDepositPreview = {
   expectedNetUsd: number;
   receivedVes: number | null;
   impliedRate: number | null;
@@ -27,6 +27,17 @@ type CasheaDepositEvaluation = {
 };
 
 const DISCREPANCY_TOLERANCE_CENTS = 5;
+
+export const CASHEA_DEPOSIT_REGISTER_ERROR_MESSAGE =
+  "No se pudo registrar el Depósito Cashea. Revisa la conexión e intenta de nuevo.";
+
+export const CASHEA_VES_INPUT_PROPS = {
+  compact: true,
+  leftAddon: "Bs.",
+  inputMode: "decimal",
+  autoComplete: "off",
+  className: "text-sm tabular-nums",
+} as const;
 
 export function createCasheaDepositDraft(today: string): CasheaDepositDraft {
   return { receivedVes: "", depositDate: today, reference: "", appliedRate: "" };
@@ -45,6 +56,7 @@ export function evaluateCasheaDepositDraft(
   draft: CasheaDepositDraft,
   orders: readonly (Pick<CasheaOrder, "id"> & SummableCasheaOrder)[],
   today: string,
+  options?: { expectedNetUsdOverride?: number },
 ): CasheaDepositEvaluation {
   const fieldErrors: CasheaDepositEvaluation["fieldErrors"] = {};
 
@@ -59,7 +71,7 @@ export function evaluateCasheaDepositDraft(
   const appliedRate = parseRate(draft.appliedRate);
   if (appliedRate && "error" in appliedRate) fieldErrors.appliedRate = appliedRate.error;
 
-  const { expected_net_usd: expectedNetUsd } = summarizePendingCasheaOrders(orders);
+  const expectedNetUsd = options?.expectedNetUsdOverride ?? summarizePendingCasheaOrders(orders).expected_net_usd;
   const expectedNetCents = toCents(expectedNetUsd);
   const receivedVes = fieldErrors.receivedVes || !("cents" in received) ? null : fromCents(received.cents);
   const rate = appliedRate && "rate" in appliedRate ? appliedRate.rate : null;

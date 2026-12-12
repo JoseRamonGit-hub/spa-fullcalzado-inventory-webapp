@@ -8,7 +8,7 @@ import { productKeys } from "@/features/inventory/hooks/useProductQueries";
 import { movementKeys } from "@/features/movements/hooks/useMovementQueries";
 import { returnKeys } from "@/features/returns/hooks/useReturnQueries";
 import { transactionKeys } from "@/features/transactions/hooks/useTransactionQueries";
-import type { CasheaOrderInput, CasheaSettingsUpdate } from "@/types";
+import type { CasheaDepositsAcrossBusinessesInput, CasheaOrderInput, CasheaSettingsUpdate } from "@/types";
 import { casheaKeys } from "./useCasheaQueries";
 
 type AttachCasheaOrderVariables = {
@@ -55,11 +55,17 @@ function invalidateCasheaSettings(queryClient: QueryClient, businessId: string, 
 function useCasheaMutation<TVariables, TData>(
   mutationFn: (businessId: string, variables: TVariables) => Promise<TData>,
   onInvalidate: InvalidateCasheaMutation<TVariables>,
+  targetBusinessId?: string,
 ) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    ...activeBusinessMutationOptions(mutationFn),
+    ...(targetBusinessId
+      ? {
+          onMutate: () => ({ businessId: targetBusinessId }),
+          mutationFn: (variables: TVariables) => mutationFn(targetBusinessId, variables),
+        }
+      : activeBusinessMutationOptions(mutationFn)),
     onSuccess: (_, variables, { businessId }) => {
       onInvalidate(queryClient, businessId, variables);
     },
@@ -77,8 +83,8 @@ export function useVoidCasheaOrder() {
   return useCasheaMutation(casheaService.voidOrder, invalidateOrderLifecycle);
 }
 
-export function useAdjustCasheaOrder() {
-  return useCasheaMutation(casheaService.adjustOrder, invalidateOrderLifecycle);
+export function useAdjustCasheaOrder(targetBusinessId?: string) {
+  return useCasheaMutation(casheaService.adjustOrder, invalidateOrderLifecycle, targetBusinessId);
 }
 
 export function useProcessCasheaReturn() {
@@ -89,8 +95,22 @@ export function useProcessLiveCasheaReturn() {
   return useCasheaMutation(returnsService.processReturn, invalidateCasheaReturn);
 }
 
-export function useRegisterCasheaDeposit() {
-  return useCasheaMutation(casheaService.registerDeposit, invalidateCasheaBusiness);
+export function useRegisterCasheaDeposit(targetBusinessId?: string) {
+  return useCasheaMutation(casheaService.registerDeposit, invalidateCasheaBusiness, targetBusinessId);
+}
+
+export function useRegisterCasheaDepositsAcrossBusinesses() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: CasheaDepositsAcrossBusinessesInput) =>
+      casheaService.registerDepositsAcrossBusinesses(payload),
+    onSuccess: (_, variables) => {
+      for (const entry of variables.entries) {
+        invalidateCasheaBusiness(queryClient, entry.businessId);
+      }
+    },
+  });
 }
 
 export function useRevertCasheaDeposit() {
