@@ -233,6 +233,7 @@ export type Database = {
           implied_rate: number | null;
           received_ves: number;
           reference: string | null;
+          report_business_id: string | null;
           revert_note: string | null;
           reverted_at: string | null;
           reverted_by: string | null;
@@ -249,6 +250,7 @@ export type Database = {
           implied_rate?: number | null;
           received_ves: number;
           reference?: string | null;
+          report_business_id?: string | null;
           revert_note?: string | null;
           reverted_at?: string | null;
           reverted_by?: string | null;
@@ -265,6 +267,7 @@ export type Database = {
           implied_rate?: number | null;
           received_ves?: number;
           reference?: string | null;
+          report_business_id?: string | null;
           revert_note?: string | null;
           reverted_at?: string | null;
           reverted_by?: string | null;
@@ -282,6 +285,13 @@ export type Database = {
             columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cashea_deposits_report_business_id_fkey";
+            columns: ["report_business_id"];
+            isOneToOne: false;
+            referencedRelation: "businesses";
             referencedColumns: ["id"];
           },
           {
@@ -1445,6 +1455,7 @@ export type Database = {
           p_deposit_date: string;
           p_entries: Json;
           p_reference?: string;
+          p_report_business_id?: string;
           p_total_received_ves: number;
         };
         Returns: {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CalendarDays, FileUp } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MetricsSkeleton } from "@/components/ui/metrics-skeleton";
 import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
@@ -89,8 +89,8 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
     .map((id, index) => [id, orderQueries[index]] as const)
     .filter(([id]) => !isSearching || id === activeBusinessId);
   const hasError = businessesQuery.isError || visibleQueries.some(([, query]) => query.isError);
-  const hasCompleteData =
-    businessesById.has(activeBusinessId) && visibleQueries.every(([, query]) => query.data !== undefined);
+  const activeBusiness = businessesById.get(activeBusinessId);
+  const hasCompleteData = activeBusiness && visibleQueries.every(([, query]) => query.data !== undefined);
   const reconciliation = hasCompleteData
     ? reconcileCasheaWeeklyReport({
         report,
@@ -101,18 +101,17 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
     : null;
 
   function retry() {
-    if (businessesQuery.isError || !businessesById.has(activeBusinessId)) void businessesQuery.refetch();
+    if (businessesQuery.isError || !activeBusiness) void businessesQuery.refetch();
     for (const query of orderQueries) {
       if (query.isError) void query.refetch();
     }
   }
 
-  const isDepositStep = showDeposit && reconciliation?.canRegisterDeposit;
-
   return (
     <>
-      {isDepositStep && reconciliation ? (
+      {showDeposit && reconciliation?.canRegisterDeposit && activeBusiness ? (
         <CasheaWeeklyReportDepositStep
+          reportBusiness={activeBusiness}
           report={report}
           reconciliation={reconciliation}
           initialDraft={draft}
@@ -129,8 +128,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
           step="reconcile"
           title="Reporte semanal Cashea"
           subtitle={
-            <p className="text-muted-foreground tabular-value flex items-center gap-1.5 text-xs">
-              <CalendarDays className="size-3.5" aria-hidden="true" />
+            <p className="text-muted-foreground tabular-value text-xs">
               {formatCompactCalendarRange(report.periodFrom, report.periodTo)}
             </p>
           }
@@ -140,7 +138,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
               variant="ghost"
               size="sm"
               aria-label="Cambiar reporte"
-              className="-mr-2 text-xs sm:text-sm"
+              className="-mr-2 text-xs max-sm:min-h-10 sm:text-sm"
               onClick={onClearReport}
             >
               <FileUp className="hidden size-4 sm:block" aria-hidden="true" />
@@ -172,7 +170,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                 isMultiBusinessSearchEnabled={searchOtherBusinesses}
                 onToggleMultiBusinessSearch={toggleBusinessSearch}
               />
-              <div className="bg-card divide-y rounded-xl border px-4 py-1 shadow-xs sm:px-5">
+              <div className="bg-card @container/report divide-y rounded-xl border px-3 py-1 shadow-xs sm:px-5">
                 <CasheaWeeklyReportFinancialDetails report={report} reconciliation={reconciliation} />
                 <CasheaWeeklyReportOrdersTable
                   reconciliation={reconciliation}

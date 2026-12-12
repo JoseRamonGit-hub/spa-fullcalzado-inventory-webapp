@@ -1,6 +1,8 @@
 # Conciliación de Reporte semanal Cashea en el cliente y cobro multinegocio acotado
 
-La conciliación del Reporte semanal Cashea se ejecuta íntegramente en el navegador mediante lectura diferida del archivo y no persiste metadatos adicionales del reporte en `cashea_deposits`: el cruce por número de orden impide cobros duplicados y los importes quedan auditados en cada Orden Cashea y en su Depósito Cashea.
+La conciliación del Reporte semanal Cashea se ejecuta íntegramente en el navegador mediante lectura diferida del archivo. El cruce por número de orden impide cobros duplicados y los importes quedan auditados en cada Orden Cashea y en su Depósito Cashea.
+
+Al confirmar el cobro, el Negocio activo identifica el origen del reporte. Solo los depósitos de otros negocios guardan ese origen en `cashea_deposits.report_business_id`, incluso si todas las órdenes se registraron en un único negocio distinto del activo. El listado consulta el depósito vigente de cada orden para mostrar el indicador. Al revertir el depósito se conserva el origen en el historial y la orden pierde el indicador.
 
 Por defecto la conciliación opera únicamente sobre el Negocio activo. Como excepción deliberada y acotada para cerrar semanas históricas donde Cashea emitió un único reporte y un único pago en bolívares por ventas repartidas entre negocios, el Administrador puede ampliar la búsqueda bajo demanda a los demás negocios autorizados sin mover Ventas ni Órdenes Cashea entre negocios. Al confirmar un cobro que abarca varios negocios, `register_cashea_deposits_across_businesses` valida el rol de Administrador en cada negocio, recibe los bolívares prorrateados en proporción al Neto esperado de cada uno (con ajuste de céntimos para conservar la suma exacta) y registra un Depósito Cashea independiente por negocio en una sola transacción. Cada depósito conserva el aislamiento por `business_id` y puede revertirse individualmente con `revert_cashea_deposit`.
 

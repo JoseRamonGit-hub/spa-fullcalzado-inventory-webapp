@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ActiveBusinessContext } from "@/features/business/components/active-business-context";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
-import type { CasheaDepositInput } from "@/types";
+import type { Business, CasheaDepositInput } from "@/types";
 import { formatCompactCalendarRange, formatCurrencyUSD, formatCurrencyVES, formatInteger } from "@/utils/formatters";
 import { CASHEA_DEPOSIT_REGISTER_ERROR_MESSAGE, type CasheaDepositDraft } from "../cashea-deposit-draft";
 import { useCasheaDepositForm } from "../hooks/useCasheaDepositForm";
@@ -14,10 +14,11 @@ import type { ParsedCasheaWeeklyReport } from "../parse-cashea-weekly-report";
 import { prorateReceivedVesAcrossBusinesses, type CasheaReconciliationResult } from "../reconcile-cashea-weekly-report";
 import { CasheaDepositFormFields, CasheaDepositPreviewSummary } from "./cashea-deposit-preview";
 import { CasheaDialogError, CasheaDialogSummary, CasheaDialogWarning } from "./cashea-dialog-summary";
-import { CasheaBusinessBreakdown } from "./cashea-order-primitives";
+import { CasheaBusinessBreakdown, CasheaReportAlly } from "./cashea-order-primitives";
 import { CasheaWeeklyReportStep } from "./cashea-weekly-report-step";
 
 type CasheaWeeklyReportDepositStepProps = {
+  reportBusiness: Business;
   report: ParsedCasheaWeeklyReport;
   reconciliation: CasheaReconciliationResult;
   initialDraft?: CasheaDepositDraft;
@@ -28,6 +29,7 @@ type CasheaWeeklyReportDepositStepProps = {
 };
 
 export function CasheaWeeklyReportDepositStep({
+  reportBusiness,
   report,
   reconciliation,
   onBack,
@@ -54,6 +56,7 @@ export function CasheaWeeklyReportDepositStep({
   const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   const singleGroup = reconciliation.businessGroups.length === 1 ? reconciliation.businessGroups[0] : null;
+  const includesOtherBusinesses = singleGroup?.business.id !== reportBusiness.id;
   const registerSingleMutation = useRegisterCasheaDeposit(singleGroup?.business.id);
   const registerMultiMutation = useRegisterCasheaDepositsAcrossBusinesses();
   const isSubmitting = registerSingleMutation.isPending || registerMultiMutation.isPending;
@@ -97,7 +100,7 @@ export function CasheaWeeklyReportDepositStep({
     setSubmissionError(null);
 
     try {
-      if (singleGroup) {
+      if (singleGroup && !includesOtherBusinesses) {
         await registerSingleMutation.mutateAsync({
           orderIds: singleGroup.orders.map((order) => order.id),
           receivedVes: deposit.receivedVes,
@@ -105,28 +108,29 @@ export function CasheaWeeklyReportDepositStep({
           appliedRate: deposit.appliedRate,
           reference: deposit.reference,
         });
-        toast.success(
-          singleGroup.orders.length === 1
-            ? "Orden Cashea cobrada"
-            : `${formatInteger(singleGroup.orders.length)} órdenes Cashea cobradas`,
-        );
       } else {
         await registerMultiMutation.mutateAsync({
+          reportBusinessId: reportBusiness.id,
           entries: reconciliation.businessGroups.map((group) => ({
             businessId: group.business.id,
             orderIds: group.orders.map((order) => order.id),
-            receivedVes: businessAllocations?.get(group.business.id) ?? 0,
+            receivedVes: singleGroup ? deposit.receivedVes : (businessAllocations?.get(group.business.id) ?? 0),
           })),
           totalReceivedVes: deposit.receivedVes,
           depositDate: deposit.depositDate,
           appliedRate: deposit.appliedRate,
           reference: deposit.reference,
         });
-        toast.success(
-          `${formatInteger(reconciliation.counts.collectible)} órdenes cobradas en ${formatInteger(reconciliation.businessGroups.length)} negocios`,
-        );
       }
 
+      const count = reconciliation.counts.collectible;
+      toast.success(
+        singleGroup
+          ? count === 1
+            ? "Orden Cashea cobrada"
+            : `${formatInteger(count)} órdenes Cashea cobradas`
+          : `${formatInteger(count)} órdenes cobradas en ${formatInteger(reconciliation.businessGroups.length)} negocios`,
+      );
       onSuccess();
     } catch (error) {
       setSubmissionError(getBusinessRuleErrorMessage(error, CASHEA_DEPOSIT_REGISTER_ERROR_MESSAGE));
@@ -137,7 +141,9 @@ export function CasheaWeeklyReportDepositStep({
     <CasheaWeeklyReportStep
       step="deposit"
       title={singleGroup ? "Depósito Cashea" : "Depósitos Cashea por negocio"}
-      subtitle={singleGroup && <ActiveBusinessContext businessId={singleGroup.business.id} />}
+      subtitle={
+        singleGroup && includesOtherBusinesses && <ActiveBusinessContext businessId={singleGroup.business.id} />
+      }
     >
       <form
         noValidate
@@ -152,11 +158,20 @@ export function CasheaWeeklyReportDepositStep({
           className="border-t-0"
           rows={[
             { label: "Período", value: formatCompactCalendarRange(report.periodFrom, report.periodTo) },
+            { label: "Aliado del Excel", value: <CasheaReportAlly name={report.allyName} /> },
+            { label: "Negocio de origen del reporte", value: reportBusiness.name },
             { label: "Órdenes a cobrar", value: formatInteger(reconciliation.counts.collectible) },
             ...(reconciliation.netDifferenceUsd !== 0
               ? [{ label: "Neto del reporte", value: formatCurrencyUSD(report.summary.totalPayableUsd) }]
               : []),
-            { label: "Neto esperado", value: formatCurrencyUSD(reconciliation.depositExpectedNetUsd), isKey: true },
+            {
+              label:
+                reconciliation.counts.collectible < reconciliation.counts.totalInReport
+                  ? "Neto parcial"
+                  : "Neto esperado",
+              value: formatCurrencyUSD(reconciliation.depositExpectedNetUsd),
+              isKey: true,
+            },
           ]}
         />
 

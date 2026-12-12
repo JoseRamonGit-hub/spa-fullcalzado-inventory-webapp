@@ -29,6 +29,9 @@ import type {
 } from "@/types";
 import type { Json } from "@/types/supabase";
 
+const ORDER_WITH_REPORT =
+  "*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(report_business_id, report_business:businesses!cashea_deposits_report_business_id_fkey(name))";
+
 const DEFAULT_CASHEA_SETTINGS: CasheaSettings = {
   serviceFeePct: 4,
   advanceFeePct: 4,
@@ -73,7 +76,7 @@ export const casheaService = {
     let query = supabase
       .from("cashea_orders")
       .select(
-        `*,
+        `${ORDER_WITH_REPORT},
         adjustments:cashea_order_adjustments(id, created_at, note),
         depositReversals:cashea_order_deposit_reversals(
           deposit_id, collected_at, deposit:cashea_deposits(reverted_at, revert_note)
@@ -92,7 +95,7 @@ export const casheaService = {
   },
 
   getOrders: async (businessId: string, filter: CasheaOrdersFilter, signal?: AbortSignal): Promise<CasheaOrder[]> => {
-    let query = filterOrders(supabase.from("cashea_orders").select("*"), businessId, filter)
+    let query = filterOrders(supabase.from("cashea_orders").select(ORDER_WITH_REPORT), businessId, filter)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
     if (signal) query = query.abortSignal(signal);
@@ -136,7 +139,7 @@ export const casheaService = {
     const chunkPromises = orderNumberChunks.map(async (chunk) => {
       let query = supabase
         .from("cashea_orders")
-        .select("*")
+        .select(ORDER_WITH_REPORT)
         .eq("business_id", businessId)
         .in("order_number", chunk)
         .order("created_at", { ascending: false })
@@ -184,7 +187,7 @@ export const casheaService = {
     let query = supabase
       .from("cashea_orders")
       .select(
-        "*, sale:sales!cashea_orders_business_sale_fkey(transactions!transactions_business_sale_fkey(quantity, total_usd, total_ves))",
+        `${ORDER_WITH_REPORT}, sale:sales!cashea_orders_business_sale_fkey(transactions!transactions_business_sale_fkey(quantity, total_usd, total_ves))`,
       )
       .eq("business_id", businessId)
       .or(`${sales},and(${reversals.join(",")})`)
@@ -323,7 +326,7 @@ export const casheaService = {
   getDeposit: async (businessId: string, depositId: string, signal?: AbortSignal): Promise<CasheaDepositWithOrders> => {
     let query = supabase
       .from("cashea_deposits")
-      .select("*, cashea_orders(order_number)")
+      .select("*, cashea_orders!cashea_orders_business_deposit_fkey(order_number)")
       .eq("business_id", businessId)
       .eq("id", depositId);
     if (signal) query = query.abortSignal(signal);
@@ -352,6 +355,7 @@ export const casheaService = {
     payload: CasheaDepositsAcrossBusinessesInput,
   ): Promise<CasheaDepositAcrossBusinessesResult[]> => {
     const { data, error } = await supabase.rpc("register_cashea_deposits_across_businesses", {
+      p_report_business_id: payload.reportBusinessId,
       p_entries: payload.entries.map((entry) => ({
         business_id: entry.businessId,
         order_ids: entry.orderIds,

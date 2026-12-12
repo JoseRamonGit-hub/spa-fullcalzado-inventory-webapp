@@ -1,14 +1,52 @@
-import { TicketPercent } from "lucide-react";
+import { ArrowLeftRight, TicketPercent } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getBusinessDotStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 import { cn } from "@/lib/utils";
-import type { Business, CasheaOrderStatus } from "@/types";
+import type { Business, CasheaOrder, CasheaOrderStatus } from "@/types";
 import { formatCurrencyUSD, formatInteger, formatCurrencyVES } from "@/utils/formatters";
 import type { ReconciledBusinessGroup } from "../reconcile-cashea-weekly-report";
 import { casheaOrderStatusBadgeVariants, casheaOrderStatusLabels } from "../cashea-constants";
 
-export function CasheaOrderNumber({ value }: { value: string }) {
-  return <span className="product-code text-[length:inherit]">#{value.replace(/^#+/, "")}</span>;
+export function CasheaReportAlly({ name }: { name: string }) {
+  const displayName =
+    name === name.toUpperCase()
+      ? name.replace(/\p{L}{4,}/gu, (word) => word[0] + word.slice(1).toLocaleLowerCase("es-VE"))
+      : name;
+  return <span title={name}>{displayName}</span>;
+}
+
+export function CasheaOrderNumber({
+  value,
+  deposit,
+  registeredElsewhere,
+}: {
+  value: string;
+  deposit?: CasheaOrder["deposit"];
+  registeredElsewhere?: string;
+}) {
+  const number = <span className="product-code text-[length:inherit]">#{value.replace(/^#+/, "")}</span>;
+  const businessNote = deposit?.report_business_id
+    ? `Cobrada con el reporte de ${deposit.report_business?.name ?? "otro negocio"}`
+    : registeredElsewhere && `Registrada en ${registeredElsewhere}`;
+  if (!businessNote) return number;
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      {number}
+      <Tooltip>
+        <TooltipTrigger
+          aria-label={businessNote}
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex size-6 cursor-help items-center justify-center rounded-sm focus-visible:ring-2"
+        >
+          <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+        </TooltipTrigger>
+        <TooltipContent className="max-w-64" sideOffset={4}>
+          {businessNote}
+        </TooltipContent>
+      </Tooltip>
+    </span>
+  );
 }
 
 export function CasheaOrderStatusBadge({ status }: { status: CasheaOrderStatus }) {

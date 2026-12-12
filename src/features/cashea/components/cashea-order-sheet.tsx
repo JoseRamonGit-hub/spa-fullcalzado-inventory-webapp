@@ -95,7 +95,7 @@ export function CasheaOrderSheet({
                   {order ? (
                     <>
                       Orden <span className="sr-only">Cashea </span>
-                      <CasheaOrderNumber value={order.order_number} />
+                      <CasheaOrderNumber value={order.order_number} deposit={order.deposit} />
                     </>
                   ) : (
                     "Orden Cashea"

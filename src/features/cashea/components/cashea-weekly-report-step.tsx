@@ -25,17 +25,17 @@ export function CasheaWeeklyReportStep({ step, title, subtitle, action, children
   const headingId = useId();
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-5 pb-8 md:px-4 md:pt-8">
+    <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-4 pb-8 md:px-4 md:pt-5">
       <CasheaStepProgress steps={REPORT_STEPS} current={step} />
       <section
         aria-labelledby={headingId}
         className={cn(
-          "mx-auto mt-5 flex w-full flex-col gap-4 sm:mt-8",
+          "mx-auto mt-4 flex w-full flex-col gap-4 sm:mt-5",
           step === "reconcile" ? "max-w-4xl" : "max-w-2xl",
         )}
       >
-        <div className="flex items-center gap-3 px-1">
-          <CasheaBadgedLogo />
+        <div className="flex items-center gap-2 px-1 sm:gap-3">
+          <CasheaBadgedLogo logoClassName="max-sm:size-8" />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h2
               id={headingId}

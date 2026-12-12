@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(14);
+SELECT plan(17);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -64,8 +64,8 @@ SELECT pg_temp.insert_order('3f000000-0000-0000-0000-000000000203', '3f000000-00
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
 SELECT ok(
-  NOT has_function_privilege('anon', 'public.register_cashea_deposits_across_businesses(jsonb,numeric,date,numeric,text)', 'EXECUTE')
-    AND NOT has_function_privilege('anon', 'private.register_cashea_deposits_across_businesses(jsonb,numeric,date,numeric,text)', 'EXECUTE'),
+  NOT has_function_privilege('anon', 'public.register_cashea_deposits_across_businesses(jsonb,numeric,date,numeric,text,uuid)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'private.register_cashea_deposits_across_businesses(jsonb,numeric,date,numeric,text,uuid)', 'EXECUTE'),
   'anon no puede ejecutar register_cashea_deposits_across_businesses'
 );
 
@@ -145,6 +145,17 @@ SELECT results_eq(
   'Cuando el segundo negocio falla, el primero no crea depósito ni cobra sus órdenes'
 );
 
+SELECT throws_ok(
+  $$
+    SELECT * FROM public.register_cashea_deposits_across_businesses(
+      '[{"business_id":"3f000000-0000-0000-0000-000000000001","order_ids":["3f000000-0000-0000-0000-000000000201"],"received_ves":2121.60}]',
+      2121.60, current_setting('test.today')::date, p_report_business_id => '3f000000-0000-0000-0000-000000000099'
+    )
+  $$,
+  'P0001', 'Negocio inexistente, inactivo o no autorizado',
+  'El negocio del reporte debe existir y estar autorizado'
+);
+
 CREATE TEMP TABLE created_deposits ON COMMIT DROP AS
 SELECT business_id, deposit_id
 FROM public.register_cashea_deposits_across_businesses(
@@ -152,7 +163,15 @@ FROM public.register_cashea_deposits_across_businesses(
     jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000002', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000202'), 'received_ves', 3475.20),
     jsonb_build_object('business_id', '3f000000-0000-0000-0000-000000000001', 'order_ids', jsonb_build_array('3f000000-0000-0000-0000-000000000201'), 'received_ves', 2121.60)
   ),
-  5596.80, current_setting('test.today')::date, 40, '  REF-SEMANA-48  '
+  5596.80, current_setting('test.today')::date, 40, '  REF-SEMANA-48  ', '3f000000-0000-0000-0000-000000000001'
+);
+
+SELECT results_eq(
+  $$ SELECT d.business_id::text, d.report_business_id::text
+     FROM public.cashea_deposits d JOIN created_deposits c ON c.deposit_id = d.id ORDER BY d.business_id $$,
+  $$ VALUES ('3f000000-0000-0000-0000-000000000001', NULL::text),
+            ('3f000000-0000-0000-0000-000000000002', '3f000000-0000-0000-0000-000000000001') $$,
+  'Solo el depósito del otro negocio indica el origen del reporte'
 );
 
 SELECT is(
@@ -250,6 +269,18 @@ SELECT throws_ok(
   $$,
   'P0001', 'Cada entrada del depósito debe indicar un negocio válido',
   'Rechaza un business_id con formato inválido'
+);
+
+SELECT * FROM public.register_cashea_deposits_across_businesses(
+  '[{"business_id":"3f000000-0000-0000-0000-000000000001","order_ids":["3f000000-0000-0000-0000-000000000201"],"received_ves":2121.60}]',
+  2121.60, current_setting('test.today')::date, p_report_business_id => '3f000000-0000-0000-0000-000000000002'
+);
+
+SELECT is(
+  (SELECT d.report_business_id FROM public.cashea_orders o JOIN public.cashea_deposits d ON o.deposit_id = d.id
+   WHERE o.id = '3f000000-0000-0000-0000-000000000201'),
+  '3f000000-0000-0000-0000-000000000002'::uuid,
+  'Un reporte con todas las órdenes registradas en otro negocio también indica el origen'
 );
 
 SELECT * FROM finish();

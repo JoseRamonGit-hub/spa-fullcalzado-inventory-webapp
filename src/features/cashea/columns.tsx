@@ -1,4 +1,4 @@
-import { createColumnHelper, type Table } from "@tanstack/react-table";
+import { createColumnHelper, type Row, type Table } from "@tanstack/react-table";
 import { Ban, Check, IterationCcw, Pencil, Undo2 } from "lucide-react";
 import type { DataTableFeatures } from "@/types/table";
 import type { CasheaOrder } from "@/types";
@@ -27,6 +27,29 @@ const columnHelper = createColumnHelper<DataTableFeatures, CasheaOrder>();
 
 function getCasheaTableMeta(table: Table<DataTableFeatures, CasheaOrder>): CasheaTableMeta | undefined {
   return table.options.meta as CasheaTableMeta | undefined;
+}
+
+function saleWeekStart(saleDate: string) {
+  const date = new Date(saleDate);
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  return date.setUTCDate(date.getUTCDate() - daysSinceMonday);
+}
+
+export function casheaRowClassName(row: Row<DataTableFeatures, CasheaOrder>, index: number) {
+  const { table, original: order } = row;
+  const sortBy = table.atoms.sorting.get()[0]?.id;
+  const chronological = !sortBy || sortBy === "created_at" || sortBy === "age";
+  const previous = table.getRowModel().rows[index - 1]?.original;
+  const newWeek = chronological && previous && saleWeekStart(previous.sale_date) !== saleWeekStart(order.sale_date);
+
+  return cn(
+    newWeek && "[&>td]:border-foreground/30 [&>td]:border-t-2",
+    order.status === "collected" &&
+      "text-muted-foreground bg-muted/40 [&_.product-code]:text-muted-foreground [&_.data-value]:font-normal",
+    order.status === "pending" &&
+      getCasheaTableMeta(table)?.selectedOrderIds.has(row.id) &&
+      "bg-primary/5 hover:bg-primary/8",
+  );
 }
 
 function compareOrderTimestamps(a: string, b: string) {
@@ -107,7 +130,7 @@ const dataColumns = [
   columnHelper.accessor("order_number", {
     enableSorting: true,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Orden" />,
-    cell: ({ getValue }) => <CasheaOrderNumber value={getValue()} />,
+    cell: ({ getValue, row }) => <CasheaOrderNumber value={getValue()} deposit={row.original.deposit} />,
   }),
   columnHelper.accessor("invoice_number", {
     header: "Factura",
