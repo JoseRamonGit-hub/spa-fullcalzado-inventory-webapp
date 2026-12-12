@@ -8,6 +8,14 @@ import { formatCurrencyUSD, formatInteger, formatCurrencyVES } from "@/utils/for
 import type { ReconciledBusinessGroup } from "../reconcile-cashea-weekly-report";
 import { casheaOrderStatusBadgeVariants, casheaOrderStatusLabels } from "../cashea-constants";
 
+export function CasheaReportAlly({ name }: { name: string }) {
+  const displayName =
+    name === name.toUpperCase()
+      ? name.replace(/\p{L}{4,}/gu, (word) => word[0] + word.slice(1).toLocaleLowerCase("es-VE"))
+      : name;
+  return <span title={name}>{displayName}</span>;
+}
+
 export function CasheaOrderNumber({
   value,
   deposit,

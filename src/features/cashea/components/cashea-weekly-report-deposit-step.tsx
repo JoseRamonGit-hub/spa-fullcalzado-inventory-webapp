@@ -14,7 +14,7 @@ import type { ParsedCasheaWeeklyReport } from "../parse-cashea-weekly-report";
 import { prorateReceivedVesAcrossBusinesses, type CasheaReconciliationResult } from "../reconcile-cashea-weekly-report";
 import { CasheaDepositFormFields, CasheaDepositPreviewSummary } from "./cashea-deposit-preview";
 import { CasheaDialogError, CasheaDialogSummary, CasheaDialogWarning } from "./cashea-dialog-summary";
-import { CasheaBusinessBreakdown } from "./cashea-order-primitives";
+import { CasheaBusinessBreakdown, CasheaReportAlly } from "./cashea-order-primitives";
 import { CasheaWeeklyReportStep } from "./cashea-weekly-report-step";
 
 type CasheaWeeklyReportDepositStepProps = {
@@ -141,7 +141,9 @@ export function CasheaWeeklyReportDepositStep({
     <CasheaWeeklyReportStep
       step="deposit"
       title={singleGroup ? "Depósito Cashea" : "Depósitos Cashea por negocio"}
-      subtitle={singleGroup && <ActiveBusinessContext businessId={singleGroup.business.id} />}
+      subtitle={
+        singleGroup && includesOtherBusinesses && <ActiveBusinessContext businessId={singleGroup.business.id} />
+      }
     >
       <form
         noValidate
@@ -156,14 +158,20 @@ export function CasheaWeeklyReportDepositStep({
           className="border-t-0"
           rows={[
             { label: "Período", value: formatCompactCalendarRange(report.periodFrom, report.periodTo) },
-            ...(includesOtherBusinesses
-              ? [{ label: "Negocio de origen del reporte", value: reportBusiness.name }]
-              : []),
+            { label: "Aliado del Excel", value: <CasheaReportAlly name={report.allyName} /> },
+            { label: "Negocio de origen del reporte", value: reportBusiness.name },
             { label: "Órdenes a cobrar", value: formatInteger(reconciliation.counts.collectible) },
             ...(reconciliation.netDifferenceUsd !== 0
               ? [{ label: "Neto del reporte", value: formatCurrencyUSD(report.summary.totalPayableUsd) }]
               : []),
-            { label: "Neto esperado", value: formatCurrencyUSD(reconciliation.depositExpectedNetUsd), isKey: true },
+            {
+              label:
+                reconciliation.counts.collectible < reconciliation.counts.totalInReport
+                  ? "Neto parcial"
+                  : "Neto esperado",
+              value: formatCurrencyUSD(reconciliation.depositExpectedNetUsd),
+              isKey: true,
+            },
           ]}
         />
 

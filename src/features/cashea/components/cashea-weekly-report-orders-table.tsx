@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Clock3, ExternalLink, ListChecks, Pen } from "lucide-react";
+import { ClipboardList, Clock3, ExternalLink, ListChecks, Pen } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -37,6 +37,26 @@ const STATUS_SORT_PRIORITY: Record<ReconciledCasheaOrderStatus, number> = {
   matched: 7,
 };
 
+const SECTION_LABELS: Record<ReconciledCasheaOrderStatus, string> = {
+  duplicate_order_number: "Órdenes duplicadas",
+  major_amount_difference: "Órdenes con diferencia mayor",
+  missing_in_app: "Órdenes faltantes",
+  voided_in_app: "Órdenes anuladas",
+  minor_amount_difference: "Órdenes con diferencia menor",
+  already_collected: "Órdenes ya cobradas",
+  matched: "Órdenes con fecha distinta",
+};
+
+const orderTableClass =
+  "@max-3xl/report:block @max-3xl/report:[&>thead]:sr-only @max-3xl/report:[&>tbody]:block @3xl/report:[&_:is(th,td)]:px-2";
+const orderRowClass =
+  "even:bg-table-stripe @max-3xl/report:grid @max-3xl/report:grid-cols-2 @max-3xl/report:items-center @max-3xl/report:gap-x-2 @max-3xl/report:gap-y-1 @max-3xl/report:py-2 @max-3xl/report:[&>td]:h-auto @max-3xl/report:[&>td]:px-1 @max-3xl/report:[&>td]:whitespace-normal @max-3xl/report:[&>td]:[overflow-wrap:anywhere]";
+const dateClass =
+  "tabular-value @max-3xl/report:col-start-2 @max-3xl/report:row-start-1 @max-3xl/report:text-right @max-3xl/report:text-xs @max-3xl/report:text-muted-foreground";
+const actionClass =
+  "@max-3xl/report:order-last @max-3xl/report:col-span-full @max-3xl/report:[&_button]:min-h-9 @max-3xl/report:[&_a]:min-h-9";
+const amountLabelClass = "text-muted-foreground block text-[11px] @3xl/report:hidden";
+
 function getRowSortPriority(row: ReconciledReportOrderRow): number {
   if (row.status === "matched" && row.hasDateDifference) return 5;
   return STATUS_SORT_PRIORITY[row.status];
@@ -72,21 +92,26 @@ export function CasheaWeeklyReportOrdersTable(props: CasheaWeeklyReportOrdersTab
     .filter(isReconciledOrderNeedingAttention)
     .sort((a, b) => getRowSortPriority(a) - getRowSortPriority(b));
   const matches = reportOrderRows.filter((row) => !isReconciledOrderNeedingAttention(row));
+  const sharedStatus =
+    attention.length > 0 && attention.every((row) => row.status === attention[0].status) ? attention[0].status : null;
 
   return (
     <>
       {attention.length > 0 && (
-        <section className="py-3">
-          <h3 className="mb-2 text-sm font-medium">Por revisar · {formatInteger(attention.length)}</h3>
-          <ReportOrders {...props} rows={attention} showStatus />
-        </section>
+        <CasheaDetails
+          icon={ClipboardList}
+          label={`${sharedStatus ? SECTION_LABELS[sharedStatus] : "Por revisar"} · ${formatInteger(attention.length)}`}
+          open
+        >
+          <ReportOrders {...props} rows={attention} showStatus={!sharedStatus} />
+        </CasheaDetails>
       )}
       {pendingOrdersMissingFromReport.length > 0 && (
         <CasheaDetails
           icon={Clock3}
           label={`Pendientes fuera del reporte · ${formatInteger(pendingOrdersMissingFromReport.length)}`}
         >
-          <Table density="operational" scrollAreaLabel="Pendientes fuera del reporte">
+          <Table density="operational" className={orderTableClass} scrollAreaLabel="Pendientes fuera del reporte">
             <TableHeader className="bg-muted/80">
               <TableRow>
                 <TableHead>Orden</TableHead>
@@ -100,28 +125,43 @@ export function CasheaWeeklyReportOrdersTable(props: CasheaWeeklyReportOrdersTab
             </TableHeader>
             <TableBody>
               {pendingOrdersMissingFromReport.map(({ appOrder, business, wasCanceledInSamePeriodReport }) => (
-                <TableRow key={appOrder.id} className="even:bg-table-stripe">
+                <TableRow key={appOrder.id} className={orderRowClass}>
                   <TableCell>
                     <CasheaOrderNumber value={appOrder.order_number} />
                     {wasCanceledInSamePeriodReport && (
-                      <Badge variant="warning" className="ml-2">
+                      <Badge variant="warning" className="block whitespace-normal">
                         Cancelada en reporte
                       </Badge>
                     )}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className={actionClass}>
                     <AdjustButton order={appOrder} businessId={business.id} onAdjustOrder={props.onAdjustOrder} />
                     {business.id === props.activeBusinessId && <OrderLink order={appOrder} />}
                   </TableCell>
-                  <TableCell>{appOrder.invoice_number}</TableCell>
+                  <TableCell className="[overflow-wrap:anywhere] whitespace-normal @max-3xl/report:col-span-full">
+                    <span aria-hidden="true" className="text-muted-foreground @3xl/report:hidden">
+                      Factura{" "}
+                    </span>
+                    {appOrder.invoice_number}
+                  </TableCell>
                   {props.showBusinessColumn && (
-                    <TableCell>
+                    <TableCell className="whitespace-normal @max-3xl/report:col-span-full">
                       <CasheaBusinessLabel business={business} />
                     </TableCell>
                   )}
-                  <TableCell className="tabular-value">{formatCalendarDateString(appOrder.sale_date)}</TableCell>
-                  <TableCell className="data-value text-right">{formatCurrencyUSD(appOrder.total_usd)}</TableCell>
-                  <TableCell className="data-value text-right">{formatCurrencyUSD(appOrder.financed_usd)}</TableCell>
+                  <TableCell className={dateClass}>{formatCalendarDateString(appOrder.sale_date)}</TableCell>
+                  <TableCell className="data-value text-right @max-3xl/report:text-left">
+                    <span aria-hidden="true" className={amountLabelClass}>
+                      Total
+                    </span>
+                    {formatCurrencyUSD(appOrder.total_usd)}
+                  </TableCell>
+                  <TableCell className="data-value text-right">
+                    <span aria-hidden="true" className={amountLabelClass}>
+                      Financiado
+                    </span>
+                    {formatCurrencyUSD(appOrder.financed_usd)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -188,14 +228,23 @@ function ReportOrders({
   rows: ReconciledReportOrderRow[];
   showStatus?: boolean;
 }) {
+  const showActions = rows.some(
+    ({ appOrder, business }) =>
+      appOrder && business && (appOrder.status === "pending" || business.id === activeBusinessId),
+  );
+  const showBusinesses = showBusinessColumn && rows.some((row) => row.business || row.duplicateBusinesses.length);
   return (
-    <Table density="operational" scrollAreaLabel={showStatus ? "Órdenes por revisar" : "Órdenes que coinciden"}>
+    <Table
+      density="operational"
+      className={orderTableClass}
+      scrollAreaLabel={isReconciledOrderNeedingAttention(rows[0]) ? "Órdenes por revisar" : "Órdenes que coinciden"}
+    >
       <TableHeader className="bg-muted/80">
         <TableRow>
           <TableHead>Orden</TableHead>
           {showStatus && <TableHead>Estado</TableHead>}
-          <TableHead>Acción</TableHead>
-          {showBusinessColumn && <TableHead>Negocio</TableHead>}
+          {showActions && <TableHead>Acción</TableHead>}
+          {showBusinesses && <TableHead>Negocio</TableHead>}
           <TableHead className="text-right">Monto financiado</TableHead>
           <TableHead className="text-right">Total</TableHead>
           <TableHead>Fecha</TableHead>
@@ -207,14 +256,15 @@ function ReportOrders({
           const badge = getStatusBadgeConfig(row);
           const critical = badge.variant === "destructive";
           const diffClass = cn(
-            "ml-1 text-xs",
+            "block text-xs",
             critical ? "text-destructive font-semibold" : "text-warning-foreground dark:text-warning",
           );
           return (
             <TableRow
               key={reportOrder.orderNumber}
               className={cn(
-                critical ? "bg-destructive/5" : "even:bg-table-stripe",
+                orderRowClass,
+                critical && "bg-destructive/5 even:bg-destructive/5",
                 row.status === "already_collected" && "text-muted-foreground [&_.product-code]:text-muted-foreground",
               )}
             >
@@ -226,46 +276,52 @@ function ReportOrders({
                 />
               </TableCell>
               {showStatus && (
-                <TableCell>
+                <TableCell className="@max-3xl/report:col-span-full">
                   <Badge variant={badge.variant}>{badge.label}</Badge>
                 </TableCell>
               )}
-              <TableCell>
-                {appOrder?.status === "pending" && business ? (
-                  <AdjustButton
-                    order={appOrder}
-                    businessId={business.id}
-                    reportOrder={reportOrder}
-                    onAdjustOrder={onAdjustOrder}
-                  />
-                ) : appOrder && business?.id === activeBusinessId ? (
-                  <OrderLink order={appOrder} />
-                ) : (
-                  "—"
-                )}
-              </TableCell>
-              {showBusinessColumn && (
-                <TableCell>
+              {showActions && (
+                <TableCell className={cn(actionClass, "@max-3xl/report:empty:hidden")}>
+                  {appOrder?.status === "pending" && business ? (
+                    <AdjustButton
+                      order={appOrder}
+                      businessId={business.id}
+                      reportOrder={reportOrder}
+                      onAdjustOrder={onAdjustOrder}
+                    />
+                  ) : appOrder && business?.id === activeBusinessId ? (
+                    <OrderLink order={appOrder} />
+                  ) : null}
+                </TableCell>
+              )}
+              {showBusinesses && (
+                <TableCell className="[overflow-wrap:anywhere] whitespace-normal @max-3xl/report:col-span-full @max-3xl/report:empty:hidden">
                   {business ? (
                     <CasheaBusinessLabel business={business} />
                   ) : (
-                    row.duplicateBusinesses.map((item) => item.name).join(" / ") || "—"
+                    row.duplicateBusinesses.map((item) => item.name).join(" / ")
                   )}
                 </TableCell>
               )}
-              <TableCell className="data-value text-right">
+              <TableCell className="data-value text-right @max-3xl/report:text-left">
+                <span aria-hidden="true" className={amountLabelClass}>
+                  Financiado
+                </span>
                 {formatCurrencyUSD(reportOrder.financedUsd)}
                 {appOrder && hasOrderAmountDifference(row.financedDifferenceUsd) && (
                   <span className={diffClass}>(App: {formatCurrencyUSD(appOrder.financed_usd)})</span>
                 )}
               </TableCell>
               <TableCell className="data-value text-right">
+                <span aria-hidden="true" className={amountLabelClass}>
+                  Total
+                </span>
                 {formatCurrencyUSD(reportOrder.totalUsd)}
                 {appOrder && hasOrderAmountDifference(row.totalDifferenceUsd) && (
                   <span className={diffClass}>(App: {formatCurrencyUSD(appOrder.total_usd)})</span>
                 )}
               </TableCell>
-              <TableCell className="tabular-value">
+              <TableCell className={dateClass}>
                 {formatCalendarDateString(reportOrder.purchaseDate)}
                 {row.hasDateDifference && appOrder && (
                   <span className={diffClass}>(App: {formatCalendarDateString(appOrder.sale_date)})</span>
