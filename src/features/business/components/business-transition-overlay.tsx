@@ -1,13 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useIsFetching } from "@tanstack/react-query";
-import { LoaderCircle, Store } from "lucide-react";
+import { SportShoe } from "lucide-react";
 import { toast } from "sonner";
 import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import { useBusinessTransitionStore } from "@/features/business/store/useBusinessTransitionStore";
-import { getBusinessDotStyle, getBusinessIconStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
+import { getBusinessIconStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 
 const MINIMUM_VISIBLE_TIME = 1000;
 const MAXIMUM_VISIBLE_TIME = 3000;
+const FADE_OUT_TIME = 180;
 const TENANT_QUERY_ROOTS = new Set([
   "dashboard",
   "products",
@@ -20,6 +21,7 @@ const TENANT_QUERY_ROOTS = new Set([
 ]);
 
 export function BusinessTransitionOverlay() {
+  const overlay = useRef<HTMLDivElement>(null);
   const targetBusinessId = useBusinessTransitionStore((state) => state.targetBusinessId);
   const targetBusinessName = useBusinessTransitionStore((state) => state.targetBusinessName);
   const startedAt = useBusinessTransitionStore((state) => state.startedAt);
@@ -38,25 +40,26 @@ export function BusinessTransitionOverlay() {
   useEffect(() => {
     if (!targetBusinessName || startedAt === null) return;
 
-    let completed = false;
     const elapsed = Date.now() - startedAt;
-
-    const completeTransition = () => {
-      if (completed) return;
-      completed = true;
+    const deadline = Math.max(0, MAXIMUM_VISIBLE_TIME - elapsed);
+    const fadeTime = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : Math.min(FADE_OUT_TIME, deadline);
+    const remaining = activeBusinessFetches ? deadline : Math.max(fadeTime, MINIMUM_VISIBLE_TIME - elapsed);
+    const fadeOut = overlay.current?.animate?.([{ opacity: 1 }, { opacity: 0 }], {
+      delay: remaining - fadeTime,
+      duration: fadeTime,
+      easing: "ease-in",
+      fill: "forwards",
+    });
+    const timer = window.setTimeout(() => {
       finishTransition();
       toast.success(`Ahora estás operando en ${targetBusinessName}`);
-    };
-
-    const minimumTimer =
-      activeBusinessFetches === 0
-        ? window.setTimeout(completeTransition, Math.max(0, MINIMUM_VISIBLE_TIME - elapsed))
-        : undefined;
-    const maximumTimer = window.setTimeout(completeTransition, Math.max(0, MAXIMUM_VISIBLE_TIME - elapsed));
+    }, remaining);
 
     return () => {
-      if (minimumTimer !== undefined) window.clearTimeout(minimumTimer);
-      window.clearTimeout(maximumTimer);
+      fadeOut?.cancel();
+      window.clearTimeout(timer);
     };
   }, [activeBusinessFetches, finishTransition, startedAt, targetBusinessName]);
 
@@ -66,32 +69,45 @@ export function BusinessTransitionOverlay() {
 
   return (
     <div
-      className="bg-background animate-in fade-in fixed inset-0 z-60 flex items-center justify-center px-6 duration-150"
+      ref={overlay}
+      className="bg-background motion-safe:animate-in motion-safe:fade-in fixed inset-0 z-60 flex items-center justify-center overflow-hidden px-6 motion-safe:duration-150"
       role="status"
       aria-live="polite"
       aria-label={`Cambiando a ${targetBusinessName}`}
     >
-      <div className="animate-in fade-in zoom-in-95 flex max-w-sm flex-col items-center gap-4 text-center duration-200">
-        <div className="relative">
+      <div className="flex max-w-sm flex-col items-center gap-5 text-center">
+        <div
+          className="relative grid size-24 place-items-center"
+          style={{ color: targetTheme.accent }}
+          aria-hidden="true"
+        >
           <div
-            className="flex size-14 items-center justify-center rounded-2xl"
+            className="absolute size-96 rounded-full"
+            style={{ background: `radial-gradient(closest-side, ${targetTheme.accentSurface}, transparent)` }}
+          />
+          <svg viewBox="0 0 96 96" className="absolute inset-0 size-full fill-none stroke-current" strokeWidth="2">
+            <circle cx="48" cy="48" r="46" opacity="0.15" />
+            <circle
+              cx="48"
+              cy="48"
+              r="46"
+              pathLength="100"
+              strokeDasharray="28 72"
+              strokeLinecap="round"
+              className="origin-center motion-safe:animate-spin"
+            />
+          </svg>
+          <div
+            className="relative grid size-16 place-items-center overflow-hidden rounded-[1.25rem] motion-safe:animate-[business-arrive_480ms_ease-out_both]"
             style={getBusinessIconStyle(targetTheme)}
           >
-            <Store className="size-6" aria-hidden="true" />
+            <SportShoe className="size-8" strokeWidth={1.75} />
+            <span className="absolute inset-0 -skew-x-12 bg-linear-to-r from-transparent via-white/25 to-transparent opacity-0 motion-safe:animate-[business-shine_520ms_240ms_ease-out_both]" />
           </div>
-          <LoaderCircle
-            className="bg-card absolute -right-2 -bottom-2 size-6 animate-spin rounded-full p-1 shadow-sm"
-            style={{ color: targetTheme.accent }}
-            aria-hidden="true"
-          />
         </div>
-        <div className="flex flex-col gap-1">
-          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Cambiando de negocio</p>
-          <div className="flex items-center justify-center gap-2">
-            <span className="size-1.5 rounded-full" style={getBusinessDotStyle(targetTheme)} aria-hidden="true" />
-            <p className="font-heading text-foreground text-base font-semibold">{targetBusinessName}</p>
-          </div>
-          <p className="text-muted-foreground text-xs">Preparando inventario y operaciones…</p>
+        <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 relative flex flex-col gap-1 motion-safe:duration-300">
+          <p className="text-muted-foreground text-sm">Cambiando de negocio</p>
+          <p className="font-heading text-foreground text-xl font-semibold tracking-tight">{targetBusinessName}</p>
         </div>
       </div>
     </div>

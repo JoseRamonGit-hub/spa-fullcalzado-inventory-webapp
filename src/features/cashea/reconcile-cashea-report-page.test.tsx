@@ -236,7 +236,7 @@ describe("ReconcileCasheaReportPage", () => {
 
     expect(await screen.findByText("2 órdenes coinciden")).toBeInTheDocument();
     expectReportStep("Conciliación", 1);
-    expect(screen.getByText("Desglose financiero").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Desglose financiero").closest("details")).toHaveAttribute("open");
     expect(screen.getByText("Ver órdenes").closest("details")).not.toHaveAttribute("open");
 
     fireEvent.click(screen.getByRole("button", { name: /Continuar al depósito/i }));

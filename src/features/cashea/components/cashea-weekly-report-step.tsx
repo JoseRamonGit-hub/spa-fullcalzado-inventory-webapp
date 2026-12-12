@@ -30,11 +30,11 @@ export function CasheaWeeklyReportStep({ step, title, subtitle, action, children
       <section
         aria-labelledby={headingId}
         className={cn(
-          "bg-card mx-auto mt-4 flex w-full flex-col gap-4 rounded-xl border p-4 shadow-sm sm:mt-6 sm:gap-5 sm:p-6",
+          "mx-auto mt-5 flex w-full flex-col gap-4 sm:mt-8",
           step === "reconcile" ? "max-w-4xl" : "max-w-2xl",
         )}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 px-1">
           <CasheaBadgedLogo />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h2

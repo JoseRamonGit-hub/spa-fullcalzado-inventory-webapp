@@ -486,7 +486,7 @@ export function reconcileCasheaWeeklyReport({
     blockingReasons.push(
       report.orders.length > 0 && alreadyCollectedCount === report.orders.length
         ? "Todas las órdenes del reporte ya están cobradas."
-        : "No hay Órdenes Cashea pendientes para cobrar.",
+        : "No hay órdenes de este reporte pendientes de cobro.",
     );
   }
 

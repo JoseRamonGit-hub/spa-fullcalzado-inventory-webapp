@@ -68,10 +68,10 @@ export function CasheaWeeklyReportUploadStep({ onReportLoaded }: CasheaWeeklyRep
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "group relative flex flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-4 py-8 text-center transition-colors sm:py-10",
+          "group relative flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed px-4 py-8 text-center shadow-xs transition-colors sm:py-10",
           isDragging
             ? "border-primary bg-primary/10"
-            : "border-primary/35 bg-primary/[0.025] hover:border-primary/65 hover:bg-primary/5",
+            : "border-primary/35 bg-card hover:border-primary/65 hover:bg-primary/5",
         )}
       >
         <div className="text-primary relative mb-1 flex size-14 items-center justify-center" aria-hidden="true">
