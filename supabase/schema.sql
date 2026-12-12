@@ -3211,6 +3211,113 @@ $$;
 ALTER FUNCTION "private"."process_sale_transaction"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text" DEFAULT NULL::"text", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_part record;
+  v_entry jsonb;
+  v_allocated jsonb := '{}'::jsonb;
+  v_delta numeric;
+  v_original numeric;
+  v_net numeric;
+  v_rate numeric;
+  v_iva numeric;
+begin
+  perform private.require_business_admin_access(p_report_business_id);
+  if jsonb_typeof(p_adjustments) is distinct from 'object' or p_adjustments = '{}'::jsonb
+      or length(btrim(p_note)) > 500 then
+    raise exception 'Ajuste de reporte Cashea inválido';
+  end if;
+  for v_part in select * from jsonb_each(p_adjustments) loop
+    if v_part.key not in ('iva_withheld', 'prior_cancellations', 'service_refund', 'bank_errors', 'coupon_reversal')
+        or jsonb_typeof(v_part.value) <> 'number' then
+      raise exception 'Ajuste de reporte Cashea inválido';
+    end if;
+    v_delta := v_part.value::numeric;
+    if v_delta = 0 or v_delta <> round(v_delta, 2) or abs(v_delta) >= 10000000000
+        or (v_part.key in ('iva_withheld', 'service_refund') and v_delta < 0)
+        or (v_part.key = 'coupon_reversal' and v_delta > 0) then
+      raise exception 'Ajuste de reporte Cashea inválido';
+    end if;
+  end loop;
+
+  -- Reuse the existing checks, row locks and registration in this same transaction.
+  for business_id, deposit_id in
+    select r.business_id, r.deposit_id from private.register_cashea_deposits_across_businesses(
+      p_entries, p_total_received_ves, p_deposit_date, p_applied_rate, p_reference, p_report_business_id
+    ) r
+  loop
+    select e into strict v_entry from jsonb_array_elements(p_entries) e
+      where (e->>'business_id')::uuid = business_id;
+    select d.expected_net_usd into strict v_original from public.cashea_deposits d
+      where d.id = deposit_id;
+    if jsonb_typeof(v_entry->'original_net_usd') is distinct from 'number'
+        or (v_entry->>'original_net_usd')::numeric is distinct from v_original then
+      raise exception 'El neto original cambió. Actualiza la conciliación';
+    end if;
+    if jsonb_typeof(v_entry->'adjustments') is distinct from 'object' then
+      raise exception 'Ajuste de reporte Cashea inválido';
+    end if;
+    if jsonb_array_length(p_entries) > 1 and v_original <= 0 then
+      raise exception 'El prorrateo requiere netos originales positivos';
+    end if;
+    if (v_entry->'adjustments') ? 'iva_withheld' then
+      -- Recompute on the collected rows while the registration still holds their locks.
+      select coalesce(sum(b.iva_usd), 0) into v_iva
+      from (
+        select sum(o.total_usd) as total_usd, sum(o.financed_usd) as financed_usd,
+          o.service_fee_pct, o.advance_fee_pct, o.iva_pct, o.islr_pct
+        from public.cashea_orders o
+        where o.deposit_id = register_adjusted_cashea_deposits.deposit_id
+        group by o.service_fee_pct, o.advance_fee_pct, o.iva_pct, o.islr_pct
+      ) g
+      cross join lateral private.cashea_deduction_breakdown(
+        g.total_usd, g.financed_usd, g.service_fee_pct, g.advance_fee_pct, g.iva_pct, g.islr_pct
+      ) b;
+      if (v_entry->'adjustments'->>'iva_withheld')::numeric > v_iva then
+        raise exception 'La retención supera el IVA de las órdenes';
+      end if;
+    end if;
+    v_net := v_original;
+    for v_part in select * from jsonb_each(v_entry->'adjustments') loop
+      if not (p_adjustments ? v_part.key) or jsonb_typeof(v_part.value) <> 'number' then
+        raise exception 'Ajuste de reporte Cashea inválido';
+      end if;
+      v_delta := v_part.value::numeric;
+      if v_delta <> round(v_delta, 2) or sign(v_delta) <> sign((p_adjustments->>v_part.key)::numeric) then
+        raise exception 'Ajuste de reporte Cashea inválido';
+      end if;
+      v_allocated := jsonb_set(v_allocated, array[v_part.key],
+        to_jsonb(coalesce((v_allocated->>v_part.key)::numeric, 0) + v_delta));
+      v_net := v_net + v_delta;
+    end loop;
+
+    if v_entry->'adjustments' <> '{}'::jsonb then
+      if v_net <= 0 then raise exception 'El neto ajustado debe ser positivo'; end if;
+      v_rate := nullif(round((v_entry->>'received_ves')::numeric / v_net, 4), 0);
+      update public.cashea_deposits d set
+        original_net_usd = v_original,
+        report_adjustments = v_entry->'adjustments',
+        adjustment_note = nullif(btrim(p_note), ''),
+        expected_net_usd = v_net,
+        implied_rate = case when v_rate < 100000000 then v_rate end,
+        difference_usd = v_net - round(d.received_ves / d.applied_rate, 2)
+      where d.id = deposit_id;
+    end if;
+    return next;
+  end loop;
+  if v_allocated <> p_adjustments then
+    raise exception 'Los ajustes por negocio no coinciden con el reporte';
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4442,6 +4549,17 @@ $_$;
 ALTER FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text" DEFAULT NULL::"text", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select * from private.register_adjusted_cashea_deposits($1, $2, $3, $4, $5, $6, $7, $8)
+$_$;
+
+
+ALTER FUNCTION "public"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS "uuid"
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -4580,6 +4698,10 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_deposits" (
     "created_by" "uuid" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "report_business_id" "uuid",
+    "original_net_usd" numeric(12,2),
+    "report_adjustments" "jsonb",
+    "adjustment_note" "text",
+    CONSTRAINT "cashea_deposit_adjustment_check" CHECK (((("original_net_usd" IS NULL) AND ("report_adjustments" IS NULL) AND ("adjustment_note" IS NULL)) OR (("original_net_usd" IS NOT NULL) AND ("report_adjustments" IS NOT NULL) AND ("jsonb_typeof"("report_adjustments") = 'object'::"text") AND ("report_adjustments" <> '{}'::"jsonb") AND ("length"("adjustment_note") <= 500)))),
     CONSTRAINT "cashea_deposits_applied_rate_check" CHECK ((("applied_rate" IS NULL) OR ("applied_rate" > (0)::numeric))),
     CONSTRAINT "cashea_deposits_difference_requires_rate_check" CHECK ((("difference_usd" IS NULL) OR ("applied_rate" IS NOT NULL))),
     CONSTRAINT "cashea_deposits_implied_rate_check" CHECK ((("implied_rate" IS NULL) OR ("implied_rate" > (0)::numeric))),
@@ -5824,6 +5946,12 @@ REVOKE ALL ON FUNCTION "private"."process_sale_transaction"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "private"."register_cashea_deposit"("p_business_id" "uuid", "p_order_ids" "uuid"[], "p_received_ves" numeric, "p_deposit_date" "date", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
@@ -6029,6 +6157,12 @@ GRANT ALL ON FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "
 REVOKE ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."process_return"("p_business_id" "uuid", "p_type" "text", "p_returned_items" "jsonb", "p_new_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text", "p_origin_sale_id" "uuid", "p_pending_cashea_order_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
 
 
 

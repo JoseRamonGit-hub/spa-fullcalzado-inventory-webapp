@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(17);
+SELECT plan(28);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -86,6 +86,93 @@ SELECT throws_ok(
 );
 
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+
+-- The report holds 75% of the $0.64 service VAT. Only the deposit changes.
+SELECT set_config('test.adjusted_entry',
+  '[{"business_id":"3f000000-0000-0000-0000-000000000001","order_ids":["3f000000-0000-0000-0000-000000000201"],
+     "received_ves":2140.80,"original_net_usd":53.04,"adjustments":{"iva_withheld":0.48}}]', true);
+
+SELECT throws_ok(
+  $$ SELECT * FROM public.register_adjusted_cashea_deposits(
+    current_setting('test.adjusted_entry')::jsonb, 2140.80, current_setting('test.today')::date,
+    '3f000000-0000-0000-0000-000000000001', '{"other":0.48}') $$,
+  'P0001', 'Ajuste de reporte Cashea inválido', 'No admite conceptos libres'
+);
+SELECT throws_ok(
+  $$ SELECT * FROM public.register_adjusted_cashea_deposits(
+    current_setting('test.adjusted_entry')::jsonb, 2140.80, current_setting('test.today')::date,
+    '3f000000-0000-0000-0000-000000000001', '{"iva_withheld":0.49}') $$,
+  'P0001', 'Los ajustes por negocio no coinciden con el reporte', 'No acepta importes duplicados o incompletos'
+);
+SELECT throws_ok(
+  $$ SELECT * FROM public.register_adjusted_cashea_deposits(
+    replace(current_setting('test.adjusted_entry'),'53.04','53.03')::jsonb, 2140.80, current_setting('test.today')::date,
+    '3f000000-0000-0000-0000-000000000001', '{"iva_withheld":0.48}') $$,
+  'P0001', 'El neto original cambió. Actualiza la conciliación', 'Rechaza el neto desactualizado'
+);
+
+SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
+SELECT throws_ok(
+  $$ SELECT * FROM public.register_adjusted_cashea_deposits(
+    current_setting('test.adjusted_entry')::jsonb, 2140.80, current_setting('test.today')::date,
+    '3f000000-0000-0000-0000-000000000001', '{"iva_withheld":0.48}') $$,
+  'P0001', NULL, 'Un empleado no puede aceptar ajustes'
+);
+SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+
+SELECT throws_ok(
+  $$ SELECT * FROM public.register_adjusted_cashea_deposits(
+    replace(current_setting('test.adjusted_entry'),'0.48','0.65')::jsonb, 2140.80, current_setting('test.today')::date,
+    '3f000000-0000-0000-0000-000000000001', '{"iva_withheld":0.65}') $$,
+  'P0001', 'La retención supera el IVA de las órdenes', 'No permite retener más IVA del generado'
+);
+SAVEPOINT refunds;
+SELECT * FROM public.register_adjusted_cashea_deposits(
+  replace(current_setting('test.adjusted_entry'),'"iva_withheld":0.48','"prior_cancellations":-1,"service_refund":1')::jsonb,
+  2140.80, current_setting('test.today')::date, '3f000000-0000-0000-0000-000000000001',
+  '{"prior_cancellations":-1,"service_refund":1}'
+);
+SELECT is((SELECT report_adjustments FROM public.cashea_deposits
+  WHERE business_id = '3f000000-0000-0000-0000-000000000001'),
+  '{"prior_cancellations":-1,"service_refund":1}'::jsonb,'Conserva los conceptos aun cuando se compensan');
+ROLLBACK TO refunds;
+SAVEPOINT distributed;
+SELECT * FROM public.register_adjusted_cashea_deposits(
+  '[{"business_id":"3f000000-0000-0000-0000-000000000001","order_ids":["3f000000-0000-0000-0000-000000000201"],
+     "received_ves":2106.40,"original_net_usd":53.04,"adjustments":{"bank_errors":-0.38}},
+    {"business_id":"3f000000-0000-0000-0000-000000000002","order_ids":["3f000000-0000-0000-0000-000000000202"],
+     "received_ves":3450.40,"original_net_usd":86.88,"adjustments":{"bank_errors":-0.62}}]',
+  5556.80, current_setting('test.today')::date, '3f000000-0000-0000-0000-000000000001', '{"bank_errors":-1}'
+);
+SELECT results_eq(
+  $$ SELECT d.expected_net_usd, d.implied_rate, d.difference_usd FROM public.cashea_deposits d
+     WHERE d.business_id IN ('3f000000-0000-0000-0000-000000000001','3f000000-0000-0000-0000-000000000002') ORDER BY 1 $$,
+  $$ VALUES (52.66, 40::numeric, NULL::numeric), (86.26, 40::numeric, NULL::numeric) $$,
+  'Reparte la deducción una vez y mantiene la diferencia nula sin tasa aplicada'
+);
+ROLLBACK TO distributed;
+SELECT ok(NOT has_function_privilege('anon', 'public.register_adjusted_cashea_deposits(jsonb,numeric,date,uuid,jsonb,text,numeric,text)', 'EXECUTE'),
+  'El acceso anónimo no permite registrar ajustes');
+SAVEPOINT adjusted;
+SELECT * FROM public.register_adjusted_cashea_deposits(
+  current_setting('test.adjusted_entry')::jsonb, 2140.80, current_setting('test.today')::date,
+  '3f000000-0000-0000-0000-000000000001', '{"iva_withheld":0.48}', ' Retención del reporte ', 40
+);
+SELECT results_eq(
+  $$ SELECT d.original_net_usd, d.expected_net_usd, d.implied_rate, d.difference_usd, o.expected_net_usd, d.adjustment_note
+     FROM public.cashea_orders o JOIN public.cashea_deposits d ON d.id = o.deposit_id
+     WHERE o.order_number = 'CONC-A1' $$,
+  $$ VALUES (53.04, 53.52, 40::numeric, 0::numeric, 53.04, 'Retención del reporte'::text) $$,
+  'El depósito usa el neto ajustado y conserva los importes originales'
+);
+SELECT public.revert_cashea_deposit(business_id, deposit_id, 'Revisión')
+FROM public.cashea_orders WHERE order_number = 'CONC-A1';
+SELECT is((SELECT report_adjustments FROM public.cashea_deposits
+  WHERE business_id = '3f000000-0000-0000-0000-000000000001' AND reverted_at IS NOT NULL),
+  '{"iva_withheld":0.48}'::jsonb, 'La reversión conserva el ajuste');
+ROLLBACK TO adjusted;
+SELECT is((SELECT count(*) FROM public.cashea_deposits WHERE business_id = '3f000000-0000-0000-0000-000000000001'),
+  0::bigint, 'Los rechazos no registran depósitos');
 
 SELECT throws_ok(
   $$ SELECT * FROM public.register_cashea_deposits_across_businesses('[]'::jsonb, 1000, current_setting('test.today')::date) $$,

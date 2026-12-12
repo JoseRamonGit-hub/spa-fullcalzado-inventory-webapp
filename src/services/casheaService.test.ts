@@ -86,3 +86,43 @@ describe("casheaService.getOrdersForReconciliation", () => {
     expect(lookupChain.in).toHaveBeenCalledWith("order_number", ["252095274", "#252095274", "252241702", "#252241702"]);
   });
 });
+
+it("envía los ajustes al registro atómico con el neto revisado y la observación", async () => {
+  vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: [], error: null } as never);
+  await casheaService.registerDepositsAcrossBusinesses({
+    reportBusinessId: "b",
+    entries: [
+      {
+        businessId: "b",
+        orderIds: ["o"],
+        receivedVes: 35372,
+        originalNetUsd: 874.8,
+        adjustments: { iva_withheld: 9.5 },
+      },
+    ],
+    totalReceivedVes: 35372,
+    depositDate: "2026-12-08",
+    appliedRate: 40,
+    reference: "R",
+    adjustments: { iva_withheld: 9.5 },
+    adjustmentNote: "Excepción",
+  });
+  expect(supabase.rpc).toHaveBeenCalledWith("register_adjusted_cashea_deposits", {
+    p_report_business_id: "b",
+    p_entries: [
+      {
+        business_id: "b",
+        order_ids: ["o"],
+        received_ves: 35372,
+        original_net_usd: 874.8,
+        adjustments: { iva_withheld: 9.5 },
+      },
+    ],
+    p_total_received_ves: 35372,
+    p_deposit_date: "2026-12-08",
+    p_applied_rate: 40,
+    p_reference: "R",
+    p_adjustments: { iva_withheld: 9.5 },
+    p_note: "Excepción",
+  });
+});

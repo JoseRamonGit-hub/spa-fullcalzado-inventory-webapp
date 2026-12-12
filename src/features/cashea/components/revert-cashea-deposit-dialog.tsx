@@ -83,7 +83,13 @@ export function RevertCasheaDepositDialog({ isOpen, onOpenChange, depositId }: R
             ),
           },
           { label: "Órdenes", value: orderNumbers?.length ? orderNumbers : "—" },
-          { label: "Neto esperado", value: deposit ? formatCurrencyUSD(deposit.expected_net_usd) : "—" },
+          ...(deposit?.original_net_usd != null
+            ? [{ label: "Neto original", value: formatCurrencyUSD(deposit.original_net_usd) }]
+            : []),
+          {
+            label: deposit?.original_net_usd != null ? "Neto ajustado" : "Neto esperado",
+            value: deposit ? formatCurrencyUSD(deposit.expected_net_usd) : "—",
+          },
           { label: "Bolívares recibidos", value: deposit ? formatCurrencyVES(deposit.received_ves) : "—", isKey: true },
         ]}
       />

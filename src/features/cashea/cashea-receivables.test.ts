@@ -205,6 +205,41 @@ describe("getCasheaOrderHistoryEvents", () => {
     ]);
   });
 
+  it("muestra quién aceptó el ajuste del depósito y conserva el detalle tras la reversión", () => {
+    const deposit = {
+      original_net_usd: 874.8,
+      expected_net_usd: 884.3,
+      report_adjustments: { iva_withheld: 9.5 },
+      adjustment_note: "Reporte oficial",
+      operator: { fullname: "Ana" },
+    };
+    const collected_at = "2026-12-08T15:00:00Z";
+    const events = getCasheaOrderHistoryEvents({
+      ...baseOrder,
+      deposit_id: "dep",
+      collected_at,
+      status: "collected",
+      deposit: { ...deposit, report_business: null, report_business_id: null },
+    });
+    expect(events[0].note).toContain("Retención de IVA +$9.50");
+    expect(events[0].note).toContain("Ana");
+    expect(events[0].note).toContain("Reporte oficial");
+    const reverted = getCasheaOrderHistoryEvents({
+      ...baseOrder,
+      activity: {
+        adjustments: [],
+        depositReversals: [
+          {
+            deposit_id: "dep",
+            collected_at,
+            deposit: { ...deposit, reverted_at: "2026-12-09T15:00:00Z", revert_note: "Revisión" },
+          },
+        ],
+      },
+    });
+    expect(reverted[1]).toEqual(events[0]);
+  });
+
   it("conserva el cobro y la reversión previa en una orden anulada", () => {
     const voidedEvents = getCasheaOrderHistoryEvents({
       ...baseOrder,

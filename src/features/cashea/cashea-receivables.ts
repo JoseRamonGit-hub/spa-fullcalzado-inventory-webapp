@@ -1,4 +1,11 @@
-import type { CasheaOrder, CasheaOrderDetail, CasheaReceivableSummary } from "@/types";
+import { adjustmentLabels, signedAdjustment } from "./cashea-report-adjustments";
+import type {
+  CasheaAdjustmentKey,
+  CasheaDepositAudit,
+  CasheaOrder,
+  CasheaOrderDetail,
+  CasheaReceivableSummary,
+} from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
 import { casheaVoidReasonLabels } from "./cashea-constants";
@@ -240,8 +247,40 @@ type CasheaOrderHistoryEvent = {
   note?: string | null;
 };
 
-function collectionEvent(depositId: string, collectedAt: string): CasheaOrderHistoryEvent {
-  return { id: `collection-${depositId}`, label: "Cobrada en un Depósito Cashea", date: collectedAt };
+function collectionEvent(
+  depositId: string,
+  collectedAt: string,
+  deposit?: CasheaDepositAudit | null,
+): CasheaOrderHistoryEvent {
+  const event: CasheaOrderHistoryEvent = {
+    id: `collection-${depositId}`,
+    label: "Cobrada en un Depósito Cashea",
+    date: collectedAt,
+  };
+  const adjustments = deposit?.report_adjustments;
+  if (
+    !adjustments ||
+    typeof adjustments !== "object" ||
+    Array.isArray(adjustments) ||
+    deposit.original_net_usd == null ||
+    deposit.expected_net_usd == null
+  )
+    return event;
+  const details = Object.entries(adjustments).flatMap(([key, amount]) =>
+    typeof amount === "number" && Object.hasOwn(adjustmentLabels, key)
+      ? [`${adjustmentLabels[key as CasheaAdjustmentKey]} ${signedAdjustment(amount)}`]
+      : [],
+  );
+  event.note = [
+    `Neto original del depósito ${formatCurrencyUSD(deposit.original_net_usd)}`,
+    ...details,
+    `Neto ajustado ${formatCurrencyUSD(deposit.expected_net_usd)}`,
+    deposit.operator?.fullname && `Aceptado por ${deposit.operator.fullname}`,
+    deposit.adjustment_note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return event;
 }
 
 export function getCasheaOrderHistoryEvents(order: CasheaOrderDetail): CasheaOrderHistoryEvent[] {
@@ -258,7 +297,7 @@ export function getCasheaOrderHistoryEvents(order: CasheaOrderDetail): CasheaOrd
   }
 
   if (order.deposit_id && order.collected_at) {
-    events.push(collectionEvent(order.deposit_id, order.collected_at));
+    events.push(collectionEvent(order.deposit_id, order.collected_at, order.deposit));
   }
 
   for (const { deposit_id, collected_at, deposit } of order.activity?.depositReversals ?? []) {
@@ -270,7 +309,7 @@ export function getCasheaOrderHistoryEvents(order: CasheaOrderDetail): CasheaOrd
         note: deposit.revert_note,
       });
     }
-    events.push(collectionEvent(deposit_id, collected_at));
+    events.push(collectionEvent(deposit_id, collected_at, deposit));
   }
 
   for (const { id, created_at, note } of order.activity?.adjustments ?? []) {

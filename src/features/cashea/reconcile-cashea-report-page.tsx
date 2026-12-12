@@ -7,11 +7,12 @@ import { BusinessModuleTitle } from "@/features/business/components/business-mod
 import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
-import type { CasheaOrder } from "@/types";
+import type { CasheaAdjustmentKey, CasheaOrder } from "@/types";
 import { formatCompactCalendarRange } from "@/utils/formatters";
 import type { CasheaDepositDraft } from "./cashea-deposit-draft";
 import { AdjustCasheaOrderDialog } from "./components/adjust-cashea-order-dialog";
 import { CasheaDialogError } from "./components/cashea-dialog-summary";
+import { CasheaReportAdjustments } from "./components/cashea-report-adjustments";
 import { CasheaWeeklyReportDepositStep } from "./components/cashea-weekly-report-deposit-step";
 import { CasheaWeeklyReportOrdersTable } from "./components/cashea-weekly-report-orders-table";
 import { CasheaWeeklyReportStep } from "./components/cashea-weekly-report-step";
@@ -54,6 +55,8 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   const [searchOtherBusinesses, setSearchOtherBusinesses] = useState(false);
   const [transitionStartedAt, setTransitionStartedAt] = useState<number | null>(null);
   const [showDeposit, setShowDeposit] = useState(false);
+  const [review, setReview] = useState<{ snapshot: string; keys: CasheaAdjustmentKey[] }>();
+  const [adjustmentNote, setAdjustmentNote] = useState("");
   const [draft, setDraft] = useState<CasheaDepositDraft>();
   const adjustDialog = useDialogTarget<{
     order: CasheaOrder;
@@ -80,6 +83,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   }, [transitionStartedAt, transitionDuration, isSearching, isFetching, isPending]);
 
   function toggleBusinessSearch(enabled: boolean) {
+    setReview(undefined);
     setSearchOtherBusinesses(enabled);
     setTransitionStartedAt(isSearching ? null : Date.now());
   }
@@ -91,9 +95,33 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   const hasError = businessesQuery.isError || visibleQueries.some(([, query]) => query.isError);
   const activeBusiness = businessesById.get(activeBusinessId);
   const hasCompleteData = activeBusiness && visibleQueries.every(([, query]) => query.data !== undefined);
+  // A refresh can change a business's share, even if the report itself hasn't changed.
+  const snapshot = JSON.stringify(
+    visibleQueries.map(([id, query]) => [
+      id,
+      query.data?.map((o) => [
+        o.id,
+        o.status,
+        o.sale_date,
+        o.order_number,
+        o.total_usd,
+        o.paid_today_usd,
+        o.financed_usd,
+        o.initial_coupon_usd,
+        o.service_fee_pct,
+        o.advance_fee_pct,
+        o.iva_pct,
+        o.islr_pct,
+        o.expected_net_usd,
+        o.deposit_id,
+      ]),
+    ]),
+  );
+  const staleReview = review && review.keys.length > 0 && review.snapshot !== snapshot;
   const reconciliation = hasCompleteData
     ? reconcileCasheaWeeklyReport({
         report,
+        selectedAdjustments: staleReview ? [] : review?.keys,
         ordersByBusiness: new Map(visibleQueries.map(([id, query]) => [id, query.data ?? []])),
         activeBusinessId,
         businessesById,
@@ -109,12 +137,13 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
 
   return (
     <>
-      {showDeposit && reconciliation?.canRegisterDeposit && activeBusiness ? (
+      {showDeposit && !staleReview && reconciliation?.canRegisterDeposit && activeBusiness ? (
         <CasheaWeeklyReportDepositStep
           reportBusiness={activeBusiness}
           report={report}
           reconciliation={reconciliation}
           initialDraft={draft}
+          adjustmentNote={adjustmentNote.trim()}
           isRefreshing={isFetching}
           onRetry={hasError ? retry : undefined}
           onBack={(values) => {
@@ -170,6 +199,20 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                 isMultiBusinessSearchEnabled={searchOtherBusinesses}
                 onToggleMultiBusinessSearch={toggleBusinessSearch}
               />
+              {staleReview && (
+                <p role="alert" className="text-warning-foreground text-sm">
+                  Las órdenes cambiaron. Vuelve a revisar los ajustes antes de cobrar.
+                </p>
+              )}
+              {reconciliation.availableAdjustments.length > 0 && (
+                <CasheaReportAdjustments
+                  reconciliation={reconciliation}
+                  note={adjustmentNote}
+                  onNoteChange={setAdjustmentNote}
+                  onChange={(keys) => setReview({ keys, snapshot })}
+                  disabled={isSearching || isFetching || hasError}
+                />
+              )}
               <div className="bg-card @container/report divide-y rounded-xl border px-3 py-1 shadow-xs sm:px-5">
                 <CasheaWeeklyReportFinancialDetails report={report} reconciliation={reconciliation} />
                 <CasheaWeeklyReportOrdersTable
@@ -184,7 +227,10 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                   type="button"
                   className="w-full sm:w-auto sm:self-end"
                   disabled={isSearching || isFetching || hasError}
-                  onClick={() => setShowDeposit(true)}
+                  onClick={() => {
+                    if (staleReview) setReview(undefined);
+                    setShowDeposit(true);
+                  }}
                 >
                   {reconciliation.requiresExplicitConfirmation ? "Revisar depósito" : "Continuar al depósito"}
                   <ArrowRight className="size-4" aria-hidden="true" />

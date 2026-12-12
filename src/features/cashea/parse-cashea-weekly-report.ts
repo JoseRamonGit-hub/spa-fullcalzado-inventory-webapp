@@ -272,7 +272,7 @@ function parseWeeklySummarySheet(sheet: SpreadsheetSheetData): {
     } else if (cleanLabel === "servicios prestados") {
       serviceFeeUsd = roundCents(numericValue);
     } else if (cleanLabel.includes("iva retenido por aliado")) {
-      ivaWithheldUsd = roundCents(numericValue);
+      ivaWithheldUsd = roundCents(Math.abs(numericValue));
     } else if (cleanLabel.includes("iva a pagar a cashea")) {
       ivaPayableUsd = roundCents(numericValue);
     } else if (/^iva\s+\d/.test(cleanLabel)) {
@@ -301,13 +301,15 @@ function parseWeeklySummarySheet(sheet: SpreadsheetSheetData): {
     } else if (cleanLabel === "ordenes canceladas") {
       priorPeriodCanceledServicesRefundUsd = roundCents(numericValue);
     } else if (cleanLabel === "total ajustes por cancelaciones") {
-      priorPeriodTotalAdjustmentsUsd = roundCents(numericValue);
+      priorPeriodTotalAdjustmentsUsd = roundCents(
+        normalized.startsWith("(+)") ? -Math.abs(numericValue) : numericValue,
+      );
     } else if (cleanLabel.includes("errores bancarios")) {
-      bankErrorsAdjustmentUsd = roundCents(numericValue);
+      bankErrorsAdjustmentUsd = roundCents(normalized.startsWith("(+)") ? -Math.abs(numericValue) : numericValue);
     } else if (cleanLabel.includes("pago") && cleanLabel.includes("cupon") && cleanLabel.includes("cuota inicial")) {
       initialCouponPaymentUsd = roundCents(numericValue);
     } else if (cleanLabel.includes("reverso") && cleanLabel.includes("cupon") && cleanLabel.includes("cuota inicial")) {
-      initialCouponReversalUsd = roundCents(numericValue);
+      initialCouponReversalUsd = roundCents(Math.abs(numericValue));
     } else if (cleanLabel.startsWith(TOTAL_PAYABLE_LABEL_PREFIX)) {
       totalPayableUsd = roundCents(numericValue);
       const rawPrefixMatch = /total a pagar cashea a\s+(.+)$/i.exec(rawLabel);

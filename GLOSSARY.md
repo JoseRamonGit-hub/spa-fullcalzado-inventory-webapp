@@ -118,8 +118,14 @@ Suma de los servicios tecnológicos y el descuento sobre el Monto financiado. A 
 **Neto esperado**:
 Monto financiado menos el total de deducciones Cashea más el reembolso del cupón de cuota inicial (sin comisión de adelanto), en dólares. En resúmenes y depósitos se calcula sobre los totales agregados por combinación de tasas para coincidir con el reporte semanal de Cashea.
 
+**Ajuste del reporte**:
+Importe del Reporte semanal Cashea que el Administrador acepta aplicar al Depósito Cashea. La retención de IVA suma al neto. Las cancelaciones de períodos anteriores y sus reintegros se desglosan cuando el subtotal y el reintegro coinciden con el ajuste neto del reporte. Los errores bancarios se aplican con el signo del reporte y los reversos de cupones restan.
+
+**Neto ajustado**:
+Neto esperado original más los ajustes del reporte aceptados. Para ese depósito se usa al calcular la Tasa implícita y la Diferencia entre lo esperado y lo recibido. Las órdenes conservan sus importes originales.
+
 **Diferencia entre lo esperado y lo recibido**:
-Neto esperado del depósito menos el equivalente en dólares del monto recibido a la tasa aplicada. Un valor positivo indica cuánto se recibió de menos y uno negativo, cuánto se recibió de más.
+Neto esperado del depósito (Neto ajustado si se aceptaron ajustes) menos el equivalente en dólares del monto recibido a la tasa aplicada. Un valor positivo indica cuánto se recibió de menos y uno negativo, cuánto se recibió de más.
 
 **Tasa implícita**:
-Bolívares recibidos en un Depósito Cashea entre el Neto esperado de sus órdenes. Sirve para descubrir qué tasa aplica Cashea.
+Bolívares recibidos en un Depósito Cashea entre el Neto ajustado o, si no hay ajustes, el Neto esperado de sus órdenes. Sirve para descubrir qué tasa aplica Cashea.

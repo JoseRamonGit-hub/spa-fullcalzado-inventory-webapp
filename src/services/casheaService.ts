@@ -29,8 +29,10 @@ import type {
 } from "@/types";
 import type { Json } from "@/types/supabase";
 
-const ORDER_WITH_REPORT =
-  "*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(report_business_id, report_business:businesses!cashea_deposits_report_business_id_fkey(name))";
+const REPORT_ORIGIN = "report_business_id, report_business:businesses!cashea_deposits_report_business_id_fkey(name)";
+const DEPOSIT_AUDIT =
+  "original_net_usd,expected_net_usd,report_adjustments,adjustment_note,operator:users!cashea_deposits_created_by_fkey(fullname)";
+const ORDER_WITH_REPORT = `*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(${REPORT_ORIGIN})` as const;
 
 const DEFAULT_CASHEA_SETTINGS: CasheaSettings = {
   serviceFeePct: 4,
@@ -76,10 +78,10 @@ export const casheaService = {
     let query = supabase
       .from("cashea_orders")
       .select(
-        `${ORDER_WITH_REPORT},
+        `*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(${REPORT_ORIGIN},${DEPOSIT_AUDIT}),
         adjustments:cashea_order_adjustments(id, created_at, note),
         depositReversals:cashea_order_deposit_reversals(
-          deposit_id, collected_at, deposit:cashea_deposits(reverted_at, revert_note)
+          deposit_id, collected_at, deposit:cashea_deposits(reverted_at, revert_note,${DEPOSIT_AUDIT})
         )`,
       )
       .eq("business_id", businessId)
@@ -139,7 +141,12 @@ export const casheaService = {
     const chunkPromises = orderNumberChunks.map(async (chunk) => {
       let query = supabase
         .from("cashea_orders")
-        .select(ORDER_WITH_REPORT)
+        .select(
+          `*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(
+          ${REPORT_ORIGIN},original_net_usd,expected_net_usd,report_adjustments,
+          orders:cashea_orders!cashea_orders_business_deposit_fkey(count)
+        )`,
+        )
         .eq("business_id", businessId)
         .in("order_number", chunk)
         .order("created_at", { ascending: false })
@@ -354,18 +361,26 @@ export const casheaService = {
   registerDepositsAcrossBusinesses: async (
     payload: CasheaDepositsAcrossBusinessesInput,
   ): Promise<CasheaDepositAcrossBusinessesResult[]> => {
-    const { data, error } = await supabase.rpc("register_cashea_deposits_across_businesses", {
+    const args = {
       p_report_business_id: payload.reportBusinessId,
       p_entries: payload.entries.map((entry) => ({
         business_id: entry.businessId,
         order_ids: entry.orderIds,
         received_ves: entry.receivedVes,
+        ...(payload.adjustments && { original_net_usd: entry.originalNetUsd, adjustments: entry.adjustments }),
       })) as Json,
       p_total_received_ves: payload.totalReceivedVes,
       p_deposit_date: payload.depositDate,
       p_applied_rate: payload.appliedRate ?? undefined,
       p_reference: payload.reference ?? undefined,
-    });
+    };
+    const { data, error } = payload.adjustments
+      ? await supabase.rpc("register_adjusted_cashea_deposits", {
+          ...args,
+          p_adjustments: payload.adjustments,
+          p_note: payload.adjustmentNote,
+        })
+      : await supabase.rpc("register_cashea_deposits_across_businesses", args);
 
     if (error) throw toServiceError(error);
     return data;

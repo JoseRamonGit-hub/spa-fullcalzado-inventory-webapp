@@ -1,6 +1,7 @@
-import type { Business, CasheaOrder } from "@/types";
+import type { Business, CasheaOrder, CasheaAdjustmentKey } from "@/types";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
+import { adjustmentLabels, reportAdjustments, type ReportAdjustment } from "./cashea-report-adjustments";
 import { getCasheaServicesTotalUsd, sumCasheaOrders } from "./cashea-receivables";
 import type { CasheaWeeklyReportOrder, ParsedCasheaWeeklyReport } from "./parse-cashea-weekly-report";
 
@@ -36,6 +37,8 @@ export type PendingAppOrderMissingFromReport = {
 };
 
 export type ReconciledBusinessGroup = {
+  adjustments: ReportAdjustment[];
+  depositNetUsd: number;
   business: Business;
   orders: CasheaOrder[];
   totals: ReturnType<typeof sumCasheaOrders>;
@@ -66,6 +69,10 @@ export type CasheaReconciliationResult = {
   collectibleOrders: CasheaOrder[];
   businessGroups: ReconciledBusinessGroup[];
   consolidatedAppTotals: ReturnType<typeof sumCasheaOrders>;
+  originalNetUsd: number;
+  previouslyCollectedUsd: number;
+  availableAdjustments: ReportAdjustment[];
+  appliedAdjustments: ReportAdjustment[];
   depositExpectedNetUsd: number;
   financialComparisonRows: FinancialComparisonRow[];
   hasAnyFinancialComparisonDiscrepancy: boolean;
@@ -103,6 +110,7 @@ export type ReceivedVesBusinessAllocation = {
 };
 
 type ReconcileCasheaWeeklyReportInput = {
+  selectedAdjustments?: readonly CasheaAdjustmentKey[];
   report: ParsedCasheaWeeklyReport;
   ordersByBusiness: ReadonlyMap<string, readonly CasheaOrder[]>;
   activeBusinessId: string;
@@ -125,26 +133,27 @@ export function prorateReceivedVesAcrossBusinesses(
   totalReceivedVes: number,
   shares: readonly ReceivedVesProrationShare[],
 ): ReceivedVesBusinessAllocation[] {
-  if (shares.length === 0) return [];
-
-  const totalCents = toCents(totalReceivedVes);
-  if (shares.length === 1) {
-    return [{ businessId: shares[0].businessId, receivedVes: fromCents(totalCents) }];
-  }
-
-  const expectedNetWeights = shares.map((share) => toCents(share.expectedNetUsd));
-  const useExpectedNetWeights = expectedNetWeights.every((weight) => weight > 0);
-  const rawWeights = useExpectedNetWeights
-    ? expectedNetWeights
+  const nets = shares.map((share) => toCents(share.expectedNetUsd));
+  const weights = nets.every((weight) => weight > 0)
+    ? nets
     : shares.map((share) => Math.max(1, toCents(share.financedUsd)));
-  const totalWeight = rawWeights.reduce((sum, weight) => sum + weight, 0);
+  return prorateCents(toCents(totalReceivedVes), weights, true).map((cents, index) => ({
+    businessId: shares[index].businessId,
+    receivedVes: fromCents(cents),
+  }));
+}
 
-  const exactShares = rawWeights.map((weight, index) => {
+function prorateCents(totalCents: number, weights: readonly number[], ensurePositiveShares: boolean) {
+  if (weights.length === 0) return [];
+  if (weights.length === 1) return [totalCents];
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  if (!totalWeight) return weights.map(() => 0);
+
+  const exactShares = weights.map((weight, index) => {
     const exactCents = (totalCents * weight) / totalWeight;
     const flooredCents = Math.floor(exactCents);
     return {
       index,
-      businessId: shares[index].businessId,
       weight,
       cents: flooredCents,
       remainder: exactCents - flooredCents,
@@ -162,7 +171,7 @@ export function prorateReceivedVesAcrossBusinesses(
     sortedByRemainder[idx % sortedByRemainder.length].cents += 1;
   }
 
-  if (totalCents >= exactShares.length) {
+  if (ensurePositiveShares && totalCents >= exactShares.length) {
     for (const entry of exactShares) {
       if (entry.cents > 0) continue;
       const donor = exactShares
@@ -174,13 +183,82 @@ export function prorateReceivedVesAcrossBusinesses(
     }
   }
 
-  return exactShares.map((entry) => ({
-    businessId: entry.businessId,
-    receivedVes: fromCents(entry.cents),
-  }));
+  return exactShares.map((entry) => entry.cents);
+}
+
+function distributeAdjustments(groups: ReconciledBusinessGroup[], adjustments: ReportAdjustment[]) {
+  for (const { key, amountUsd } of adjustments) {
+    const weights = groups.map(({ totals }) =>
+      Math.max(0, toCents(key === "iva_withheld" ? totals.ivaUsd : totals.expectedNetUsd)),
+    );
+    const allocations = prorateCents(toCents(Math.abs(amountUsd)), weights, false);
+    allocations.forEach((cents, index) => {
+      if (!cents) return;
+      const group = groups[index];
+      const portion = Math.sign(amountUsd) * cents;
+      group.adjustments.push({ key, amountUsd: fromCents(portion) });
+      group.depositNetUsd = fromCents(toCents(group.depositNetUsd) + portion);
+    });
+  }
+}
+
+// A single business can revert its deposit independently. Subtract only complete,
+// matching deposits from the same report origin, once per deposit, never per order.
+function remainingReportAdjustments(
+  rows: ReconciledReportOrderRow[],
+  activeBusinessId: string,
+  adjustments: ReportAdjustment[],
+) {
+  const collected = new Map<string, CasheaOrder[]>();
+  const pendingBusinesses = new Set<string>();
+  for (const row of rows) {
+    const order = row.appOrder;
+    if (!order || row.hasDateDifference || row.totalDifferenceUsd || row.financedDifferenceUsd) return null;
+    if (row.isCollectible) {
+      pendingBusinesses.add(order.business_id);
+      continue;
+    }
+    if (row.status !== "already_collected" || !order.deposit_id) return null;
+    const group = collected.get(order.deposit_id) ?? [];
+    group.push(order);
+    collected.set(order.deposit_id, group);
+  }
+  if (!pendingBusinesses.size || !collected.size) return null;
+  const remaining = adjustments.map((item) => ({ ...item }));
+  let paidCents = 0;
+  for (const orders of collected.values()) {
+    const { deposit, business_id } = orders[0];
+    const parts = deposit?.report_adjustments;
+    if (
+      !deposit ||
+      pendingBusinesses.has(business_id) ||
+      (deposit.report_business_id ?? business_id) !== activeBusinessId ||
+      deposit.orders?.[0]?.count !== orders.length ||
+      deposit.original_net_usd !== sumCasheaOrders(orders).expectedNetUsd ||
+      deposit.expected_net_usd == null ||
+      !parts ||
+      typeof parts !== "object" ||
+      Array.isArray(parts)
+    )
+      return null;
+    for (const [key, amount] of Object.entries(parts)) {
+      const item = remaining.find((item) => item.key === key);
+      if (
+        !item ||
+        typeof amount !== "number" ||
+        Math.sign(item.amountUsd) !== Math.sign(amount) ||
+        Math.abs(amount) > Math.abs(item.amountUsd)
+      )
+        return null;
+      item.amountUsd = fromCents(toCents(item.amountUsd) - toCents(amount));
+    }
+    paidCents += toCents(deposit.expected_net_usd);
+  }
+  return { remaining: remaining.filter((item) => item.amountUsd !== 0), paidUsd: fromCents(paidCents) };
 }
 
 export function reconcileCasheaWeeklyReport({
+  selectedAdjustments = [],
   report,
   ordersByBusiness,
   activeBusinessId,
@@ -371,10 +449,13 @@ export function reconcileCasheaWeeklyReport({
     .map(([businessId, orders]) => {
       const business = businessesById.get(businessId);
       if (!business) return null;
+      const totals = sumCasheaOrders(orders);
       return {
         business,
         orders,
-        totals: sumCasheaOrders(orders),
+        totals,
+        depositNetUsd: totals.expectedNetUsd,
+        adjustments: [] as ReportAdjustment[],
       };
     })
     .filter((group): group is ReconciledBusinessGroup => group !== null)
@@ -385,12 +466,30 @@ export function reconcileCasheaWeeklyReport({
     });
 
   const consolidatedAppTotals = sumCasheaOrders(collectibleOrders);
-  const depositExpectedNetCents = businessGroups.reduce((sum, group) => sum + toCents(group.totals.expectedNetUsd), 0);
+  const originalNetUsd = fromCents(
+    businessGroups.reduce((sum, group) => sum + toCents(group.totals.expectedNetUsd), 0),
+  );
+  const adjustments = reportAdjustments(report.summary);
+  const previous =
+    alreadyCollectedCount && adjustments.length
+      ? remainingReportAdjustments(reportOrderRows, activeBusinessId, adjustments)
+      : null;
+  const previouslyCollectedUsd = previous?.paidUsd ?? 0;
+  const availableAdjustments = previous?.remaining ?? adjustments;
+  const appliedAdjustments =
+    (previous || collectibleOrders.length === report.orders.length) && collectibleOrders.length > 0
+      ? availableAdjustments.filter((item) => selectedAdjustments.includes(item.key))
+      : [];
+  distributeAdjustments(businessGroups, appliedAdjustments);
+  const depositExpectedNetCents = businessGroups.reduce((sum, group) => sum + toCents(group.depositNetUsd), 0);
   const depositExpectedNetUsd = fromCents(depositExpectedNetCents);
 
   const appServicesTotalUsd = getCasheaServicesTotalUsd({
     service_fee_usd: consolidatedAppTotals.serviceFeeUsd,
-    iva_usd: consolidatedAppTotals.ivaUsd,
+    iva_usd: fromCents(
+      toCents(consolidatedAppTotals.ivaUsd) -
+        toCents(appliedAdjustments.find((item) => item.key === "iva_withheld")?.amountUsd ?? 0),
+    ),
     islr_usd: consolidatedAppTotals.islrUsd,
   });
 
@@ -467,16 +566,17 @@ export function reconcileCasheaWeeklyReport({
     ),
     buildComparisonRow(
       "expectedNetUsd",
-      "Neto esperado",
+      previous ? "Neto con depósitos anteriores" : appliedAdjustments.length ? "Neto ajustado" : "Neto esperado",
       report.summary.totalPayableUsd,
-      depositExpectedNetUsd,
+      fromCents(depositExpectedNetCents + toCents(previouslyCollectedUsd)),
       CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS,
       true,
     ),
   );
 
   const hasAnyFinancialComparisonDiscrepancy = financialComparisonRows.some((row) => !row.isWithinTolerance);
-  const netDifferenceCents = depositExpectedNetCents - toCents(report.summary.totalPayableUsd);
+  const netDifferenceCents =
+    depositExpectedNetCents + toCents(previouslyCollectedUsd) - toCents(report.summary.totalPayableUsd);
   const netDifferenceUsd = fromCents(netDifferenceCents);
   const hasNetDiscrepancy = Math.abs(netDifferenceCents) > CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS;
   const blockingReasons: string[] = [];
@@ -490,6 +590,26 @@ export function reconcileCasheaWeeklyReport({
     );
   }
 
+  if (
+    appliedAdjustments.length &&
+    businessGroups.length > 1 &&
+    businessGroups.some((group) => group.totals.expectedNetUsd <= 0)
+  ) {
+    blockingReasons.push("El prorrateo requiere netos originales positivos.");
+  }
+  if (
+    appliedAdjustments.some(
+      (item) =>
+        item.key === "iva_withheld" &&
+        (item.amountUsd < 0 ||
+          toCents(item.amountUsd) > businessGroups.reduce((sum, g) => sum + toCents(g.totals.ivaUsd), 0)),
+    )
+  ) {
+    blockingReasons.push("La retención debe estar entre cero y el IVA de las órdenes.");
+  }
+  if (appliedAdjustments.length && businessGroups.some((group) => group.depositNetUsd <= 0)) {
+    blockingReasons.push("El neto ajustado de cada negocio debe ser positivo.");
+  }
   const confirmationReasons: string[] = [];
   if (majorAmountDifferenceCount > 0) {
     confirmationReasons.push(
@@ -519,15 +639,20 @@ export function reconcileCasheaWeeklyReport({
         : `Se excluyen ${formatInteger(alreadyCollectedCount)} órdenes ya cobradas.`,
     );
   }
-  if (report.alerts.hasPriorPeriodAdjustments) confirmationReasons.push("Ajustes de períodos anteriores.");
-  if (report.alerts.hasBankErrorsAdjustment) confirmationReasons.push("Ajustes por errores bancarios.");
-  if (report.alerts.hasInitialCouponReversal) confirmationReasons.push("Reverso de Cupón de cuota inicial.");
-  if (report.alerts.hasIvaWithholding) confirmationReasons.push("Retención de IVA.");
+  if (
+    report.alerts.hasPriorPeriodAdjustments &&
+    !availableAdjustments.some((item) => item.key === "prior_cancellations" || item.key === "service_refund")
+  ) {
+    confirmationReasons.push("Ajustes de períodos anteriores.");
+  }
+  for (const item of availableAdjustments) {
+    if (!appliedAdjustments.includes(item)) confirmationReasons.push(`${adjustmentLabels[item.key]} sin aplicar.`);
+  }
   const isMinorNetDifference =
     minorAmountDifferenceCount > 0 && Math.abs(netDifferenceCents) <= ORDER_AMOUNT_MINOR_DIFFERENCE_MAX_CENTS;
-  if (hasNetDiscrepancy && !isMinorNetDifference && confirmationReasons.length === 0) {
+  if (hasNetDiscrepancy && !isMinorNetDifference && (appliedAdjustments.length || confirmationReasons.length === 0)) {
     confirmationReasons.push(
-      `El Neto esperado difiere del reporte en ${formatCurrencyUSD(Math.abs(netDifferenceUsd))}.`,
+      `El ${appliedAdjustments.length ? "Neto ajustado" : "Neto esperado"} difiere del reporte en ${formatCurrencyUSD(Math.abs(netDifferenceUsd))}.`,
     );
   }
 
@@ -537,6 +662,10 @@ export function reconcileCasheaWeeklyReport({
     collectibleOrders,
     businessGroups,
     consolidatedAppTotals,
+    originalNetUsd,
+    previouslyCollectedUsd,
+    availableAdjustments,
+    appliedAdjustments,
     depositExpectedNetUsd,
     financialComparisonRows,
     hasAnyFinancialComparisonDiscrepancy,
