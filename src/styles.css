@@ -315,6 +315,60 @@
   }
 }
 
+@keyframes business-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.75) rotate(-10deg);
+  }
+  70% {
+    transform: scale(1.04) rotate(2deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes business-shine {
+  from {
+    opacity: 1;
+    translate: -110% 0;
+  }
+  to {
+    opacity: 1;
+    translate: 110% 0;
+  }
+}
+
+@keyframes cashea-search {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  15%,
+  60% {
+    opacity: 1;
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes cashea-receive {
+  0%,
+  60%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+  75% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 5px color-mix(in oklab, currentColor 15%, transparent);
+  }
+}
+
 @keyframes dashboard-chart-bar-enter {
   from {
     clip-path: inset(100% 0 0);

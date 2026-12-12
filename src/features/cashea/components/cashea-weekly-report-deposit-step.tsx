@@ -145,11 +145,11 @@ export function CasheaWeeklyReportDepositStep({
           event.preventDefault();
           if (canSubmit) void depositForm.form.handleSubmit();
         }}
-        className="flex flex-col gap-4"
+        className="bg-card flex flex-col gap-4 rounded-xl border p-4 shadow-xs sm:p-5"
       >
         <CasheaDialogSummary
-          variant="card"
           label="Resumen del depósito"
+          className="border-t-0"
           rows={[
             { label: "Período", value: formatCompactCalendarRange(report.periodFrom, report.periodTo) },
             { label: "Órdenes a cobrar", value: formatInteger(reconciliation.counts.collectible) },

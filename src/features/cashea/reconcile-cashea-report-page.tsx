@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CalendarDays, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,9 @@ import { CasheaWeeklyReportUploadStep } from "./components/cashea-weekly-report-
 import { useCasheaReconciliationOrders } from "./hooks/useCasheaQueries";
 import type { CasheaWeeklyReportOrder, ParsedCasheaWeeklyReport } from "./parse-cashea-weekly-report";
 import { reconcileCasheaWeeklyReport } from "./reconcile-cashea-weekly-report";
+
+const BUSINESS_SEARCH_MIN_MS = 850;
+const BUSINESS_RETURN_MS = 550;
 
 type ReportWorkspaceProps = {
   activeBusinessId: string;
@@ -49,6 +52,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   const businessesQuery = useBusinesses();
   const businesses = businessesQuery.data ?? [];
   const [searchOtherBusinesses, setSearchOtherBusinesses] = useState(false);
+  const [transitionStartedAt, setTransitionStartedAt] = useState<number | null>(null);
   const [showDeposit, setShowDeposit] = useState(false);
   const [draft, setDraft] = useState<CasheaDepositDraft>();
   const adjustDialog = useDialogTarget<{
@@ -64,14 +68,33 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
     to: report.periodTo,
   });
   const isPending = businessesQuery.isPending || orderQueries.some((query) => query.isPending);
-  const hasError = businessesQuery.isError || orderQueries.some((query) => query.isError);
   const isFetching = businessesQuery.isFetching || orderQueries.some((query) => query.isFetching);
+  const isSearching = searchOtherBusinesses && transitionStartedAt !== null;
+  const transitionDuration = searchOtherBusinesses ? BUSINESS_SEARCH_MIN_MS : BUSINESS_RETURN_MS;
+
+  useEffect(() => {
+    if (transitionStartedAt === null || (isSearching && (isFetching || isPending))) return;
+    const remaining = transitionDuration - (Date.now() - transitionStartedAt);
+    const timer = window.setTimeout(() => setTransitionStartedAt(null), Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [transitionStartedAt, transitionDuration, isSearching, isFetching, isPending]);
+
+  function toggleBusinessSearch(enabled: boolean) {
+    setSearchOtherBusinesses(enabled);
+    setTransitionStartedAt(isSearching ? null : Date.now());
+  }
+
+  // Keep the active report visible until the other businesses can be shown together.
+  const visibleQueries = businessIds
+    .map((id, index) => [id, orderQueries[index]] as const)
+    .filter(([id]) => !isSearching || id === activeBusinessId);
+  const hasError = businessesQuery.isError || visibleQueries.some(([, query]) => query.isError);
   const hasCompleteData =
-    businessesById.has(activeBusinessId) && orderQueries.every((query) => query.data !== undefined);
+    businessesById.has(activeBusinessId) && visibleQueries.every(([, query]) => query.data !== undefined);
   const reconciliation = hasCompleteData
     ? reconcileCasheaWeeklyReport({
         report,
-        ordersByBusiness: new Map(businessIds.map((id, index) => [id, orderQueries[index].data ?? []])),
+        ordersByBusiness: new Map(visibleQueries.map(([id, query]) => [id, query.data ?? []])),
         activeBusinessId,
         businessesById,
       })
@@ -127,7 +150,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
             </Button>
           }
         >
-          {isPending ? (
+          {isPending && !isSearching ? (
             <MetricsSkeleton count={2} />
           ) : (
             (hasError || !reconciliation) && (
@@ -143,34 +166,31 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
               <CasheaWeeklyReportSummary
                 report={report}
                 reconciliation={reconciliation}
-                canExpandToOtherBusinesses={businesses.length > 1}
+                businesses={businesses}
+                activeBusinessId={activeBusinessId}
+                transitionDuration={transitionStartedAt !== null ? transitionDuration : null}
                 isMultiBusinessSearchEnabled={searchOtherBusinesses}
-                onToggleMultiBusinessSearch={setSearchOtherBusinesses}
+                onToggleMultiBusinessSearch={toggleBusinessSearch}
               />
-              {reconciliation.blockingReasons.map((reason) => (
-                <CasheaDialogError key={reason}>{reason}</CasheaDialogError>
-              ))}
-              <div className="divide-y">
+              <div className="bg-card divide-y rounded-xl border px-4 py-1 shadow-xs sm:px-5">
                 <CasheaWeeklyReportFinancialDetails report={report} reconciliation={reconciliation} />
                 <CasheaWeeklyReportOrdersTable
                   reconciliation={reconciliation}
                   activeBusinessId={activeBusinessId}
-                  showBusinessColumn={searchOtherBusinesses}
+                  showBusinessColumn={searchOtherBusinesses && !isSearching}
                   onAdjustOrder={adjustDialog.open}
                 />
               </div>
               {reconciliation.canRegisterDeposit && (
-                <div className="bg-card sticky bottom-0 flex justify-end border-t pt-3 pb-4 md:pb-0">
-                  <Button
-                    type="button"
-                    className="w-full sm:w-auto"
-                    disabled={isFetching || hasError}
-                    onClick={() => setShowDeposit(true)}
-                  >
-                    {reconciliation.requiresExplicitConfirmation ? "Revisar depósito" : "Continuar al depósito"}
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </Button>
-                </div>
+                <Button
+                  type="button"
+                  className="w-full sm:w-auto sm:self-end"
+                  disabled={isSearching || isFetching || hasError}
+                  onClick={() => setShowDeposit(true)}
+                >
+                  {reconciliation.requiresExplicitConfirmation ? "Revisar depósito" : "Continuar al depósito"}
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Button>
               )}
             </>
           )}
@@ -195,7 +215,7 @@ export function ReconcileCasheaReportPage() {
   const [report, setReport] = useState<ParsedCasheaWeeklyReport | null>(null);
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col">
+    <section className="bg-background flex min-h-0 flex-1 flex-col">
       <ReportHeader />
       {report && activeBusinessId ? (
         <ReconcileCasheaReportWorkspace
