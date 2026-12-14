@@ -98,6 +98,7 @@ export const casheaService = {
 
   getOrders: async (businessId: string, filter: CasheaOrdersFilter, signal?: AbortSignal): Promise<CasheaOrder[]> => {
     let query = filterOrders(supabase.from("cashea_orders").select(ORDER_WITH_REPORT), businessId, filter)
+      .order("sale_date", { ascending: false })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
     if (signal) query = query.abortSignal(signal);

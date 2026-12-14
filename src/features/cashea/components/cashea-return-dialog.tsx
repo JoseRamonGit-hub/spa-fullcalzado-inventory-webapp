@@ -160,13 +160,19 @@ function OrderContextStrip({ order, isLiveOrder }: { order: CasheaOrder; isLiveO
   );
 }
 
-export function CasheaReturnDialog({
+export function CasheaReturnDialog(props: CasheaReturnDialogProps) {
+  const { sale_id } = props.order;
+  if (!sale_id) return null;
+  return <IndividualCasheaReturnDialog {...props} order={{ ...props.order, sale_id }} />;
+}
+
+function IndividualCasheaReturnDialog({
   isOpen,
   onOpenChange,
   order,
   initialOrderStatus,
   onCompleted,
-}: CasheaReturnDialogProps) {
+}: CasheaReturnDialogProps & { order: CasheaOrder & { sale_id: string } }) {
   const noteId = useId();
   const today = formatDateForBackend(new Date());
 
@@ -481,7 +487,7 @@ export function CasheaReturnDialog({
           <span aria-hidden="true" className="hidden sm:inline">
             ·{" "}
           </span>
-          Factura <CasheaOrderInvoice order={order} />
+          <CasheaOrderInvoice order={order} withLabel />
         </>
       }
       headerExtra={<CasheaStepProgress compact steps={WIZARD_STEPS} current={step} />}

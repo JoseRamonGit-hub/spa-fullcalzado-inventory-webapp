@@ -97,7 +97,7 @@ export function RegisterCasheaDepositDialog({
                 </summary>
                 <div className="pr-3 pb-2 pl-9 text-xs">
                   <p className="text-muted-foreground mb-1 break-words">
-                    Factura <CasheaOrderInvoice order={order} />
+                    <CasheaOrderInvoice order={order} withLabel />
                   </p>
                   <CasheaOrderAmountList order={order} variant="compact" />
                 </div>

@@ -8,10 +8,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
+import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend, formatDateTime } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "./cashea-filters";
 import { getCasheaOrderPlanUsd } from "./cashea-receivables";
-import { CasheaOrderNumber, CasheaOrderStatusBadge } from "./components/cashea-order-primitives";
+import { CasheaInvoiceNumber, CasheaOrderNumber, CasheaOrderStatusBadge } from "./components/cashea-order-primitives";
 
 export type CasheaTableMeta = {
   selectedOrderIds: ReadonlySet<string>;
@@ -38,7 +38,7 @@ function saleWeekStart(saleDate: string) {
 export function casheaRowClassName(row: Row<DataTableFeatures, CasheaOrder>, index: number) {
   const { table, original: order } = row;
   const sortBy = table.atoms.sorting.get()[0]?.id;
-  const chronological = !sortBy || sortBy === "created_at" || sortBy === "age";
+  const chronological = !sortBy || sortBy === "sale_date" || sortBy === "age";
   const previous = table.getRowModel().rows[index - 1]?.original;
   const newWeek = chronological && previous && saleWeekStart(previous.sale_date) !== saleWeekStart(order.sale_date);
 
@@ -52,9 +52,14 @@ export function casheaRowClassName(row: Row<DataTableFeatures, CasheaOrder>, ind
   );
 }
 
-function compareOrderTimestamps(a: string, b: string) {
-  const diff = Date.parse(a) - Date.parse(b);
-  return Number.isNaN(diff) ? a.localeCompare(b) : diff;
+function compareSaleDates(a: CasheaOrder, b: CasheaOrder) {
+  const day = a.sale_date.localeCompare(b.sale_date);
+  if (day) return day;
+  // Grouped orders have an import timestamp only. Keep them together within the sale day.
+  if (!a.sale_id || !b.sale_id) {
+    return Number(Boolean(a.sale_id)) - Number(Boolean(b.sale_id)) || a.order_number.localeCompare(b.order_number);
+  }
+  return Date.parse(a.created_at) - Date.parse(b.created_at);
 }
 
 function amountColumn(key: "total_usd" | "paid_today_usd" | "financed_usd" | "expected_net_usd", title: string) {
@@ -134,16 +139,30 @@ const dataColumns = [
   }),
   columnHelper.accessor("invoice_number", {
     header: "Factura",
-    cell: ({ getValue }) => <span className="product-code text-muted-foreground">{getValue()}</span>,
+    cell: ({ getValue }) => (
+      <span className="product-code text-muted-foreground">
+        <CasheaInvoiceNumber value={getValue()} />
+      </span>
+    ),
   }),
-  columnHelper.accessor("created_at", {
+  columnHelper.accessor("sale_date", {
     enableSorting: true,
     sortDescFirst: true,
-    sortFn: (rowA, rowB) => compareOrderTimestamps(rowA.original.created_at, rowB.original.created_at),
+    sortFn: (rowA, rowB) => compareSaleDates(rowA.original, rowB.original),
     header: ({ column }) => <DataTableColumnHeader column={column} title="Fecha y hora" />,
-    cell: ({ getValue }) => (
-      <span className="tabular-value text-muted-foreground text-xs">{formatDateTime(getValue()) || "—"}</span>
-    ),
+    cell: ({ getValue, row }) => {
+      const { sale_id, created_at } = row.original;
+      const hasTime = sale_id && formatDateForBackend(created_at) === getValue();
+      return (
+        <time
+          className="tabular-value text-muted-foreground text-xs"
+          dateTime={hasTime ? created_at : getValue()}
+          title={hasTime ? undefined : "Hora de venta desconocida"}
+        >
+          {hasTime ? formatDateTime(created_at) : formatCalendarDateString(getValue())}
+        </time>
+      );
+    },
   }),
   amountColumn("total_usd", "Total"),
   amountColumn("paid_today_usd", "Inicial"),
@@ -237,37 +256,41 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
           >
             <Check aria-hidden="true" />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground hover:text-primary"
-            aria-label={`Ajustar ${orderLabel}`}
-            title="Ajustar orden"
-            onClick={() => meta.onAdjustOrder(order)}
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground hover:text-primary"
-            aria-label={`Devolución / Cambio de la ${orderLabel}`}
-            title="Devolución / Cambio"
-            onClick={() => meta.onReturnOrder(order)}
-          >
-            <IterationCcw aria-hidden="true" />
-          </Button>
-          <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground hover:text-destructive"
-            aria-label={`Anular ${orderLabel}`}
-            title="Anular orden"
-            onClick={() => meta.onVoidOrder(order)}
-          >
-            <Ban aria-hidden="true" />
-          </Button>
+          {order.sale_id && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground hover:text-primary"
+                aria-label={`Ajustar ${orderLabel}`}
+                title="Ajustar orden"
+                onClick={() => meta.onAdjustOrder(order)}
+              >
+                <Pencil aria-hidden="true" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground hover:text-primary"
+                aria-label={`Devolución / Cambio de la ${orderLabel}`}
+                title="Devolución / Cambio"
+                onClick={() => meta.onReturnOrder(order)}
+              >
+                <IterationCcw aria-hidden="true" />
+              </Button>
+              <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground hover:text-destructive"
+                aria-label={`Anular ${orderLabel}`}
+                title="Anular orden"
+                onClick={() => meta.onVoidOrder(order)}
+              >
+                <Ban aria-hidden="true" />
+              </Button>
+            </>
+          )}
         </>
       )}
     </div>

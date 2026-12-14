@@ -16,6 +16,18 @@ export function CasheaReportAlly({ name }: { name: string }) {
   return <span title={name}>{displayName}</span>;
 }
 
+export function CasheaInvoiceNumber({ value, withLabel = false }: { value: string; withLabel?: boolean }) {
+  if (value === "No documentada") {
+    return (
+      <span title="Los documentos disponibles no permiten verificar el número de factura.">
+        {withLabel ? "Número de factura desconocido" : "N.º desconocido"}
+      </span>
+    );
+  }
+  if (value === "Sin factura") return <span title="Venta registrada sin factura individual">Sin factura</span>;
+  return withLabel ? `Factura ${value}` : value;
+}
+
 export function CasheaOrderNumber({
   value,
   deposit,

@@ -19,7 +19,13 @@ import { productsService } from "@/services/productsService";
 import { returnsService } from "@/services/returnsService";
 import { transactionsService } from "@/services/transactionsService";
 import type { CasheaOrder } from "@/types";
-import { formatCurrencyVES, formatDateForBackend, formatDateTime, shiftCalendarDate } from "@/utils/formatters";
+import {
+  formatCalendarDateString,
+  formatCurrencyVES,
+  formatDateForBackend,
+  formatDateTime,
+  shiftCalendarDate,
+} from "@/utils/formatters";
 import { resolveCasheaOrderCountFilters, resolveCasheaOrdersFilter } from "./cashea-filters";
 import { casheaKeys } from "./hooks/useCasheaQueries";
 import { CasheaPage } from "./page";
@@ -27,7 +33,7 @@ import { CasheaPage } from "./page";
 vi.unmock("@tanstack/react-router");
 vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
-const order: CasheaOrder = {
+const order = {
   attached_at: null,
   coupon_usd: 0,
   initial_coupon_usd: 0,
@@ -57,7 +63,7 @@ const order: CasheaOrder = {
   void_reason: null,
   voided_at: null,
   voided_by: null,
-};
+} satisfies CasheaOrder;
 
 const collectedOrder: CasheaOrder = {
   ...order,
@@ -279,6 +285,21 @@ describe("acciones de las órdenes Cashea", () => {
     expect(screen.getByRole("alertdialog", { name: dialog })).toBeInTheDocument();
   });
 
+  it("permite cobrar una orden agrupada sin asociarle productos ni operaciones individuales", async () => {
+    await renderCasheaEntry(
+      "/receivables/cashea?status=pending",
+      (client) => {
+        client.setQueryData(casheaKeys.orderList(order.business_id, resolveCasheaOrdersFilter({ status: "pending" })), [
+          { ...order, sale_id: null },
+        ]);
+      },
+      "admin",
+    );
+    const row = screen.getByRole("row", { name: `Ver detalle de la orden Cashea ${order.order_number}` });
+    expect(within(row).getByRole("button", { name: /Cobrar orden/ })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /Ajustar|Anular|Devolución/ })).not.toBeInTheDocument();
+  });
+
   it("abre el detalle al hacer clic en una celda de la fila", async () => {
     const { row, router } = await renderCashea();
     fireEvent.click(within(row).getByText(order.invoice_number));
@@ -316,6 +337,48 @@ describe("acciones de las órdenes Cashea", () => {
 });
 
 describe("actividad de la orden Cashea", () => {
+  it("reserva la fecha de importación para la actividad y ordena las ventas agrupadas por día de compra", async () => {
+    const importedAt = "2026-12-14T08:39:49Z";
+    const grouped = {
+      ...order,
+      invoice_number: "No documentada",
+      sale_id: null,
+      sale_date: "2026-11-17",
+      created_at: importedAt,
+      attached_at: importedAt,
+    };
+    const direct = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000002",
+      order_number: "6400686",
+      invoice_number: "Sin factura",
+      sale_date: "2026-11-20",
+      created_at: "2026-11-20T15:06:00Z",
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([grouped, direct]);
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...grouped,
+      activity: { adjustments: [], depositReversals: [] },
+    });
+    await renderCasheaEntry("/receivables/cashea?status=pending&from=2026-11-16&to=2026-11-22");
+    const row = await screen.findByRole("row", { name: /6400685/ });
+    const directRow = screen.getByRole("row", { name: /6400686/ });
+    expect(screen.getAllByRole("row").slice(1)).toEqual([directRow, row]);
+    expect(within(directRow).getByText("Sin factura")).toBeInTheDocument();
+    expect(within(directRow).getByText(formatDateTime(direct.created_at))).toBeInTheDocument();
+    expect(within(row).getByText(formatCalendarDateString(grouped.sale_date))).toHaveAttribute(
+      "dateTime",
+      grouped.sale_date,
+    );
+    expect(within(row).queryByText(formatDateTime(importedAt))).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByText("N.º desconocido"));
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    expect(within(detail).getByText("Número de factura desconocido")).toBeInTheDocument();
+    expect(within(detail).getByText("Orden importada en la reconstrucción histórica")).toBeInTheDocument();
+    expect(within(detail).getByText(formatDateTime(importedAt))).toBeInTheDocument();
+    expect(within(detail).queryByText("Venta registrada")).not.toBeInTheDocument();
+  });
+
   it("muestra la fecha de venta en la tabla y carga ajustes, asociación y reversiones en el detalle", async () => {
     const attachedAt = "2026-11-19T18:30:00Z";
     const attachedOrder: CasheaOrder = {
@@ -359,7 +422,7 @@ describe("actividad de la orden Cashea", () => {
 });
 
 describe("orden de la tabla Cashea", () => {
-  it("ordena las órdenes de la más nueva a la más vieja por fecha de creación al filtrar un rango", async () => {
+  it("ordena por fecha de venta y usa la hora de los tickets individuales para desempatar", async () => {
     const oldest: CasheaOrder = {
       ...order,
       id: "10000000-0000-4000-8000-000000000010",

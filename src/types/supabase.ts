@@ -461,7 +461,7 @@ export type Database = {
           order_number: string;
           paid_today_usd: number;
           sale_date: string;
-          sale_id: string;
+          sale_id: string | null;
           service_fee_pct: number;
           status: Database["public"]["Enums"]["cashea_order_status"];
           total_usd: number;
@@ -492,7 +492,7 @@ export type Database = {
           order_number: string;
           paid_today_usd: number;
           sale_date: string;
-          sale_id: string;
+          sale_id?: string | null;
           service_fee_pct: number;
           status?: Database["public"]["Enums"]["cashea_order_status"];
           total_usd: number;
@@ -523,7 +523,7 @@ export type Database = {
           order_number?: string;
           paid_today_usd?: number;
           sale_date?: string;
-          sale_id?: string;
+          sale_id?: string | null;
           service_fee_pct?: number;
           status?: Database["public"]["Enums"]["cashea_order_status"];
           total_usd?: number;

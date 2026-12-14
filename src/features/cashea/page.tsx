@@ -98,7 +98,7 @@ export function CasheaPage() {
         columns={getCasheaColumns({ isAdmin })}
         paginationNoun="órdenes"
         data={model.visibleOrders}
-        initialSorting={[{ id: "created_at", desc: true }]}
+        initialSorting={[{ id: "sale_date", desc: true }]}
         isLoading={model.tableQuery.isLoading}
         errorState={
           model.tableError

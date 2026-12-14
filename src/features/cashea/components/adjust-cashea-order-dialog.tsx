@@ -27,13 +27,19 @@ type AdjustCasheaOrderDialogProps = {
   reportOrder?: CasheaWeeklyReportOrder;
 };
 
-export function AdjustCasheaOrderDialog({
+export function AdjustCasheaOrderDialog(props: AdjustCasheaOrderDialogProps) {
+  const { sale_id } = props.order;
+  if (!sale_id) return null;
+  return <IndividualAdjustCasheaOrderDialog {...props} order={{ ...props.order, sale_id }} />;
+}
+
+function IndividualAdjustCasheaOrderDialog({
   isOpen,
   onOpenChange,
   order,
   businessId,
   reportOrder,
-}: AdjustCasheaOrderDialogProps) {
+}: AdjustCasheaOrderDialogProps & { order: CasheaOrder & { sale_id: string } }) {
   const saleTotalQuery = useCasheaSaleTotal(order.sale_id, isOpen, businessId);
   const saleTotalUsd = saleTotalQuery.data ?? null;
   const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, {
