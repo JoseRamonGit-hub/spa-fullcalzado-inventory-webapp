@@ -737,6 +737,52 @@ $$;
 ALTER FUNCTION "private"."cashea_pending_rate_groups"("p_business_id" "uuid", "p_from" "date", "p_to" "date", "p_order_ids" "uuid"[]) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."check_historical_cashea_group"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if tg_op = 'UPDATE' then
+    if old.sale_id is null and (
+      new.status = 'voided' or
+      (new.business_id, new.sale_id, new.sale_date, new.order_number, new.invoice_number,
+       new.total_usd, new.paid_today_usd, new.financed_usd, new.exchange_rate,
+       new.coupon_usd, new.initial_coupon_usd)
+      is distinct from
+      (old.business_id, old.sale_id, old.sale_date, old.order_number, old.invoice_number,
+       old.total_usd, old.paid_today_usd, old.financed_usd, old.exchange_rate,
+       old.coupon_usd, old.initial_coupon_usd)
+    ) then
+      raise exception 'La orden pertenece a un grupo histórico. Revisa el grupo completo antes de corregirla.';
+    end if;
+    if (old.sale_id, old.order_number, old.business_id, old.sale_date)
+        is not distinct from (new.sale_id, new.order_number, new.business_id, new.sale_date) then
+      return new;
+    end if;
+  end if;
+
+  if new.sale_id is null then
+    if new.status = 'voided' or not exists (
+      select 1 from private.cashea_historical_groups g
+      where g.business_id = new.business_id and g.sale_date = new.sale_date
+        and new.order_number = any(g.order_numbers)
+    ) then
+      raise exception 'La orden sin venta individual requiere un grupo histórico registrado';
+    end if;
+  elsif exists (
+    select 1 from private.cashea_historical_groups g
+    where g.business_id = new.business_id and new.sale_id = any(g.ticket_ids)
+  ) then
+    raise exception 'Esta venta ya contiene iniciales de un grupo histórico Cashea';
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."check_historical_cashea_group"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric, "p_cashea" "jsonb") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -1923,8 +1969,11 @@ begin
   with cashea_order_line as (
     select
       cashea_order.sale_id,
-      cashea_order.paid_today_usd,
-      round(cashea_order.paid_today_usd * cashea_order.exchange_rate, 2) as paid_today_ves,
+      -- El ticket de un grupo histórico ya aporta la inicial al total regular.
+      case when cashea_order.sale_id is not null then cashea_order.paid_today_usd else 0 end as paid_today_usd,
+      case when cashea_order.sale_id is not null
+        then round(cashea_order.paid_today_usd * cashea_order.exchange_rate, 2)
+        else 0 end as paid_today_ves,
       cashea_order.financed_usd + cashea_order.initial_coupon_usd as receivable_usd,
       round(
         (cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate,
@@ -2117,8 +2166,11 @@ begin
     select
       cashea_order.sale_date as date,
       cashea_order.sale_id,
-      cashea_order.paid_today_usd,
-      round(cashea_order.paid_today_usd * cashea_order.exchange_rate, 2) as paid_today_ves,
+      -- El ticket de un grupo histórico ya aporta la inicial al total regular.
+      case when cashea_order.sale_id is not null then cashea_order.paid_today_usd else 0 end as paid_today_usd,
+      case when cashea_order.sale_id is not null
+        then round(cashea_order.paid_today_usd * cashea_order.exchange_rate, 2)
+        else 0 end as paid_today_ves,
       cashea_order.financed_usd + cashea_order.initial_coupon_usd as receivable_usd,
       round(
         (cashea_order.financed_usd + cashea_order.initial_coupon_usd) * cashea_order.exchange_rate,
@@ -4627,6 +4679,25 @@ $_$;
 ALTER FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "private"."cashea_historical_groups" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "sale_date" "date" NOT NULL,
+    "order_numbers" "text"[] NOT NULL,
+    "ticket_ids" "uuid"[] NOT NULL,
+    "source_sha256" "text" NOT NULL,
+    "evidence" "text" NOT NULL,
+    "imported_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "cashea_historical_groups_evidence_check" CHECK (("btrim"("evidence") <> ''::"text")),
+    CONSTRAINT "cashea_historical_groups_order_numbers_check" CHECK (("cardinality"("order_numbers") > 0)),
+    CONSTRAINT "cashea_historical_groups_source_sha256_check" CHECK (("source_sha256" ~ '^[0-9a-f]{64}$'::"text")),
+    CONSTRAINT "cashea_historical_groups_ticket_ids_check" CHECK (("cardinality"("ticket_ids") > 0))
+);
+
+
+ALTER TABLE "private"."cashea_historical_groups" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."app_settings" (
     "exchange_rate_mode" "public"."exchange_modes" DEFAULT 'manual'::"public"."exchange_modes",
     "updated_by" "uuid",
@@ -4758,7 +4829,7 @@ ALTER TABLE "public"."cashea_order_deposit_reversals" OWNER TO "postgres";
 CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "business_id" "uuid" NOT NULL,
-    "sale_id" "uuid" NOT NULL,
+    "sale_id" "uuid",
     "sale_date" "date" NOT NULL,
     "exchange_rate" numeric(12,4) NOT NULL,
     "order_number" "text" NOT NULL,
@@ -4805,6 +4876,10 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
 
 
 ALTER TABLE "public"."cashea_orders" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."sale_id" IS 'Venta individual. Solo las órdenes de grupos históricos de iniciales ya registradas carecen de venta individual.';
+
 
 
 COMMENT ON COLUMN "public"."cashea_orders"."paid_today_usd" IS 'Inicial (GLOSSARY.md): importe pagado directamente por el cliente a la tienda al realizar la Venta Cashea. El nombre histórico de columna paid_today_usd se mantiene por compatibilidad.';
@@ -5004,6 +5079,16 @@ CREATE TABLE IF NOT EXISTS "public"."user_business_access" (
 
 
 ALTER TABLE "public"."user_business_access" OWNER TO "postgres";
+
+
+ALTER TABLE ONLY "private"."cashea_historical_groups"
+    ADD CONSTRAINT "cashea_historical_groups_business_id_sale_date_source_sha25_key" UNIQUE ("business_id", "sale_date", "source_sha256");
+
+
+
+ALTER TABLE ONLY "private"."cashea_historical_groups"
+    ADD CONSTRAINT "cashea_historical_groups_pkey" PRIMARY KEY ("id");
+
 
 
 ALTER TABLE ONLY "public"."app_settings"
@@ -5316,6 +5401,10 @@ CREATE OR REPLACE TRIGGER "archive_cash_close_version" AFTER UPDATE OF "closed_a
 
 
 
+CREATE OR REPLACE TRIGGER "check_historical_cashea_group" BEFORE INSERT OR UPDATE ON "public"."cashea_orders" FOR EACH ROW EXECUTE FUNCTION "private"."check_historical_cashea_group"();
+
+
+
 CREATE OR REPLACE TRIGGER "on_entry_movement_sync_stock" BEFORE INSERT ON "public"."inventory_movements" FOR EACH ROW EXECUTE FUNCTION "private"."sync_stock_on_entry_movement"();
 
 
@@ -5333,6 +5422,11 @@ CREATE OR REPLACE TRIGGER "on_transaction_created" AFTER INSERT ON "public"."tra
 
 
 CREATE OR REPLACE TRIGGER "remember_cashea_order_deposit" AFTER UPDATE ON "public"."cashea_orders" FOR EACH ROW WHEN ((("old"."status" = 'collected'::"public"."cashea_order_status") AND ("new"."status" = 'pending'::"public"."cashea_order_status"))) EXECUTE FUNCTION "private"."remember_cashea_order_deposit"();
+
+
+
+ALTER TABLE ONLY "private"."cashea_historical_groups"
+    ADD CONSTRAINT "cashea_historical_groups_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id");
 
 
 
@@ -5566,6 +5660,9 @@ ALTER TABLE ONLY "public"."users"
 
 
 
+ALTER TABLE "private"."cashea_historical_groups" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."app_settings" ENABLE ROW LEVEL SECURITY;
 
 
@@ -5784,6 +5881,10 @@ REVOKE ALL ON FUNCTION "private"."cashea_expected_net"("p_total_usd" numeric, "p
 
 
 REVOKE ALL ON FUNCTION "private"."cashea_pending_rate_groups"("p_business_id" "uuid", "p_from" "date", "p_to" "date", "p_order_ids" "uuid"[]) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."check_historical_cashea_group"() FROM PUBLIC;
 
 
 

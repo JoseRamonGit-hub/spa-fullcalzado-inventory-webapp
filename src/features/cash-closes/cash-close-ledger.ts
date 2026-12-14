@@ -118,7 +118,7 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
   const sales = new Set<string>();
   for (const order of orders) {
     const items = order.sale?.transactions;
-    if (!items?.length || sales.has(order.sale_id)) return undefined;
+    if (!order.sale_id || !items?.length || sales.has(order.sale_id)) return undefined;
     sales.add(order.sale_id);
     breakdown.count++;
     const initialUsd = roundCents(order.paid_today_usd);

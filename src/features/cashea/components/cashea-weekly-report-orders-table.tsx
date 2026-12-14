@@ -14,7 +14,7 @@ import {
   type ReconciledReportOrderRow,
 } from "../reconcile-cashea-weekly-report";
 import { CasheaDetails } from "./cashea-details";
-import { CasheaBusinessLabel, CasheaOrderNumber } from "./cashea-order-primitives";
+import { CasheaBusinessLabel, CasheaInvoiceNumber, CasheaOrderNumber } from "./cashea-order-primitives";
 
 type CasheaWeeklyReportOrdersTableProps = {
   reconciliation: CasheaReconciliationResult;
@@ -139,10 +139,12 @@ export function CasheaWeeklyReportOrdersTable(props: CasheaWeeklyReportOrdersTab
                     {business.id === props.activeBusinessId && <OrderLink order={appOrder} />}
                   </TableCell>
                   <TableCell className="[overflow-wrap:anywhere] whitespace-normal @max-3xl/report:col-span-full">
-                    <span aria-hidden="true" className="text-muted-foreground @3xl/report:hidden">
-                      Factura{" "}
+                    <span className="@3xl/report:hidden">
+                      <CasheaInvoiceNumber value={appOrder.invoice_number} withLabel />
                     </span>
-                    {appOrder.invoice_number}
+                    <span className="@max-3xl/report:hidden">
+                      <CasheaInvoiceNumber value={appOrder.invoice_number} />
+                    </span>
                   </TableCell>
                   {props.showBusinessColumn && (
                     <TableCell className="whitespace-normal @max-3xl/report:col-span-full">
@@ -205,6 +207,7 @@ function AdjustButton({
   reportOrder?: ReconciledReportOrderRow["reportOrder"];
   onAdjustOrder: CasheaWeeklyReportOrdersTableProps["onAdjustOrder"];
 }) {
+  if (!order.sale_id) return null;
   return (
     <Button
       type="button"
@@ -282,7 +285,7 @@ function ReportOrders({
               )}
               {showActions && (
                 <TableCell className={cn(actionClass, "@max-3xl/report:empty:hidden")}>
-                  {appOrder?.status === "pending" && business ? (
+                  {appOrder?.status === "pending" && appOrder.sale_id && business ? (
                     <AdjustButton
                       order={appOrder}
                       businessId={business.id}

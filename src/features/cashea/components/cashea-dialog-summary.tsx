@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CasheaOrder } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD } from "@/utils/formatters";
+import { CasheaInvoiceNumber } from "./cashea-order-primitives";
 
 export type CasheaDialogSummaryRow = {
   label: string;
@@ -118,10 +119,16 @@ export function CasheaOrderSummary({
   );
 }
 
-export function CasheaOrderInvoice({ order }: { order: Pick<CasheaOrder, "invoice_number" | "sale_date"> }) {
+export function CasheaOrderInvoice({
+  order,
+  withLabel,
+}: {
+  order: Pick<CasheaOrder, "invoice_number" | "sale_date">;
+  withLabel?: boolean;
+}) {
   return (
     <>
-      {order.invoice_number}
+      <CasheaInvoiceNumber value={order.invoice_number} withLabel={withLabel} />
       <span className="text-muted-foreground"> · {formatCalendarDateString(order.sale_date)}</span>
     </>
   );

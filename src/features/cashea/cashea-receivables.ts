@@ -316,7 +316,13 @@ export function getCasheaOrderHistoryEvents(order: CasheaOrderDetail): CasheaOrd
     events.push({ id: `adjustment-${id}`, label: "Orden ajustada", date: created_at, note });
   }
 
-  if (order.attached_at) {
+  if (order.sale_id === null) {
+    events.push({
+      id: "imported",
+      label: "Orden importada en la reconstrucción histórica",
+      date: order.attached_at ?? order.created_at,
+    });
+  } else if (order.attached_at) {
     events.push({ id: "attached", label: "Orden asociada desde Ventas", date: order.attached_at });
     events.push({ id: "registered", label: "Venta registrada", date: order.created_at });
   } else {

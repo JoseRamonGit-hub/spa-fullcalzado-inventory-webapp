@@ -19,7 +19,12 @@ import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from ".
 import { getCasheaOrderHistoryEvents, getCasheaOrderPlanUsd } from "../cashea-receivables";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
 import { CasheaOrderAmountList } from "./cashea-order-amount-list";
-import { CasheaCouponBadge, CasheaOrderNumber, CasheaOrderStatusBadge } from "./cashea-order-primitives";
+import {
+  CasheaCouponBadge,
+  CasheaInvoiceNumber,
+  CasheaOrderNumber,
+  CasheaOrderStatusBadge,
+} from "./cashea-order-primitives";
 import { CasheaOrderProducts } from "./cashea-order-products";
 
 export type CasheaOrderActions = {
@@ -107,7 +112,7 @@ export function CasheaOrderSheet({
             <SheetDescription className="mt-1 text-xs [overflow-wrap:anywhere]">
               {order ? (
                 <>
-                  Factura {order.invoice_number}
+                  <CasheaInvoiceNumber value={order.invoice_number} withLabel />
                   <time dateTime={order.sale_date} className="block @sm:inline">
                     <span aria-hidden="true" className="hidden @sm:inline">
                       {" · "}
@@ -192,7 +197,14 @@ function CasheaOrderSheetBody({
           />
         </section>
         <div className="mt-4">
-          <CasheaOrderProducts saleId={order.sale_id} isOpen={isOpen} />
+          {order.sale_id ? (
+            <CasheaOrderProducts saleId={order.sale_id} isOpen={isOpen} />
+          ) : (
+            <p className="text-muted-foreground px-4 text-sm @sm:px-6">
+              Esta inicial se registró junto con otras. El reporte de Cashea indica el día de compra. Se desconocen la
+              hora exacta y el desglose individual de productos en el sistema.
+            </p>
+          )}
         </div>
         <div className="px-4 @sm:px-6">
           <CasheaOrderHistory order={order} activityState={activityState} />
@@ -253,6 +265,8 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
           <Undo2 data-icon="inline-start" aria-hidden="true" />
           Revertir depósito
         </Button>
+      ) : !order.sale_id ? (
+        <Button onClick={() => actions.onCollectOrder(order)}>Cobrar orden</Button>
       ) : (
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-1 gap-2 @min-[27rem]:grid-cols-2">
