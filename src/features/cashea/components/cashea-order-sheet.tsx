@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import type { CasheaOrder, CasheaOrderDetail } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "../cashea-filters";
-import { getCasheaOrderHistoryEvents, getCasheaOrderPlanUsd } from "../cashea-receivables";
+import { getCasheaOrderHistoryEvents, getCasheaOrderPlanUsd, getCasheaSaleTimestamp } from "../cashea-receivables";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
 import { CasheaOrderAmountList } from "./cashea-order-amount-list";
 import {
@@ -63,6 +63,7 @@ export function CasheaOrderSheet({
   unavailable,
 }: CasheaOrderSheetProps) {
   const returnFocus = useRef<HTMLElement | null>(null);
+  const saleTimestamp = order && getCasheaSaleTimestamp(order);
 
   const closeThen = (action: (order: CasheaOrder) => void) => async (target: CasheaOrder) => {
     returnFocus.current = null;
@@ -113,11 +114,11 @@ export function CasheaOrderSheet({
               {order ? (
                 <>
                   <CasheaInvoiceNumber value={order.invoice_number} withLabel />
-                  <time dateTime={order.sale_date} className="block @sm:inline">
+                  <time dateTime={saleTimestamp ?? order.sale_date} className="block @sm:inline">
                     <span aria-hidden="true" className="hidden @sm:inline">
                       {" · "}
                     </span>
-                    {formatCalendarDateString(order.sale_date)}
+                    {saleTimestamp ? formatDateTime(saleTimestamp) : formatCalendarDateString(order.sale_date)}
                   </time>
                   {order.coupon_usd > 0 && (
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -201,8 +202,8 @@ function CasheaOrderSheetBody({
             <CasheaOrderProducts saleId={order.sale_id} isOpen={isOpen} />
           ) : (
             <p className="text-muted-foreground px-4 text-sm @sm:px-6">
-              Esta inicial se registró junto con otras. El reporte de Cashea indica el día de compra. Se desconocen la
-              hora exacta y el desglose individual de productos en el sistema.
+              Esta inicial se registró junto con otras. El sistema no tiene un desglose individual de productos para
+              esta orden.
             </p>
           )}
         </div>

@@ -1,10 +1,67 @@
 name: Repository checks
-on: [pull_request, workflow_call]
+
+on:
+  pull_request:
+  workflow_call:
+
 permissions:
   contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  application:
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      application: ${{ steps.filter.outputs.application }}
+      database: ${{ steps.filter.outputs.database }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed areas
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "application=true" >> "$GITHUB_OUTPUT"
+            echo "database=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed_files=$(git -c core.quotepath=false diff --name-only "$BASE_SHA...$HEAD_SHA")
+          echo "Changed files:"
+          printf '%s\n' "$changed_files"
+
+          if grep -Evq '^(docs/|spec/|.*\.md$|$)' <<< "$changed_files"; then
+            echo "application=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "application=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if grep -Eq '^(supabase/(migrations/|tests/|schema\.sql$|seed\.sql$|config\.toml$)|src/types/supabase\.ts$|scripts/generate-db-types\.mjs$|package(-lock)?\.json$|\.github/workflows/checks\.yml$)' <<< "$changed_files"; then
+            echo "database=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "database=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  application:
+    needs: changes
+    if: needs.changes.outputs.application == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,8 +72,12 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm run test:run -- --maxWorkers=2
+
   database:
+    needs: changes
+    if: needs.changes.outputs.database == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,8 +85,38 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run supabase:start
+      - name: Start local Supabase (database services only)
+        run: npx --no-install supabase start --exclude studio,mailpit,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor
       - run: npm run db:schema
       - run: npm run db:types
       - run: git diff --exit-code supabase/schema.sql src/types/supabase.ts
       - run: npm run test:db
+
+  checks:
+    name: Checks gate
+    needs: [changes, application, database]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required checks passed
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          APP_RESULT: ${{ needs.application.result }}
+          DB_RESULT: ${{ needs.database.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT application=$APP_RESULT database=$DB_RESULT"
+
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "::error::The changes job did not succeed ($CHANGES_RESULT)."
+            exit 1
+          fi
+
+          for result in "$APP_RESULT" "$DB_RESULT"; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::A required check failed or was cancelled."
+              exit 1
+            fi
+          done

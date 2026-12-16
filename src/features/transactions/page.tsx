@@ -6,7 +6,7 @@ import { SalesSummary } from "./components/sales-summary";
 import { Route } from "@/routes/_app/transactions";
 import { useNavigate } from "@tanstack/react-router";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCan } from "@/features/auth/permissions";
 import { AttachCasheaOrderDialog } from "@/features/cashea/components/attach-cashea-order-dialog";
 import type { CalendarDateRange } from "@/types";
 import { formatDateForBackend, getSingleCalendarDate } from "@/utils/formatters";
@@ -44,12 +44,13 @@ export function TransactionsPage() {
   const saleRows = groupSaleRows(transactions ?? []);
   const selectedRow = saleId ? saleRows.find((row) => row.sale_id === saleId) : undefined;
 
-  const isAdmin = useAuthStore((state) => state.user?.role === "admin");
+  const canOperate = useCan("operations.use");
+  const canAttachPast = useCan("cashea.attach_past");
   const attachDialog = useDialogTarget<string>();
   const attachSaleLines = (transactions ?? []).filter((transaction) => transaction.sale_id === attachDialog.target);
 
   const tableMeta: TransactionsTableMeta = {
-    canAttachCasheaOrder: (transaction) => canAttachCasheaOrder(transaction, { isAdmin, today }),
+    canAttachCasheaOrder: (transaction) => canOperate && canAttachCasheaOrder(transaction, { canAttachPast, today }),
     onAttachCasheaOrder: attachDialog.open,
   };
 

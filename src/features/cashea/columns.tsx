@@ -8,9 +8,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend, formatDateTime } from "@/utils/formatters";
+import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "./cashea-filters";
-import { getCasheaOrderPlanUsd } from "./cashea-receivables";
+import { getCasheaOrderPlanUsd, getCasheaSaleTimestamp } from "./cashea-receivables";
 import { CasheaInvoiceNumber, CasheaOrderNumber, CasheaOrderStatusBadge } from "./components/cashea-order-primitives";
 
 export type CasheaTableMeta = {
@@ -55,11 +55,11 @@ export function casheaRowClassName(row: Row<DataTableFeatures, CasheaOrder>, ind
 function compareSaleDates(a: CasheaOrder, b: CasheaOrder) {
   const day = a.sale_date.localeCompare(b.sale_date);
   if (day) return day;
-  // Grouped orders have an import timestamp only. Keep them together within the sale day.
-  if (!a.sale_id || !b.sale_id) {
-    return Number(Boolean(a.sale_id)) - Number(Boolean(b.sale_id)) || a.order_number.localeCompare(b.order_number);
-  }
-  return Date.parse(a.created_at) - Date.parse(b.created_at);
+  const timeA = getCasheaSaleTimestamp(a);
+  const timeB = getCasheaSaleTimestamp(b);
+  if (timeA && timeB) return Date.parse(timeA) - Date.parse(timeB);
+  if (timeA || timeB) return timeA ? 1 : -1;
+  return a.order_number.localeCompare(b.order_number);
 }
 
 function amountColumn(key: "total_usd" | "paid_today_usd" | "financed_usd" | "expected_net_usd", title: string) {
@@ -151,15 +151,14 @@ const dataColumns = [
     sortFn: (rowA, rowB) => compareSaleDates(rowA.original, rowB.original),
     header: ({ column }) => <DataTableColumnHeader column={column} title="Fecha y hora" />,
     cell: ({ getValue, row }) => {
-      const { sale_id, created_at } = row.original;
-      const hasTime = sale_id && formatDateForBackend(created_at) === getValue();
+      const timestamp = getCasheaSaleTimestamp(row.original);
       return (
         <time
           className="tabular-value text-muted-foreground text-xs"
-          dateTime={hasTime ? created_at : getValue()}
-          title={hasTime ? undefined : "Hora de venta desconocida"}
+          dateTime={timestamp ?? getValue()}
+          title={timestamp ? undefined : "Hora de venta desconocida"}
         >
-          {hasTime ? formatDateTime(created_at) : formatCalendarDateString(getValue())}
+          {timestamp ? formatDateTime(timestamp) : formatCalendarDateString(getValue())}
         </time>
       );
     },
@@ -210,22 +209,16 @@ const actionsColumn = columnHelper.display({
   },
 });
 
-const EMPLOYEE_CASHEA_COLUMNS = columnHelper.columns([...dataColumns, statusColumn, ageColumn]);
+const READ_ONLY_COLUMNS = columnHelper.columns([...dataColumns, statusColumn, ageColumn]);
 
-const ADMIN_CASHEA_COLUMNS = columnHelper.columns([
-  selectColumn,
-  ...dataColumns,
-  statusColumn,
-  ageColumn,
-  actionsColumn,
-]);
+const MANAGEMENT_COLUMNS = columnHelper.columns([selectColumn, ...dataColumns, statusColumn, ageColumn, actionsColumn]);
 
 type CasheaColumnsOptions = {
-  isAdmin: boolean;
+  canManageCashea: boolean;
 };
 
-export function getCasheaColumns({ isAdmin }: CasheaColumnsOptions) {
-  return isAdmin ? ADMIN_CASHEA_COLUMNS : EMPLOYEE_CASHEA_COLUMNS;
+export function getCasheaColumns({ canManageCashea }: CasheaColumnsOptions) {
+  return canManageCashea ? MANAGEMENT_COLUMNS : READ_ONLY_COLUMNS;
 }
 
 function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMeta }) {

@@ -163,13 +163,9 @@ async function handleRequest(req: Request) {
     return jsonResponse(401, { error: "Sesión inválida." });
   }
 
-  const { data: actorProfile, error: actorProfileError } = await userClient
-    .from("users")
-    .select("role,is_active")
-    .eq("id", actorUser.id)
-    .single();
+  const { data: access, error: accessError } = await userClient.rpc("my_access").maybeSingle();
 
-  if (actorProfileError || actorProfile?.role !== "admin" || actorProfile.is_active !== true) {
+  if (accessError || access?.profile?.id !== actorUser.id || !access.permissions?.includes("users.manage")) {
     return jsonResponse(403, { error: "Solo un administrador activo puede crear usuarios." });
   }
 

@@ -147,6 +147,8 @@ function renderReconcilePage() {
       fullname: "Admin",
       role: "admin",
       is_active: true,
+      permissions: ["operations.use", "cashea.manage"],
+      businessIds: [fullCalzado.id],
       default_business_id: fullCalzado.id,
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
@@ -238,11 +240,36 @@ describe("ReconcileCasheaReportPage", () => {
     vi.mocked(casheaService.registerDepositsAcrossBusinesses).mockResolvedValue([
       { business_id: fullCalzado.id, deposit_id: "dep" },
     ]);
-    renderReconcilePage();
+    const { queryClient } = renderReconcilePage();
     await uploadMockReportFile();
     const checkbox = await screen.findByRole("checkbox", { name: /Retención de IVA/i });
     expect(checkbox).not.toBeChecked();
     fireEvent.click(checkbox);
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    expect(checkbox).toBeChecked();
+    vi.mocked(casheaService.getOrdersForReconciliation).mockResolvedValueOnce([
+      makeOrder({ id: "ord-1", order_number: "252095274", total_usd: 110, paid_today_usd: 50, financed_usd: 60 }),
+      makeOrder({
+        id: "ord-2",
+        order_number: "252241702",
+        sale_date: "2026-11-24",
+        total_usd: 200,
+        paid_today_usd: 100,
+        financed_usd: 100,
+      }),
+    ]);
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    expect(await screen.findByText(/Las órdenes cambiaron/)).toBeInTheDocument();
+    expect(checkbox).not.toBeChecked();
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(screen.queryByText(/Las órdenes cambiaron/)).not.toBeInTheDocument());
+    expect(screen.getByRole("checkbox", { name: /Retención de IVA/i })).toBeChecked();
     fireEvent.change(screen.getByLabelText(/Observación del ajuste/), { target: { value: "  Según el reporte  " } });
     expect(screen.getByText("Diferencia pendiente").parentElement).toHaveTextContent("$0.00");
     fireEvent.click(screen.getByRole("button", { name: /Continuar al depósito/ }));

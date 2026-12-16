@@ -1,3 +1,4 @@
+import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -59,10 +60,23 @@ afterEach(() => {
   activeQueryClient?.clear();
   activeQueryClient = null;
   act(() => useBusinessStore.getState().clear());
+  act(() => useAuthStore.getState().clearAuth());
   vi.clearAllMocks();
 });
 
 async function renderTransactionsPage(initialPath = "/transactions") {
+  useAuthStore.getState().setAuth({
+    id: "user-1",
+    email: "cajero@example.com",
+    fullname: "Cajero",
+    role: "employee",
+    is_active: true,
+    created_at: null,
+    updated_at: null,
+    default_business_id: BUSINESS_ID,
+    permissions: ["operations.use"],
+    businessIds: [BUSINESS_ID],
+  });
   useBusinessStore.setState({
     userId: "user-1",
     activeBusinessId: BUSINESS_ID,

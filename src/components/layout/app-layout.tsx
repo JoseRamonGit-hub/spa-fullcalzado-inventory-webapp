@@ -32,7 +32,10 @@ function MissingBusinessFallback() {
 
   useEffect(() => {
     if (user && businessesQuery.data && businessesQuery.data.length > 0) {
-      useBusinessStore.getState().syncBusinessContext(user, businessesQuery.data);
+      useBusinessStore.getState().syncBusinessContext(
+        user,
+        businessesQuery.data.map((business) => business.id),
+      );
     }
   }, [businessesQuery.data, user]);
 
@@ -91,6 +94,11 @@ function MissingBusinessFallback() {
 }
 
 export function AppLayout() {
+  const sessionEpoch = useAuthStore((state) => (state.user ? state.sessionEpoch : null));
+  return sessionEpoch === null ? null : <AuthorizedLayout key={sessionEpoch} />;
+}
+
+function AuthorizedLayout() {
   const isInModalOpen = useModalStore((state) => state.isInModalOpen);
   const isOutModalOpen = useModalStore((state) => state.isOutModalOpen);
   const isReturnModalOpen = useModalStore((state) => state.isReturnModalOpen);

@@ -16,7 +16,13 @@ import { useAppForm } from "@/hooks/form";
 import type { Business, CreateUserInput, ManagedUser, UpdateUserInput, UserRole } from "@/types";
 import { toast } from "sonner";
 import { BusinessAssignmentField } from "./business-assignment-field";
-import { $createUserFormSchema, $updateUserFormSchema, parseUserFormValues, type UserFormValues } from "../schemas";
+import {
+  $createUserFormSchema,
+  $updateUserFormSchema,
+  parseUserFormValues,
+  roleOptions,
+  type UserFormValues,
+} from "../schemas";
 import { getUserRoleLabel } from "../utils/user-labels";
 
 type UserFormModalProps = {
@@ -35,8 +41,6 @@ type FormSectionProps = {
   aside?: React.ReactNode;
   children: React.ReactNode;
 };
-
-const ROLE_OPTIONS: UserRole[] = ["employee", "admin"];
 
 function getInitialValues(user?: ManagedUser | null): UserFormValues {
   return {
@@ -233,7 +237,7 @@ export function UserFormModal({
                           wrapperClassName="w-full"
                           className="w-full"
                         >
-                          {ROLE_OPTIONS.map((role) => (
+                          {roleOptions.map((role) => (
                             <NativeSelectOption key={role} value={role}>
                               {getUserRoleLabel(role)}
                             </NativeSelectOption>

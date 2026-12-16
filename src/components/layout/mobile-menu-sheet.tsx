@@ -1,3 +1,4 @@
+import { can } from "@/features/auth/permissions";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
@@ -144,7 +145,7 @@ export function MobileMenuSheet({ open, onOpenChange }: { open: boolean; onOpenC
                   </div>
                 </CollapsibleContent>
               </Collapsible>
-              {user?.role === "admin" ? (
+              {can(user, "users.manage") ? (
                 <MobileNavLink item={USERS_NAV_ITEM} currentPath={currentPath} onNavigate={() => onOpenChange(false)} />
               ) : null}
             </div>

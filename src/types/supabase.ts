@@ -1420,6 +1420,33 @@ export type Database = {
           total_ves: number;
         }[];
       };
+      list_managed_users: {
+        Args: never;
+        Returns: {
+          created_at: string | null;
+          default_business_id: string;
+          email: string;
+          fullname: string;
+          id: string;
+          is_active: boolean;
+          role: Database["public"]["Enums"]["roles"];
+          updated_at: string | null;
+        }[];
+        SetofOptions: {
+          from: "*";
+          to: "users";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
+      my_access: {
+        Args: never;
+        Returns: {
+          business_ids: string[];
+          permissions: Database["public"]["Enums"]["app_permission"][];
+          profile: Database["public"]["Tables"]["users"]["Row"];
+        }[];
+      };
       process_cashea_return: {
         Args: {
           p_business_id: string;
@@ -1518,6 +1545,15 @@ export type Database = {
       };
     };
     Enums: {
+      app_permission:
+        | "operations.use"
+        | "businesses.all"
+        | "users.manage"
+        | "products.manage"
+        | "returns.refund"
+        | "cashea.manage"
+        | "cashea.configure"
+        | "cashea.attach_past";
       cashea_order_status: "pending" | "collected" | "voided";
       cashea_void_reason: "customer_return" | "registration_error";
       exchange_modes: "manual" | "bcv";
@@ -1646,6 +1682,16 @@ export const Constants = {
   },
   public: {
     Enums: {
+      app_permission: [
+        "operations.use",
+        "businesses.all",
+        "users.manage",
+        "products.manage",
+        "returns.refund",
+        "cashea.manage",
+        "cashea.configure",
+        "cashea.attach_past",
+      ],
       cashea_order_status: ["pending", "collected", "voided"],
       cashea_void_reason: ["customer_return", "registration_error"],
       exchange_modes: ["manual", "bcv"],

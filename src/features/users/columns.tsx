@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import type { Business, ManagedUser } from "@/types";
-import { getUserRoleLabel } from "./utils/user-labels";
+import { getUserRoleLabel, hasGlobalBusinessScope } from "./utils/user-labels";
 import { cn } from "@/lib/utils";
 
 const columnHelper = createColumnHelper<DataTableFeatures, ManagedUser>();
@@ -22,7 +22,7 @@ function getBusinessName(businesses: Business[], businessId: string | null) {
 }
 
 function getBusinessSummary(user: ManagedUser, businesses: Business[]) {
-  if (user.role === "admin" && user.business_ids.length === 0) {
+  if (hasGlobalBusinessScope(user.role)) {
     return ["Todos los negocios"];
   }
 
@@ -35,7 +35,7 @@ function getBusinessSummary(user: ManagedUser, businesses: Business[]) {
 
 function BusinessSummaryCell({ user, businesses }: { user: ManagedUser; businesses: Business[] }) {
   const summary = getBusinessSummary(user, businesses);
-  const isUnassigned = user.role !== "admin" && user.business_ids.length === 0;
+  const isUnassigned = !hasGlobalBusinessScope(user.role) && user.business_ids.length === 0;
   const shouldCollapse = summary.length > 2;
   const visibleBusinesses = shouldCollapse ? summary.slice(0, 1) : summary;
   const hiddenBusinessCount = summary.length - visibleBusinesses.length;

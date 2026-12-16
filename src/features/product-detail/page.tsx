@@ -12,7 +12,7 @@ import { EditProductModal } from "@/features/inventory/components/edit-product-m
 import { AdjustProductStockModal } from "@/features/inventory/components/adjust-product-stock-modal";
 import { ToggleStatusModal } from "@/features/inventory/components/toggle-status-modal";
 import { MobileActionDrawer } from "@/features/inventory/components/mobile-action-drawer";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCan } from "@/features/auth/permissions";
 import { productHistoryColumns } from "./columns";
 import { ProductDetailActions } from "./components/product-detail-actions";
 import { ProductHistoryPeriodFilter } from "./components/product-history-period-filter";
@@ -34,7 +34,7 @@ export function ProductDetailPage() {
   const router = useRouter();
   const businessId = useBusinessStore((state) => state.activeBusinessId);
   const initialBusinessId = useRef(businessId);
-  const isAdmin = useAuthStore((state) => state.user?.role === "admin");
+  const canManageProducts = useCan("products.manage");
   const isMobile = useIsMobile();
   const [historyPeriod, setHistoryPeriod] = useState<ProductHistoryPeriod>("last-30-days");
   const [customHistoryRange, setCustomHistoryRange] = useState<DateRange>();
@@ -108,7 +108,7 @@ export function ProductDetailPage() {
       isHistoryLoading={!!historyRange && historyQuery.isPending}
       periodLabel={productHistoryPeriodLabels[historyPeriod]}
       actions={
-        isAdmin ? (
+        canManageProducts ? (
           <ProductDetailActions
             product={productQuery.data.product}
             isMobile={isMobile}
@@ -217,11 +217,11 @@ export function ProductDetailPage() {
         <ProductSummarySkeleton />
       )}
 
-      {productQuery.data && isEditOpen ? (
+      {canManageProducts && productQuery.data && isEditOpen ? (
         <EditProductModal open={isEditOpen} onOpenChange={setIsEditOpen} product={productQuery.data.product} />
       ) : null}
 
-      {productQuery.data && isToggleStatusOpen ? (
+      {canManageProducts && productQuery.data && isToggleStatusOpen ? (
         <ToggleStatusModal
           open={isToggleStatusOpen}
           onOpenChange={setIsToggleStatusOpen}
@@ -229,7 +229,7 @@ export function ProductDetailPage() {
         />
       ) : null}
 
-      {productQuery.data && isAdjustStockOpen ? (
+      {canManageProducts && productQuery.data && isAdjustStockOpen ? (
         <AdjustProductStockModal
           open={isAdjustStockOpen}
           onOpenChange={setIsAdjustStockOpen}
@@ -240,7 +240,7 @@ export function ProductDetailPage() {
       {productQuery.data ? (
         <MobileActionDrawer
           product={isMobileActionsOpen ? productQuery.data.product : null}
-          isAdmin={isAdmin}
+          canManageProducts={canManageProducts}
           onClose={() => setIsMobileActionsOpen(false)}
           onEdit={() => {
             setIsMobileActionsOpen(false);

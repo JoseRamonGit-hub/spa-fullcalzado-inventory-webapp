@@ -1,6 +1,6 @@
 import type { AuthError } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import type { User } from "@/types";
+import type { SessionUser } from "@/types";
 
 const LOGIN_ERROR_MESSAGES: Record<string, string> = {
   invalid_credentials: "Correo o contraseña incorrectos. Revisa los datos e inténtalo de nuevo.",
@@ -19,17 +19,20 @@ function getLoginErrorMessage(error: AuthError): string {
   return GENERIC_ERROR_MESSAGE;
 }
 
-async function getProfile(userId: string): Promise<User | null> {
-  const { data, error } = await supabase.from("users").select("*").eq("id", userId).maybeSingle();
+async function getProfile(userId: string): Promise<SessionUser | null> {
+  const { data, error } = await supabase.rpc("my_access").maybeSingle();
   if (error) throw error;
-  return data ?? null;
+  if (!data || data.profile.id !== userId || !data.profile.is_active || !data.permissions.includes("operations.use")) {
+    return null;
+  }
+  return { ...data.profile, permissions: data.permissions, businessIds: data.business_ids };
 }
 
 export const authService = {
   login: async (
     email: string,
     password: string,
-  ): Promise<{ success: true; user: User } | { success: false; error: string }> => {
+  ): Promise<{ success: true; user: SessionUser } | { success: false; error: string }> => {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim().toLowerCase(),
@@ -59,35 +62,17 @@ export const authService = {
     await supabase.auth.signOut({ scope: "local" }).catch(() => {});
   },
 
-  getLocalSessionUserId: async (): Promise<string | null> => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-
-    return session?.user?.id ?? null;
-  },
-
-  getAuthenticatedProfile: async (): Promise<User | null> => {
+  getAuthenticatedProfile: async (): Promise<SessionUser | null> => {
     const {
       data: { session },
     } = await supabase.auth.getSession();
 
     if (!session) return null;
 
-    const sessionUserId = session.user?.id;
-    const [userResponse, prefetchedProfile] = await Promise.all([
-      supabase.auth.getUser(),
-      sessionUserId
-        ? getProfile(sessionUserId).then(
-            (profile) => ({ ok: true as const, profile }),
-            () => ({ ok: false as const, profile: null }),
-          )
-        : Promise.resolve({ ok: false as const, profile: null }),
-    ]);
     const {
       data: { user },
       error,
-    } = userResponse;
+    } = await supabase.auth.getUser();
 
     if (error) {
       if (error.status === 0 || error.message.includes("Failed to fetch")) {
@@ -96,12 +81,6 @@ export const authService = {
       return null;
     }
 
-    if (!user) return null;
-
-    if (sessionUserId === user.id && prefetchedProfile.ok) {
-      return prefetchedProfile.profile;
-    }
-
-    return getProfile(user.id);
+    return user ? getProfile(user.id) : null;
   },
 };

@@ -94,7 +94,7 @@ function createWrapper() {
 
 describe("ConfirmSaleDialog", () => {
   beforeEach(() => {
-    useAuthStore.setState({ user });
+    useAuthStore.setState({ user: { ...user, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
     useBusinessStore.setState({ userId: USER_ID, activeBusinessId: BUSINESS_ID });
   });
 

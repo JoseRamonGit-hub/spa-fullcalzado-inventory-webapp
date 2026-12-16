@@ -8,7 +8,6 @@ import { getSaleSubmissionErrorMessage } from "@/components/modals/shared/submis
 type SubmitSaleOptions = {
   pendingSaleLines: PendingSaleLine[];
   currentExchangeRate: number;
-  /** Orden Cashea validada; `null` en una venta sin Cashea. */
   casheaOrder: CasheaOrderInput | null;
   clearPendingSaleLines: () => void;
   onSuccess: () => void;

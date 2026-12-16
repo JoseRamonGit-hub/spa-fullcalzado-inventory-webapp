@@ -17,7 +17,7 @@ type CasheaWeeklyReportSummaryProps = {
   reconciliation: CasheaReconciliationResult;
   businesses: Business[];
   activeBusinessId: string;
-  transitionDuration: number | null;
+  isSearching: boolean;
   isMultiBusinessSearchEnabled: boolean;
   onToggleMultiBusinessSearch: (enabled: boolean) => void;
 };
@@ -25,16 +25,11 @@ type CasheaWeeklyReportSummaryProps = {
 function BusinessSearchStatus({
   businesses,
   activeBusinessId,
-  returning,
-  duration,
-}: Pick<CasheaWeeklyReportSummaryProps, "businesses" | "activeBusinessId"> & { returning: boolean; duration: number }) {
+}: Pick<CasheaWeeklyReportSummaryProps, "businesses" | "activeBusinessId">) {
   const active = businesses.find((business) => business.id === activeBusinessId);
   const others = businesses.filter((business) => business.id !== activeBusinessId);
   const other = others.length === 1 ? others[0] : null;
-  const destination = returning ? active : other;
-  const accent = destination ? getBusinessTheme(destination).accent : undefined;
-  const animationDuration = `${duration}ms`;
-  const pulse = "motion-safe:animate-[cashea-receive_ease-out_infinite]";
+  const accent = other ? getBusinessTheme(other).accent : undefined;
 
   return (
     <div
@@ -43,26 +38,26 @@ function BusinessSearchStatus({
     >
       <div className="flex shrink-0 items-center" aria-hidden="true">
         <span
-          className={cn("size-2 rounded-full", returning && pulse)}
-          style={{ background: getBusinessTheme(active).gradient, color: accent, animationDuration }}
+          className="size-2 rounded-full"
+          style={{ background: getBusinessTheme(active).gradient, color: accent }}
         />
-        <span className={cn("bg-border relative mx-1 h-0.5 w-8 rounded-full sm:w-12", returning && "-scale-x-100")}>
+        <span className="bg-border relative mx-1 h-0.5 w-8 rounded-full sm:w-12">
           <span
-            className="text-primary absolute inset-0 motion-safe:animate-[cashea-search_ease-in-out_infinite]"
-            style={{ color: accent, animationDuration }}
+            className="text-primary absolute inset-0 motion-safe:animate-[cashea-search_850ms_ease-in-out_infinite]"
+            style={{ color: accent }}
           >
             <span className="absolute top-1/2 -left-0.5 size-1.5 -translate-y-1/2 rounded-full bg-current shadow-[0_0_6px_currentColor] motion-reduce:left-1/2" />
           </span>
         </span>
         <span
-          className={cn("bg-primary text-primary size-2 rounded-full", !returning && pulse)}
-          style={{ background: other ? getBusinessTheme(other).gradient : undefined, color: accent, animationDuration }}
+          className="bg-primary text-primary size-2 rounded-full motion-safe:animate-[cashea-receive_850ms_ease-out_infinite]"
+          style={{ background: other ? getBusinessTheme(other).gradient : undefined, color: accent }}
         />
       </div>
       <div className="min-w-0">
-        <p className="font-medium">{returning ? "Solo el negocio activo" : "Buscando en otros negocios…"}</p>
+        <p className="font-medium">Buscando en otros negocios…</p>
         <p className="text-muted-foreground truncate">
-          {destination?.name ?? `${formatInteger(others.length)} negocios adicionales`}
+          {other?.name ?? `${formatInteger(others.length)} negocios adicionales`}
         </p>
       </div>
     </div>
@@ -112,7 +107,7 @@ export function CasheaWeeklyReportSummary({
   reconciliation,
   businesses,
   activeBusinessId,
-  transitionDuration,
+  isSearching,
   isMultiBusinessSearchEnabled,
   onToggleMultiBusinessSearch,
 }: CasheaWeeklyReportSummaryProps) {
@@ -148,7 +143,6 @@ export function CasheaWeeklyReportSummary({
       : `${formatInteger(counts.totalInReport)} órdenes coinciden`
     : `${formatInteger(matchingOrders)} de ${formatInteger(counts.totalInReport)} ${matchingOrders === 1 ? "coincide" : "órdenes coinciden"}`;
   const detail = getReconciliationDetail(reconciliation, matchingOrders);
-  const showSearchResults = isMultiBusinessSearchEnabled || transitionDuration !== null;
   const StatusIcon = showSuccess ? CircleCheck : CircleAlert;
   const hasDuplicates = counts.duplicateOrderNumber > 0;
 
@@ -187,22 +181,16 @@ export function CasheaWeeklyReportSummary({
             {formatCurrencyUSD(depositExpectedNetUsd)}
           </p>
         </div>
-        {(showSearch || showSearchResults) && (
+        {(showSearch || isMultiBusinessSearchEnabled) && (
           <section
             aria-label="Búsqueda en otros negocios"
             className={cn(
               "flex flex-wrap items-center justify-end gap-x-5 gap-y-2 text-xs @max-2xl:w-full",
-              showSearchResults && "order-2 w-full border-t pt-3",
+              isMultiBusinessSearchEnabled && "order-2 w-full border-t pt-3",
             )}
           >
-            {transitionDuration !== null ? (
-              <BusinessSearchStatus
-                key={isMultiBusinessSearchEnabled ? "search" : "return"}
-                businesses={businesses}
-                activeBusinessId={activeBusinessId}
-                returning={!isMultiBusinessSearchEnabled}
-                duration={transitionDuration}
-              />
+            {isSearching ? (
+              <BusinessSearchStatus businesses={businesses} activeBusinessId={activeBusinessId} />
             ) : showBreakdown ? (
               <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1 min-w-0 flex-auto motion-safe:duration-300">
                 <CasheaBusinessBreakdown groups={businessGroups} />
@@ -219,7 +207,7 @@ export function CasheaWeeklyReportSummary({
               onClick={() => onToggleMultiBusinessSearch(!isMultiBusinessSearchEnabled)}
             >
               {!isMultiBusinessSearchEnabled && <Search className="size-3.5" aria-hidden="true" />}
-              {isMultiBusinessSearchEnabled && transitionDuration !== null
+              {isSearching
                 ? "Cancelar"
                 : isMultiBusinessSearchEnabled
                   ? "Solo el negocio activo"

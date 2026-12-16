@@ -118,22 +118,15 @@ export function CashClosesPage() {
     setConfirmOpen(false);
   }
 
-  const handleConfirmClose = async () => {
+  const handleConfirmClose = () => {
     if (!canSave || closeMutation.isPending) return;
 
-    const promise = closeMutation.mutateAsync(undefined);
+    const promise = closeMutation.mutateAsync(undefined, { onSuccess: () => setConfirmOpen(false) });
     toast.promise(promise, {
       loading: update ? "Actualizando el cierre…" : "Cerrando el día…",
       success: update ? "Cierre actualizado" : "Día cerrado",
       error: update ? "No se pudo actualizar el cierre" : "No se pudo cerrar el día",
     });
-
-    try {
-      await promise;
-      setConfirmOpen(false);
-    } catch {
-      // El toast presenta el error y el diálogo sigue abierto para reintentar.
-    }
   };
 
   const isHistoryLoading = isLoading || unclosedQuery.isLoading;

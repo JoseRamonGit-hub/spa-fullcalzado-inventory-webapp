@@ -4,7 +4,7 @@ import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { useLogout } from "./useLogout";
 import { authService } from "@/services/authService";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import type { User } from "@/types";
+import type { SessionUser } from "@/types";
 import type { ReactNode } from "react";
 
 vi.mock("@/services/authService", () => ({
@@ -20,13 +20,18 @@ vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: mockNavigate }),
 }));
 
-const fakeUser: User = {
+const fakeUser: SessionUser = {
   id: "user-123",
+  permissions: ["operations.use"],
+  businessIds: ["business"],
+  is_active: true,
   email: "test@test.com",
   fullname: "Test User",
   role: "admin",
   created_at: "2026-01-01T00:00:00Z",
-} as User;
+  default_business_id: "business",
+  updated_at: null,
+};
 
 function createWrapper() {
   const testQueryClient = new QueryClient({

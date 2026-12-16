@@ -1,14 +1,8 @@
--- ============================================================================
--- TEST SUITE: multi_business_isolation
--- Requires the deterministic local seed.
--- ============================================================================
-
 BEGIN;
 
 SELECT plan(28);
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
--- Structural and backfill guarantees.
 SELECT is(
   (SELECT count(*)::int FROM public.businesses),
   2,
@@ -75,7 +69,6 @@ UPDATE public.users
 SET is_active = true
 WHERE id = 'a0000000-0000-0000-0000-000000000004';
 
--- Carlos is assigned only to Full Calzado.
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
 
@@ -185,7 +178,6 @@ SELECT throws_ok(
   'Employee cannot assign business access'
 );
 
--- Luis is assigned only to Zapatería Estilos.
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000004', true);
 
 SELECT is(
@@ -212,7 +204,6 @@ SELECT lives_ok(
   'Assigned employee can generate the Estilos cash close'
 );
 
--- Maria is an administrator and can switch between both businesses.
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 
 SELECT is(

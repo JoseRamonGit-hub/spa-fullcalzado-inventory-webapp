@@ -6,18 +6,13 @@ type BusinessState = {
   userId: string | null;
   activeBusinessId: string | null;
   selectedBusinessByUser: Record<string, string>;
-  hydratePreferredBusiness: (user: User) => string | null;
-  syncBusinessContext: (user: User, businesses: readonly Business[]) => void;
+  syncBusinessContext: (user: User, businessIds: readonly string[]) => void;
   setActiveBusiness: (businessId: string, businesses: readonly Business[]) => boolean;
   clear: () => void;
 };
 
-function resolvePreferredBusiness(
-  user: User,
-  businesses: readonly Business[],
-  persistedBusinessId: string | undefined,
-) {
-  const accessibleIds = new Set(businesses.map((business) => business.id));
+function resolvePreferredBusiness(user: User, businessIds: readonly string[], persistedBusinessId: string | undefined) {
+  const accessibleIds = new Set(businessIds);
 
   if (persistedBusinessId && accessibleIds.has(persistedBusinessId)) {
     return persistedBusinessId;
@@ -27,7 +22,7 @@ function resolvePreferredBusiness(
     return user.default_business_id;
   }
 
-  return businesses[0]?.id ?? null;
+  return businessIds[0] ?? null;
 }
 
 export const useBusinessStore = create<BusinessState>()(
@@ -37,25 +32,10 @@ export const useBusinessStore = create<BusinessState>()(
       activeBusinessId: null,
       selectedBusinessByUser: {},
 
-      hydratePreferredBusiness: (user) => {
-        const current = get();
-        const preferredBusinessId = current.selectedBusinessByUser[user.id] ?? user.default_business_id ?? null;
-        if (!preferredBusinessId) return null;
-
-        if (current.userId !== user.id || current.activeBusinessId !== preferredBusinessId) {
-          set({
-            userId: user.id,
-            activeBusinessId: preferredBusinessId,
-          });
-        }
-
-        return preferredBusinessId;
-      },
-
-      syncBusinessContext: (user, businesses) => {
+      syncBusinessContext: (user, businessIds) => {
         const current = get();
         const selectedBusinessByUser = current.selectedBusinessByUser;
-        const activeBusinessId = resolvePreferredBusiness(user, businesses, selectedBusinessByUser[user.id]);
+        const activeBusinessId = resolvePreferredBusiness(user, businessIds, selectedBusinessByUser[user.id]);
         const hasPersistedSelection = Object.prototype.hasOwnProperty.call(selectedBusinessByUser, user.id);
         const selectionChanged =
           activeBusinessId !== null ? selectedBusinessByUser[user.id] !== activeBusinessId : hasPersistedSelection;

@@ -8,7 +8,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { ProductSearchResult } from "@/components/product-search/types";
 import { useProductLookup } from "@/components/modals/shared/product-selection";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCan } from "@/features/auth/permissions";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
 
 const REQUIRED = "Requerido";
@@ -24,7 +24,7 @@ type UnifiedEntryFormProps = {
 
 export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: UnifiedEntryFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const canEditExistingProduct = useAuthStore((state) => state.user?.role === "admin");
+  const canEditExistingProduct = useCan("products.manage");
   const { getProductById } = useProductLookup();
   const [selectedProduct, setSelectedProduct] = useState<ProductSearchResult | null>(null);
   const [searchText, setSearchText] = useState("");

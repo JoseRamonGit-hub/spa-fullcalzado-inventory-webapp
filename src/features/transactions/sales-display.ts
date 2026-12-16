@@ -52,32 +52,24 @@ export function groupSaleRows(transactions: readonly TransactionWithRelations[])
   });
 }
 
-/** La Orden Cashea vigente (no anulada) de la Venta del Renglón; `null` si no es una Venta Cashea. */
 export function getActiveCasheaOrder(transaction: Pick<TransactionWithRelations, "sales">) {
   return transaction.sales?.cashea_orders.find((order) => order.status !== "voided") ?? null;
 }
 
 type AttachCasheaOrderSource = Pick<TransactionWithRelations, "sale_id" | "return_id" | "date" | "sales">;
 
-/**
- * «Asociar orden Cashea» se ofrece en los Renglones de una Venta sin Orden Cashea vigente ni anulada por
- * «Devolución del cliente»: al empleado solo si la venta es de hoy; al Administrador, de cualquier fecha.
- * La base de datos aplica la misma regla.
- */
 export function canAttachCasheaOrder(
   transaction: AttachCasheaOrderSource,
-  { isAdmin, today }: { isAdmin: boolean; today: string },
+  { canAttachPast, today }: { canAttachPast: boolean; today: string },
 ) {
   if (transaction.sale_id === null || transaction.return_id !== null) return false;
-  if (getActiveCasheaOrder(transaction)) return false;
   if (
     transaction.sales?.cashea_orders.some(
-      (order) => order.status === "voided" && order.void_reason === "customer_return",
+      (order) => order.status !== "voided" || order.void_reason === "customer_return",
     )
-  ) {
+  )
     return false;
-  }
-  return isAdmin || transaction.date === today;
+  return canAttachPast || transaction.date === today;
 }
 
 export type SaleSummarySource = Pick<
@@ -85,7 +77,6 @@ export type SaleSummarySource = Pick<
   "sale_id" | "return_id" | "quantity" | "price_usd" | "price_ves"
 >;
 export type ReturnSummarySource = Pick<ReturnWithRelations, "credit_usd" | "credit_ves">;
-/** Importes Cashea del resumen del cierre del día; no se recalculan en el cliente. */
 export type CasheaSummarySource = Pick<
   CashCloseSummary,
   "casheaReceivableUsd" | "casheaReceivableVes" | "casheaVoidedReturnUsd" | "casheaVoidedReturnVes"

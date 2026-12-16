@@ -65,7 +65,7 @@ describe("useSubmitSale", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    useAuthStore.setState({ user: mockUser });
+    useAuthStore.setState({ user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
     useBusinessStore.setState({ activeBusinessId: BUSINESS_ID });
   });
 

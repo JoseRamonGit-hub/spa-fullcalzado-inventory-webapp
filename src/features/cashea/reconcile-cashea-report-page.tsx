@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCan } from "@/features/auth/permissions";
+import { useState } from "react";
+import { hashKey } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,9 +27,6 @@ import { useCasheaReconciliationOrders } from "./hooks/useCasheaQueries";
 import type { CasheaWeeklyReportOrder, ParsedCasheaWeeklyReport } from "./parse-cashea-weekly-report";
 import { reconcileCasheaWeeklyReport } from "./reconcile-cashea-weekly-report";
 
-const BUSINESS_SEARCH_MIN_MS = 850;
-const BUSINESS_RETURN_MS = 550;
-
 type ReportWorkspaceProps = {
   activeBusinessId: string;
   report: ParsedCasheaWeeklyReport;
@@ -53,9 +52,8 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   const businessesQuery = useBusinesses();
   const businesses = businessesQuery.data ?? [];
   const [searchOtherBusinesses, setSearchOtherBusinesses] = useState(false);
-  const [transitionStartedAt, setTransitionStartedAt] = useState<number | null>(null);
   const [showDeposit, setShowDeposit] = useState(false);
-  const [review, setReview] = useState<{ snapshot: string; keys: CasheaAdjustmentKey[] }>();
+  const [review, setReview] = useState<{ ordersKey: string; keys: CasheaAdjustmentKey[] }>();
   const [adjustmentNote, setAdjustmentNote] = useState("");
   const [draft, setDraft] = useState<CasheaDepositDraft>();
   const adjustDialog = useDialogTarget<{
@@ -72,57 +70,27 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   });
   const isPending = businessesQuery.isPending || orderQueries.some((query) => query.isPending);
   const isFetching = businessesQuery.isFetching || orderQueries.some((query) => query.isFetching);
-  const isSearching = searchOtherBusinesses && transitionStartedAt !== null;
-  const transitionDuration = searchOtherBusinesses ? BUSINESS_SEARCH_MIN_MS : BUSINESS_RETURN_MS;
-
-  useEffect(() => {
-    if (transitionStartedAt === null || (isSearching && (isFetching || isPending))) return;
-    const remaining = transitionDuration - (Date.now() - transitionStartedAt);
-    const timer = window.setTimeout(() => setTransitionStartedAt(null), Math.max(0, remaining));
-    return () => window.clearTimeout(timer);
-  }, [transitionStartedAt, transitionDuration, isSearching, isFetching, isPending]);
+  const isSearching = searchOtherBusinesses && orderQueries.some((query) => query.isPending);
 
   function toggleBusinessSearch(enabled: boolean) {
     setReview(undefined);
     setSearchOtherBusinesses(enabled);
-    setTransitionStartedAt(isSearching ? null : Date.now());
   }
 
-  // Keep the active report visible until the other businesses can be shown together.
   const visibleQueries = businessIds
     .map((id, index) => [id, orderQueries[index]] as const)
     .filter(([id]) => !isSearching || id === activeBusinessId);
   const hasError = businessesQuery.isError || visibleQueries.some(([, query]) => query.isError);
   const activeBusiness = businessesById.get(activeBusinessId);
   const hasCompleteData = activeBusiness && visibleQueries.every(([, query]) => query.data !== undefined);
-  // A refresh can change a business's share, even if the report itself hasn't changed.
-  const snapshot = JSON.stringify(
-    visibleQueries.map(([id, query]) => [
-      id,
-      query.data?.map((o) => [
-        o.id,
-        o.status,
-        o.sale_date,
-        o.order_number,
-        o.total_usd,
-        o.paid_today_usd,
-        o.financed_usd,
-        o.initial_coupon_usd,
-        o.service_fee_pct,
-        o.advance_fee_pct,
-        o.iva_pct,
-        o.islr_pct,
-        o.expected_net_usd,
-        o.deposit_id,
-      ]),
-    ]),
-  );
-  const staleReview = review && review.keys.length > 0 && review.snapshot !== snapshot;
+  const ordersByBusiness = new Map(visibleQueries.map(([id, query]) => [id, query.data ?? []]));
+  const ordersKey = hashKey([...ordersByBusiness]);
+  const staleReview = review && review.keys.length > 0 && review.ordersKey !== ordersKey;
   const reconciliation = hasCompleteData
     ? reconcileCasheaWeeklyReport({
         report,
         selectedAdjustments: staleReview ? [] : review?.keys,
-        ordersByBusiness: new Map(visibleQueries.map(([id, query]) => [id, query.data ?? []])),
+        ordersByBusiness,
         activeBusinessId,
         businessesById,
       })
@@ -195,7 +163,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                 reconciliation={reconciliation}
                 businesses={businesses}
                 activeBusinessId={activeBusinessId}
-                transitionDuration={transitionStartedAt !== null ? transitionDuration : null}
+                isSearching={isSearching}
                 isMultiBusinessSearchEnabled={searchOtherBusinesses}
                 onToggleMultiBusinessSearch={toggleBusinessSearch}
               />
@@ -209,7 +177,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                   reconciliation={reconciliation}
                   note={adjustmentNote}
                   onNoteChange={setAdjustmentNote}
-                  onChange={(keys) => setReview({ keys, snapshot })}
+                  onChange={(keys) => setReview({ keys, ordersKey })}
                   disabled={isSearching || isFetching || hasError}
                 />
               )}
@@ -255,9 +223,11 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
 }
 
 export function ReconcileCasheaReportPage() {
+  const canManageCashea = useCan("cashea.manage");
   const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
   const [report, setReport] = useState<ParsedCasheaWeeklyReport | null>(null);
 
+  if (!canManageCashea) return null;
   return (
     <section className="bg-background flex min-h-0 flex-1 flex-col">
       <ReportHeader />

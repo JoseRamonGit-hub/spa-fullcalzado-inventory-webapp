@@ -79,9 +79,9 @@ describe("canAttachCasheaOrder", () => {
   };
 
   it("permite asociar al empleado solo ventas de hoy y al administrador cualquier fecha", () => {
-    expect(canAttachCasheaOrder(baseSale, { isAdmin: false, today })).toBe(true);
-    expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { isAdmin: false, today })).toBe(false);
-    expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { isAdmin: true, today })).toBe(true);
+    expect(canAttachCasheaOrder(baseSale, { canAttachPast: false, today })).toBe(true);
+    expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { canAttachPast: false, today })).toBe(false);
+    expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { canAttachPast: true, today })).toBe(true);
   });
 
   it("rechaza renglones heredados, cambios y ventas con orden vigente, permite reasociar tras error de registro y bloquea tras devolución del cliente", () => {
@@ -96,28 +96,28 @@ describe("canAttachCasheaOrder", () => {
       void_reason,
     });
 
-    expect(canAttachCasheaOrder({ ...baseSale, sale_id: null }, { isAdmin: true, today })).toBe(false);
-    expect(canAttachCasheaOrder({ ...baseSale, return_id: "ret-1" }, { isAdmin: true, today })).toBe(false);
+    expect(canAttachCasheaOrder({ ...baseSale, sale_id: null }, { canAttachPast: true, today })).toBe(false);
+    expect(canAttachCasheaOrder({ ...baseSale, return_id: "ret-1" }, { canAttachPast: true, today })).toBe(false);
     expect(
       canAttachCasheaOrder(
         withOrders([{ id: "ord-1", order_number: "6400685", status: "pending", void_reason: null }]),
-        { isAdmin: true, today },
+        { canAttachPast: true, today },
       ),
     ).toBe(false);
 
     const afterErrorToday = withOrders([voidedOrder("registration_error")]);
     const afterErrorPast = withOrders([voidedOrder("registration_error")], "2026-11-23");
-    expect(canAttachCasheaOrder(afterErrorToday, { isAdmin: false, today })).toBe(true);
-    expect(canAttachCasheaOrder(afterErrorPast, { isAdmin: false, today })).toBe(false);
-    expect(canAttachCasheaOrder(afterErrorPast, { isAdmin: true, today })).toBe(true);
+    expect(canAttachCasheaOrder(afterErrorToday, { canAttachPast: false, today })).toBe(true);
+    expect(canAttachCasheaOrder(afterErrorPast, { canAttachPast: false, today })).toBe(false);
+    expect(canAttachCasheaOrder(afterErrorPast, { canAttachPast: true, today })).toBe(true);
 
     const afterReturn = withOrders([voidedOrder("customer_return")]);
-    expect(canAttachCasheaOrder(afterReturn, { isAdmin: false, today })).toBe(false);
-    expect(canAttachCasheaOrder(afterReturn, { isAdmin: true, today })).toBe(false);
+    expect(canAttachCasheaOrder(afterReturn, { canAttachPast: false, today })).toBe(false);
+    expect(canAttachCasheaOrder(afterReturn, { canAttachPast: true, today })).toBe(false);
     expect(
       canAttachCasheaOrder(
         withOrders([voidedOrder("registration_error", "ord-1"), voidedOrder("customer_return", "ord-2")]),
-        { isAdmin: true, today },
+        { canAttachPast: true, today },
       ),
     ).toBe(false);
   });

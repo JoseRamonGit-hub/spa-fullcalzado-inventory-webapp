@@ -28,7 +28,7 @@ type InventoryColumnsOptions = {
   exchangeRate?: number;
   isExchangeRateLoading: boolean;
   isExchangeRateError: boolean;
-  isAdmin: boolean;
+  canManageProducts: boolean;
   showStagnantDays: boolean;
 };
 
@@ -62,7 +62,7 @@ export function getColumns({
   exchangeRate,
   isExchangeRateLoading,
   isExchangeRateError,
-  isAdmin,
+  canManageProducts,
   showStagnantDays,
 }: InventoryColumnsOptions) {
   const columns = columnHelper.columns([
@@ -135,7 +135,7 @@ export function getColumns({
     );
   }
 
-  if (isAdmin) {
+  if (canManageProducts) {
     columns.push(
       columnHelper.display({
         id: "actions",
