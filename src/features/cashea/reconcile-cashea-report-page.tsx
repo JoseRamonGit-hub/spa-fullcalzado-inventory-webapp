@@ -9,8 +9,9 @@ import { BusinessModuleTitle } from "@/features/business/components/business-mod
 import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
-import type { CasheaAdjustmentKey, CasheaOrder } from "@/types";
+import type { CasheaAdjustmentKey } from "@/types";
 import { formatCompactCalendarRange } from "@/utils/formatters";
+import type { PendingIndividualOrder } from "./cashea-order-actions";
 import type { CasheaDepositDraft } from "./cashea-deposit-draft";
 import { AdjustCasheaOrderDialog } from "./components/adjust-cashea-order-dialog";
 import { CasheaDialogError } from "./components/cashea-dialog-summary";
@@ -57,7 +58,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
   const [adjustmentNote, setAdjustmentNote] = useState("");
   const [draft, setDraft] = useState<CasheaDepositDraft>();
   const adjustDialog = useDialogTarget<{
-    order: CasheaOrder;
+    order: PendingIndividualOrder;
     businessId: string;
     reportOrder?: CasheaWeeklyReportOrder;
   }>();

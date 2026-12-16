@@ -7,6 +7,7 @@ import { DataTableColumnHeader } from "@/components/ui/data-table-column-header"
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateTime } from "@/utils/formatters";
+import { SplitReturnOutcome } from "./components/split-return-outcome";
 import { getReturnMovementTotals, getReturnOutcome } from "./return-display";
 
 const columnHelper = createColumnHelper<DataTableFeatures, ReturnWithRelations>();
@@ -40,6 +41,7 @@ function MovementTotals({ record }: { record: ReturnWithRelations }) {
 
 function Outcome({ record }: { record: ReturnWithRelations }) {
   const outcome = getReturnOutcome(record);
+  if (outcome.vesAction) return <SplitReturnOutcome outcome={outcome} />;
 
   return (
     <div className="flex items-center gap-x-2">

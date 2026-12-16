@@ -10,17 +10,13 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "./cashea-filters";
+import { canCollectOrder, getCasheaOrderActions, type CasheaOrderActions } from "./cashea-order-actions";
 import { getCasheaOrderPlanUsd, getCasheaSaleTimestamp } from "./cashea-receivables";
 import { CasheaInvoiceNumber, CasheaOrderNumber, CasheaOrderStatusBadge } from "./components/cashea-order-primitives";
 
-export type CasheaTableMeta = {
+export type CasheaTableMeta = CasheaOrderActions & {
   selectedOrderIds: ReadonlySet<string>;
   onSelectOrders: (orders: CasheaOrder[], selected: boolean) => void;
-  onCollectOrder: (order: CasheaOrder) => void;
-  onAdjustOrder: (order: CasheaOrder) => void;
-  onReturnOrder: (order: CasheaOrder) => void;
-  onVoidOrder: (order: CasheaOrder) => void;
-  onRevertDeposit: (order: CasheaOrder) => void;
 };
 
 const columnHelper = createColumnHelper<DataTableFeatures, CasheaOrder>();
@@ -46,7 +42,7 @@ export function casheaRowClassName(row: Row<DataTableFeatures, CasheaOrder>, ind
     newWeek && "[&>td]:border-foreground/30 [&>td]:border-t-2",
     order.status === "collected" &&
       "text-muted-foreground bg-muted/40 [&_.product-code]:text-muted-foreground [&_.data-value]:font-normal",
-    order.status === "pending" &&
+    canCollectOrder(order) &&
       getCasheaTableMeta(table)?.selectedOrderIds.has(row.id) &&
       "bg-primary/5 hover:bg-primary/8",
   );
@@ -103,7 +99,7 @@ const selectColumn = columnHelper.display({
     const pendingOrders = table
       .getCoreRowModel()
       .rows.map((row) => row.original)
-      .filter((order) => order.status === "pending");
+      .filter(canCollectOrder);
     const selectedCount = pendingOrders.filter((order) => meta.selectedOrderIds.has(order.id)).length;
     const allSelected = pendingOrders.length > 0 && selectedCount === pendingOrders.length;
 
@@ -119,7 +115,7 @@ const selectColumn = columnHelper.display({
   cell: ({ row, table }) => {
     const meta = getCasheaTableMeta(table);
     const order = row.original;
-    if (!meta || order.status !== "pending") return null;
+    if (!meta || !canCollectOrder(order)) return null;
 
     return (
       <Checkbox
@@ -203,7 +199,7 @@ const actionsColumn = columnHelper.display({
   cell: ({ row, table }) => {
     const order = row.original;
     const meta = getCasheaTableMeta(table);
-    if (!meta || order.status === "voided") return null;
+    if (!meta) return null;
 
     return <OrderActions order={order} meta={meta} />;
   },
@@ -222,11 +218,14 @@ export function getCasheaColumns({ canManageCashea }: CasheaColumnsOptions) {
 }
 
 function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMeta }) {
+  const available = getCasheaOrderActions(order);
+  if (!available) return null;
+  const { canRevertDeposit, individualOrder } = available;
   const orderLabel = `orden Cashea ${order.order_number}`;
 
   return (
     <div className="flex items-center justify-center gap-1">
-      {order.status === "collected" ? (
+      {canRevertDeposit ? (
         <Button
           variant="ghost"
           size="icon-xs"
@@ -249,7 +248,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
           >
             <Check aria-hidden="true" />
           </Button>
-          {order.sale_id && (
+          {individualOrder && (
             <>
               <Button
                 variant="ghost"
@@ -257,7 +256,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
                 className="text-muted-foreground hover:text-primary"
                 aria-label={`Ajustar ${orderLabel}`}
                 title="Ajustar orden"
-                onClick={() => meta.onAdjustOrder(order)}
+                onClick={() => meta.onAdjustOrder(individualOrder)}
               >
                 <Pencil aria-hidden="true" />
               </Button>
@@ -267,7 +266,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
                 className="text-muted-foreground hover:text-primary"
                 aria-label={`Devolución / Cambio de la ${orderLabel}`}
                 title="Devolución / Cambio"
-                onClick={() => meta.onReturnOrder(order)}
+                onClick={() => meta.onReturnOrder(individualOrder)}
               >
                 <IterationCcw aria-hidden="true" />
               </Button>
@@ -278,7 +277,7 @@ function OrderActions({ order, meta }: { order: CasheaOrder; meta: CasheaTableMe
                 className="text-muted-foreground hover:text-destructive"
                 aria-label={`Anular ${orderLabel}`}
                 title="Anular orden"
-                onClick={() => meta.onVoidOrder(order)}
+                onClick={() => meta.onVoidOrder(individualOrder)}
               >
                 <Ban aria-hidden="true" />
               </Button>

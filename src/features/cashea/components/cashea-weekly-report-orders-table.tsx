@@ -13,6 +13,7 @@ import {
   type ReconciledCasheaOrderStatus,
   type ReconciledReportOrderRow,
 } from "../reconcile-cashea-weekly-report";
+import { isPendingIndividualOrder, type PendingIndividualOrder } from "../cashea-order-actions";
 import { CasheaDetails } from "./cashea-details";
 import { CasheaBusinessLabel, CasheaInvoiceNumber, CasheaOrderNumber } from "./cashea-order-primitives";
 
@@ -21,7 +22,7 @@ type CasheaWeeklyReportOrdersTableProps = {
   activeBusinessId: string | null;
   showBusinessColumn: boolean;
   onAdjustOrder: (target: {
-    order: CasheaOrder;
+    order: PendingIndividualOrder;
     businessId: string;
     reportOrder?: ReconciledReportOrderRow["reportOrder"];
   }) => void;
@@ -135,7 +136,9 @@ export function CasheaWeeklyReportOrdersTable(props: CasheaWeeklyReportOrdersTab
                     )}
                   </TableCell>
                   <TableCell className={actionClass}>
-                    <AdjustButton order={appOrder} businessId={business.id} onAdjustOrder={props.onAdjustOrder} />
+                    {isPendingIndividualOrder(appOrder) && (
+                      <AdjustButton order={appOrder} businessId={business.id} onAdjustOrder={props.onAdjustOrder} />
+                    )}
                     {business.id === props.activeBusinessId && <OrderLink order={appOrder} />}
                   </TableCell>
                   <TableCell className="[overflow-wrap:anywhere] whitespace-normal @max-3xl/report:col-span-full">
@@ -202,12 +205,11 @@ function AdjustButton({
   reportOrder,
   onAdjustOrder,
 }: {
-  order: CasheaOrder;
+  order: PendingIndividualOrder;
   businessId: string;
   reportOrder?: ReconciledReportOrderRow["reportOrder"];
   onAdjustOrder: CasheaWeeklyReportOrdersTableProps["onAdjustOrder"];
 }) {
-  if (!order.sale_id) return null;
   return (
     <Button
       type="button"
@@ -233,7 +235,7 @@ function ReportOrders({
 }) {
   const showActions = rows.some(
     ({ appOrder, business }) =>
-      appOrder && business && (appOrder.status === "pending" || business.id === activeBusinessId),
+      appOrder && business && (isPendingIndividualOrder(appOrder) || business.id === activeBusinessId),
   );
   const showBusinesses = showBusinessColumn && rows.some((row) => row.business || row.duplicateBusinesses.length);
   return (
@@ -285,7 +287,7 @@ function ReportOrders({
               )}
               {showActions && (
                 <TableCell className={cn(actionClass, "@max-3xl/report:empty:hidden")}>
-                  {appOrder?.status === "pending" && appOrder.sale_id && business ? (
+                  {appOrder && business && isPendingIndividualOrder(appOrder) ? (
                     <AdjustButton
                       order={appOrder}
                       businessId={business.id}

@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { useAppForm } from "@/hooks/form";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
-import type { CasheaOrder, CasheaVoidReason } from "@/types";
+import type { CasheaVoidReason } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
+import type { PendingIndividualOrder } from "../cashea-order-actions";
 import { requiredFieldOptions } from "@/utils/form-validators";
 import { casheaVoidReasonLabels } from "../cashea-constants";
 import { useVoidCasheaOrder } from "../hooks/useCasheaMutations";
@@ -33,8 +34,8 @@ const reasonOptions = [
 type VoidCasheaOrderDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  order: CasheaOrder;
-  onStartReturn: (order: CasheaOrder) => void;
+  order: PendingIndividualOrder;
+  onStartReturn: (order: PendingIndividualOrder) => void;
   onVoided?: (orderId: string) => void;
 };
 

@@ -23,6 +23,7 @@ import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { CasheaOrder, CasheaReturnMode } from "@/types";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend, formatInteger } from "@/utils/formatters";
+import type { PendingIndividualOrder } from "../cashea-order-actions";
 import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
 import {
   addProductToCasheaReturnItems,
@@ -111,7 +112,7 @@ export type CasheaReturnCompletedInfo = {
 type CasheaReturnDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  order: CasheaOrder;
+  order: PendingIndividualOrder;
   initialOrderStatus?: CasheaReturnOrderStatus;
   onCompleted?: (info: CasheaReturnCompletedInfo) => void;
 };
@@ -160,19 +161,13 @@ function OrderContextStrip({ order, isLiveOrder }: { order: CasheaOrder; isLiveO
   );
 }
 
-export function CasheaReturnDialog(props: CasheaReturnDialogProps) {
-  const { sale_id } = props.order;
-  if (!sale_id) return null;
-  return <IndividualCasheaReturnDialog {...props} order={{ ...props.order, sale_id }} />;
-}
-
-function IndividualCasheaReturnDialog({
+export function CasheaReturnDialog({
   isOpen,
   onOpenChange,
   order,
   initialOrderStatus,
   onCompleted,
-}: CasheaReturnDialogProps & { order: CasheaOrder & { sale_id: string } }) {
+}: CasheaReturnDialogProps) {
   const noteId = useId();
   const today = formatDateForBackend(new Date());
 

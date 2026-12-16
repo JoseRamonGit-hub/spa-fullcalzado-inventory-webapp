@@ -49,6 +49,7 @@ vi.mock("@/features/cashea/hooks/useCasheaQueries", () => ({
 
 const figures: CashCloseFigures = {
   billedOperations: 4,
+  hasExactOperationCount: true,
   units: 4,
   returnsCount: 2,
   billed: { usd: 189, ves: 15120 },
@@ -136,7 +137,7 @@ const destinations = {
 
 it.each([
   ["Ventas · 2 ventas", "/transactions", { from: date, to: date }, date, figures],
-  ["Ventas", "/transactions", { from: date, to: date }, date, figures, false],
+  ["Ventas", "/transactions", { from: date, to: date }, date, { ...figures, hasExactOperationCount: false }],
   ["Ventas", "/transactions", { from: date, to: date }, date, { ...figures, billedOperations: 2, units: 2 }],
   ["1 cambio", "/returns", { from: date, to: date, type: "exchange", closedAt }, date, figures],
   ["1 devolución", "/returns", { from: date, to: date, type: "refund", closedAt }, date, figures],
@@ -154,49 +155,39 @@ it.each([
     "2026-11-10",
     { ...figures, casheaReceivable: { usd: 0, ves: 0 }, casheaVoidedReturn: { usd: 40, ves: 3200 } },
   ],
-] as const)(
-  "enlaza %s a %s desde el cierre guardado",
-  async (label, path, search, ledgerDate, totals, hasExactOperationCount: boolean = true) => {
-    const root = createRootRoute();
-    const ledger = createRoute({
-      getParentRoute: () => root,
-      path: "/",
-      component: () => (
-        <TooltipProvider>
-          <CashCloseLedgerTable
-            figures={totals}
-            date={ledgerDate}
-            closedAt={closedAt}
-            title="Cuadre"
-            density="compact"
-            hasExactOperationCount={hasExactOperationCount}
-          />
-        </TooltipProvider>
-      ),
-    });
-    const destination = createRoute({
-      getParentRoute: () => root,
-      path,
-      validateSearch: destinations[path].options.validateSearch,
-      component: () => <h1>Movimientos del cierre</h1>,
-    });
-    const router = createRouter({
-      routeTree: root.addChildren([ledger, destination]),
-      history: createMemoryHistory({ initialEntries: ["/"] }),
-    });
-    await router.load();
-    await act(async () => {
-      render(<RouterProvider router={router} />);
-    });
+] as const)("enlaza %s a %s desde el cierre guardado", async (label, path, search, ledgerDate, totals) => {
+  const root = createRootRoute();
+  const ledger = createRoute({
+    getParentRoute: () => root,
+    path: "/",
+    component: () => (
+      <TooltipProvider>
+        <CashCloseLedgerTable figures={totals} date={ledgerDate} closedAt={closedAt} title="Cuadre" density="compact" />
+      </TooltipProvider>
+    ),
+  });
+  const destination = createRoute({
+    getParentRoute: () => root,
+    path,
+    validateSearch: destinations[path].options.validateSearch,
+    component: () => <h1>Movimientos del cierre</h1>,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([ledger, destination]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await router.load();
+  await act(async () => {
+    render(<RouterProvider router={router} />);
+  });
 
-    const link = screen.getByRole("link", { name: label });
-    const row = link.closest("tr")!;
-    expect(within(row).getAllByRole("cell")[label === "Ventas" ? 0 : 1]).toContainElement(link);
-    expect(within(row).queryByText(/0 ventas/)).not.toBeInTheDocument();
-    expect(link.closest("button")).toBeNull();
-    fireEvent.click(link);
-    expect(await screen.findByRole("heading", { name: "Movimientos del cierre" })).toBeInTheDocument();
-    expect(router.state.location).toMatchObject({ pathname: path, search });
-    expect(router.state.matches.at(-1)?.search).toMatchObject(search);
-  },
-);
+  const link = screen.getByRole("link", { name: label });
+  const row = link.closest("tr")!;
+  expect(within(row).getAllByRole("cell")[label === "Ventas" ? 0 : 1]).toContainElement(link);
+  expect(within(row).queryByText(/0 ventas/)).not.toBeInTheDocument();
+  expect(link.closest("button")).toBeNull();
+  fireEvent.click(link);
+  expect(await screen.findByRole("heading", { name: "Movimientos del cierre" })).toBeInTheDocument();
+  expect(router.state.location).toMatchObject({ pathname: path, search });
+  expect(router.state.matches.at(-1)?.search).toMatchObject(search);
+});

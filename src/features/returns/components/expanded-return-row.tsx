@@ -13,6 +13,7 @@ import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-pri
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
 import { getCasheaReturnCredit, getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
+import { SplitReturnOutcome } from "./split-return-outcome";
 
 const RELATED_LINK_CLASS_NAME =
   "text-primary inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline";
@@ -136,8 +137,14 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                 </SummaryCell>
 
                 <SummaryCell label="Resultado">
-                  <p className="text-foreground mt-1 text-xs font-medium">{outcome.label}</p>
-                  <CurrencyPair usd={outcome.usd} ves={outcome.ves} className={outcome.className} />
+                  {outcome.vesAction ? (
+                    <SplitReturnOutcome outcome={outcome} />
+                  ) : (
+                    <>
+                      <p className="text-foreground mt-1 text-xs font-medium">{outcome.label}</p>
+                      <CurrencyPair usd={outcome.usd} ves={outcome.ves} className={outcome.className} />
+                    </>
+                  )}
                 </SummaryCell>
 
                 <SummaryCell label="Tasa aplicada">

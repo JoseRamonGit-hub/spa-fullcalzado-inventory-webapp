@@ -10,7 +10,7 @@ import type {
   Transaction,
 } from "@/types";
 import { shiftCalendarDate } from "@/utils/formatters";
-import { roundCents } from "@/utils/money";
+import { convertUsdToVes, roundCents } from "@/utils/money";
 
 export type Money = { usd: number; ves: number };
 
@@ -21,6 +21,7 @@ export function formatLedgerAmount(value: number, format: (amount: number) => st
 
 export type CashCloseFigures = {
   billedOperations: number;
+  hasExactOperationCount: boolean;
   units: number;
   returnsCount: number;
   billed: Money;
@@ -34,13 +35,13 @@ type LedgerReturn = Pick<Return, "type" | "credit_usd" | "credit_ves"> & {
   transactions: Pick<Transaction, "quantity" | "total_usd" | "total_ves">[];
 };
 
-export type ExchangeBreakdown = { count: number; units: number; delivered: Money; credit: Money };
+type ExchangeBreakdown = { count: number; units: number; delivered: Money; credit: Money };
 type LedgerCasheaOrder = Pick<CasheaOrder, "sale_id" | "paid_today_usd" | "financed_usd" | "exchange_rate"> & {
   initial_coupon_usd?: number;
   sale: { transactions: LedgerReturn["transactions"] } | null;
 };
 
-export type CasheaBreakdown = { count: number; units: number; billed: Money; initial: Money };
+type CasheaBreakdown = { count: number; units: number; billed: Money; initial: Money };
 export type LedgerLineId = "sales" | "sales-and-exchanges" | "exchanges" | "returns" | "cashea";
 
 export type LedgerDetail = {
@@ -50,15 +51,19 @@ export type LedgerDetail = {
   help?: string;
 };
 
+export type LedgerMovement =
+  | { kind: "cashea"; count: number }
+  | { kind: "returns"; count: number; type?: Return["type"] };
+
 export type LedgerLine = {
   id: LedgerLineId;
   label: string;
   amount: Money;
+  sales?: { count: number; units: number };
+  movement?: LedgerMovement;
   details?: LedgerDetail[];
 };
 
-const toVes = (usd: number, exchangeRate: number) =>
-  Math.round((Math.round(usd * 100) * Math.round(exchangeRate * 10_000)) / 10_000) / 100;
 const CASHEA_VOIDED_RETURN_HELP =
   "La devolución restó el crédito completo, pero de caja solo salió lo cobrado en tienda.";
 
@@ -67,6 +72,7 @@ const isZero = (money: Money) => roundCents(money.usd) === 0 && roundCents(money
 export function getSummaryFigures(summary: CashCloseSummary): CashCloseFigures {
   return {
     billedOperations: summary.billedOperations,
+    hasExactOperationCount: true,
     units: summary.units,
     returnsCount: summary.returnsCount,
     billed: { usd: summary.totalUsd, ves: summary.totalVes },
@@ -75,10 +81,6 @@ export function getSummaryFigures(summary: CashCloseSummary): CashCloseFigures {
     casheaVoidedReturn: { usd: summary.casheaVoidedReturnUsd, ves: summary.casheaVoidedReturnVes },
     produced: { usd: summary.netUsd, ves: summary.netVes },
   };
-}
-
-export function getCashCloseBilledOperations(cashClose: CashClose) {
-  return cashClose.total_billed_operations ?? cashClose.total_transactions;
 }
 
 export function getCashCloseFigures(cashClose: CashClose): CashCloseFigures {
@@ -91,7 +93,8 @@ export function getCashCloseFigures(cashClose: CashClose): CashCloseFigures {
   const produced = { usd: cashClose.total_usd, ves: cashClose.total_ves };
 
   return {
-    billedOperations: getCashCloseBilledOperations(cashClose),
+    billedOperations: cashClose.total_billed_operations ?? cashClose.total_transactions,
+    hasExactOperationCount: cashClose.total_billed_operations != null,
     units: cashClose.total_units_sold,
     returnsCount: cashClose.total_returns,
     billed: {
@@ -124,9 +127,9 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     const initialUsd = roundCents(order.paid_today_usd);
     const orderReceivableUsd = getCasheaReceivableUsd(order);
     breakdown.initial.usd += initialUsd;
-    breakdown.initial.ves += toVes(initialUsd, order.exchange_rate);
+    breakdown.initial.ves += convertUsdToVes(initialUsd, order.exchange_rate);
     financed.usd += orderReceivableUsd;
-    financed.ves += toVes(orderReceivableUsd, order.exchange_rate);
+    financed.ves += convertUsdToVes(orderReceivableUsd, order.exchange_rate);
     for (const item of items) {
       breakdown.units += item.quantity;
     }
@@ -139,10 +142,7 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
   return breakdown;
 }
 
-export function getExchangeBreakdown(
-  figures: CashCloseFigures,
-  records?: LedgerReturn[],
-): ExchangeBreakdown | undefined {
+function getExchangeBreakdown(figures: CashCloseFigures, records?: LedgerReturn[]): ExchangeBreakdown | undefined {
   const exchanges = { count: 0, units: 0, delivered: { ...zero }, credit: { ...zero } };
   if (figures.returnsCount === 0 && isZero(figures.returnsCredit)) return exchanges;
   if (!records || records.length !== figures.returnsCount) return undefined;
@@ -163,21 +163,34 @@ export function getExchangeBreakdown(
   return isZero(subtract(totalCredit, figures.returnsCredit)) ? exchanges : undefined;
 }
 
-export function getLedgerLines(
+export function buildCashCloseLedger(
   figures: CashCloseFigures,
-  exchanges?: ExchangeBreakdown,
-  cashea?: CasheaBreakdown,
-): LedgerLine[] {
-  const lines: LedgerLine[] = [];
+  date: string,
+  returns?: LedgerReturn[],
+  orders?: (LedgerCasheaOrder & Pick<CasheaOrder, "sale_date">)[],
+) {
+  const exchanges = getExchangeBreakdown(figures, returns);
+  const cashea = getCasheaBreakdown(
+    figures.casheaReceivable,
+    orders?.filter((order) => order.sale_date === date),
+  );
+  const count = figures.billedOperations - (cashea?.count ?? 0) - (exchanges?.count ?? 0);
+  const units = figures.units - (cashea?.units ?? 0) - (exchanges?.units ?? 0);
   const billed = subtract(figures.billed, cashea?.billed ?? zero);
+  const salesLabel = cashea ? "Ventas" : "Ventas con y sin Cashea";
+  const combinedLabel = cashea?.count ? "Ventas y cambios sin Cashea" : "Ventas y cambios";
+  const lines: LedgerLine[] = [
+    {
+      id: exchanges ? "sales" : "sales-and-exchanges",
+      label: exchanges ? salesLabel : combinedLabel,
+      amount: subtract(billed, exchanges?.delivered ?? zero),
+      sales: figures.hasExactOperationCount && count > 0 ? { count, units } : undefined,
+    },
+  ];
   if (exchanges) {
     lines.push({
-      id: "sales",
-      label: cashea ? "Ventas" : "Ventas con y sin Cashea",
-      amount: subtract(billed, exchanges.delivered),
-    });
-    lines.push({
       id: "exchanges",
+      movement: { kind: "returns", count: exchanges.count, type: "exchange" },
       label: "Cambios",
       amount: subtract(exchanges.delivered, exchanges.credit),
       details:
@@ -188,25 +201,19 @@ export function getLedgerLines(
             ]
           : undefined,
     });
-    lines.push({ id: "returns", label: "Devoluciones", amount: subtract(exchanges.credit, figures.returnsCredit) });
-  } else {
-    lines.push({
-      id: "sales-and-exchanges",
-      label: cashea?.count ? "Ventas y cambios sin Cashea" : "Ventas y cambios",
-      amount: billed,
-    });
-    lines.push({
-      id: "returns",
-      label: "Crédito por cambios y devoluciones",
-      amount: subtract(zero, figures.returnsCredit),
-    });
   }
-  lines.push(getCasheaLine(figures, cashea));
+  lines.push({
+    id: "returns",
+    label: exchanges ? "Devoluciones" : "Crédito por cambios y devoluciones",
+    amount: subtract(exchanges?.credit ?? zero, figures.returnsCredit),
+    movement: { kind: "returns", count: figures.returnsCount - (exchanges?.count ?? 0), type: exchanges && "refund" },
+  });
+  lines.push(getCasheaLine(figures, orders?.length ?? 0, cashea));
 
-  return lines;
+  return { lines, hasCasheaBreakdown: !!cashea, hasExchangeBreakdown: !!exchanges };
 }
 
-function getCasheaLine(figures: CashCloseFigures, cashea?: CasheaBreakdown): LedgerLine {
+function getCasheaLine(figures: CashCloseFigures, orderCount: number, cashea?: CasheaBreakdown): LedgerLine {
   const { casheaReceivable, casheaVoidedReturn } = figures;
   const details: LedgerDetail[] = [];
   if (cashea?.count) {
@@ -229,15 +236,14 @@ function getCasheaLine(figures: CashCloseFigures, cashea?: CasheaBreakdown): Led
 
   return {
     id: "cashea",
+    movement: { kind: "cashea", count: orderCount },
     label: "Cashea",
     amount: add(subtract(cashea?.billed ?? zero, casheaReceivable), casheaVoidedReturn),
     details: details.length > 0 ? details : undefined,
   };
 }
 
-export function isLedgerAmountZero(amount: Money) {
-  return isZero(amount);
-}
+export { isZero as isLedgerAmountZero };
 
 type HistoryRowBase = {
   id: string;

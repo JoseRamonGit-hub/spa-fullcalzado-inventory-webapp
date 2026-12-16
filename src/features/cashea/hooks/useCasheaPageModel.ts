@@ -4,6 +4,7 @@ import { Route } from "@/routes/_app/receivables/cashea";
 import type { CalendarDateRange, CasheaOrder, CasheaOrdersFilter } from "@/types";
 import { formatCalendarDateString } from "@/utils/formatters";
 import { casheaOrderStatusLabels, DEFAULT_CASHEA_STATUS_FILTER, type CasheaStatusFilter } from "../cashea-constants";
+import { canCollectOrder } from "../cashea-order-actions";
 import { resolveCasheaOrdersFilter, searchCasheaOrders } from "../cashea-filters";
 import { sumCasheaOrders, summarizePendingCasheaOrders } from "../cashea-receivables";
 import {
@@ -100,7 +101,7 @@ export function useCasheaPageModel() {
   const totalSalesUsd = tableQuery.isPending || tableError ? null : sumCasheaOrders(visibleOrders).totalUsd;
 
   const [selectedOrderIds, setSelectedOrderIds] = useState<ReadonlySet<string>>(new Set());
-  const selectedOrders = visibleOrders.filter((order) => order.status === "pending" && selectedOrderIds.has(order.id));
+  const selectedOrders = visibleOrders.filter((order) => selectedOrderIds.has(order.id) && canCollectOrder(order));
 
   const selectOrders = (targets: CasheaOrder[], selected: boolean) => {
     setSelectedOrderIds((current) => {

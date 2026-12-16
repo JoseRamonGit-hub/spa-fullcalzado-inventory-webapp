@@ -1,4 +1,5 @@
 import type { ReturnWithRelations } from "@/types";
+import { type CashActionLabel, getCasheaCashActions, getCasheaCashDelta } from "@/features/cashea/cashea-return-cash";
 import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
 import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
 
@@ -21,10 +22,17 @@ type ReturnOutcomeSource = Pick<
 type ReturnMovementSource = Pick<ReturnWithRelations, "return_items" | "transactions">;
 type ReturnCreditSource = Pick<ReturnWithRelations, "credit_usd" | "credit_ves"> & ReturnMovementSource;
 
+const cashColors = {
+  "Tienda devuelve": "text-destructive",
+  "Cliente paga": "text-success",
+  "Sin movimiento en caja": "text-foreground",
+} as const satisfies Record<CashActionLabel, string>;
+
 export type ReturnOutcome = {
-  label: "Tienda devuelve" | "Cliente paga" | "Cambio exacto" | "Sin movimiento en caja";
+  label: CashActionLabel | "Cambio exacto";
   usd: number;
   ves: number;
+  vesAction?: { label: CashActionLabel; className: string };
   className: "text-success" | "text-destructive" | "text-foreground";
 };
 
@@ -39,23 +47,18 @@ export function getReturnOutcome(record: ReturnOutcomeSource): ReturnOutcome {
     const replacementVes = newOrder
       ? convertUsdToVes(newOrder.original_paid_today_usd, newOrder.exchange_rate)
       : (sale?.total_ves ?? 0);
-    const usd = fromCents(toCents(receivableUsd) - toCents(record.credit_usd) + toCents(replacementUsd));
-    const ves = fromCents(
-      toCents(convertUsdToVes(receivableUsd, rate)) - toCents(record.credit_ves) + toCents(replacementVes),
-    );
-    const direction = Math.sign(usd) || Math.sign(ves);
-
-    const presentation: Pick<ReturnOutcome, "label" | "className"> =
-      direction < 0
-        ? { label: "Tienda devuelve", className: "text-destructive" }
-        : direction > 0
-          ? { label: "Cliente paga", className: "text-success" }
-          : { label: "Sin movimiento en caja", className: "text-foreground" };
+    const usd = getCasheaCashDelta(receivableUsd, record.credit_usd, replacementUsd);
+    const ves = getCasheaCashDelta(convertUsdToVes(receivableUsd, rate), record.credit_ves, replacementVes);
+    const { cashActionLabel, cashActionLabelVes } = getCasheaCashActions(usd, ves);
 
     return {
-      ...presentation,
+      label: cashActionLabel,
+      ...(cashActionLabelVes && {
+        vesAction: { label: cashActionLabelVes, className: cashColors[cashActionLabelVes] },
+      }),
       usd: Math.abs(usd),
-      ves: direction < 0 && ves !== 0 ? -ves : ves,
+      ves: Math.abs(ves),
+      className: cashColors[cashActionLabel],
     };
   }
 

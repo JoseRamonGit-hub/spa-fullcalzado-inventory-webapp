@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import { Button } from "@/components/ui/button";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
-import type { CasheaOrder } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend } from "@/utils/formatters";
+import type { PendingIndividualOrder } from "../cashea-order-actions";
 import { requiredFieldOptions } from "@/utils/form-validators";
 import { isSameCasheaOrder, toCasheaOrderDraft } from "../cashea-order-draft";
 import { useAdjustCasheaOrder } from "../hooks/useCasheaMutations";
@@ -22,24 +22,18 @@ const ADJUST_ERROR_MESSAGE = "No se pudo ajustar la Orden Cashea. Revisa la cone
 type AdjustCasheaOrderDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  order: CasheaOrder;
+  order: PendingIndividualOrder;
   businessId?: string;
   reportOrder?: CasheaWeeklyReportOrder;
 };
 
-export function AdjustCasheaOrderDialog(props: AdjustCasheaOrderDialogProps) {
-  const { sale_id } = props.order;
-  if (!sale_id) return null;
-  return <IndividualAdjustCasheaOrderDialog {...props} order={{ ...props.order, sale_id }} />;
-}
-
-function IndividualAdjustCasheaOrderDialog({
+export function AdjustCasheaOrderDialog({
   isOpen,
   onOpenChange,
   order,
   businessId,
   reportOrder,
-}: AdjustCasheaOrderDialogProps & { order: CasheaOrder & { sale_id: string } }) {
+}: AdjustCasheaOrderDialogProps) {
   const saleTotalQuery = useCasheaSaleTotal(order.sale_id, isOpen, businessId);
   const saleTotalUsd = saleTotalQuery.data ?? null;
   const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, {

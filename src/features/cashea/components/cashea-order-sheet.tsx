@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import type { CasheaOrder, CasheaOrderDetail } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "../cashea-filters";
+import { getCasheaOrderActions, type CasheaOrderActions } from "../cashea-order-actions";
 import { getCasheaOrderHistoryEvents, getCasheaOrderPlanUsd, getCasheaSaleTimestamp } from "../cashea-receivables";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
 import { CasheaOrderAmountList } from "./cashea-order-amount-list";
@@ -26,14 +27,6 @@ import {
   CasheaOrderStatusBadge,
 } from "./cashea-order-primitives";
 import { CasheaOrderProducts } from "./cashea-order-products";
-
-export type CasheaOrderActions = {
-  onCollectOrder: (order: CasheaOrder) => void;
-  onAdjustOrder: (order: CasheaOrder) => void;
-  onReturnOrder: (order: CasheaOrder) => void;
-  onVoidOrder: (order: CasheaOrder) => void;
-  onRevertDeposit: (order: CasheaOrder) => void;
-};
 
 type ActivityLoadState = {
   isError: boolean;
@@ -65,11 +58,13 @@ export function CasheaOrderSheet({
   const returnFocus = useRef<HTMLElement | null>(null);
   const saleTimestamp = order && getCasheaSaleTimestamp(order);
 
-  const closeThen = (action: (order: CasheaOrder) => void) => async (target: CasheaOrder) => {
-    returnFocus.current = null;
-    await onOpenChange(false);
-    action(target);
-  };
+  const closeThen =
+    <T,>(action: (order: T) => void) =>
+    async (target: T) => {
+      returnFocus.current = null;
+      await onOpenChange(false);
+      action(target);
+    };
   const sheetActions: CasheaOrderActions | undefined = actions && {
     onCollectOrder: closeThen(actions.onCollectOrder),
     onAdjustOrder: closeThen(actions.onAdjustOrder),
@@ -253,11 +248,13 @@ function CasheaOrderHistory({ order, activityState }: { order: CasheaOrderDetail
 }
 
 function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; actions: CasheaOrderActions }) {
-  if (order.status === "voided") return null;
+  const available = getCasheaOrderActions(order);
+  if (!available) return null;
+  const { canRevertDeposit, individualOrder } = available;
 
   return (
     <SheetFooter className="shrink-0 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:px-6">
-      {order.status === "collected" ? (
+      {canRevertDeposit ? (
         <Button
           variant="ghost"
           className={cn("self-end", DESTRUCTIVE_GHOST_CLASS_NAME)}
@@ -266,12 +263,12 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
           <Undo2 data-icon="inline-start" aria-hidden="true" />
           Revertir depósito
         </Button>
-      ) : !order.sale_id ? (
+      ) : !individualOrder ? (
         <Button onClick={() => actions.onCollectOrder(order)}>Cobrar orden</Button>
       ) : (
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-1 gap-2 @min-[27rem]:grid-cols-2">
-            <Button variant="outline" onClick={() => actions.onReturnOrder(order)}>
+            <Button variant="outline" onClick={() => actions.onReturnOrder(individualOrder)}>
               <IterationCcw data-icon="inline-start" aria-hidden="true" />
               Devolución / Cambio
             </Button>
@@ -285,7 +282,7 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
               variant="ghost"
               size="sm"
               className={cn("-ms-2.5", DESTRUCTIVE_GHOST_CLASS_NAME)}
-              onClick={() => actions.onVoidOrder(order)}
+              onClick={() => actions.onVoidOrder(individualOrder)}
             >
               <Ban data-icon="inline-start" aria-hidden="true" />
               Anular
@@ -294,7 +291,7 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
               variant="ghost"
               size="sm"
               className="text-muted-foreground hover:text-foreground -me-2.5"
-              onClick={() => actions.onAdjustOrder(order)}
+              onClick={() => actions.onAdjustOrder(individualOrder)}
             >
               <Pencil data-icon="inline-start" aria-hidden="true" />
               Ajustar

@@ -11,7 +11,8 @@ import { casheaRowClassName, getCasheaColumns, type CasheaTableMeta } from "./co
 import { Topbar } from "./components/topbar";
 import { CasheaPendingSummary } from "./components/cashea-pending-summary";
 import { CasheaListFooter } from "./components/cashea-list-footer";
-import { CasheaOrderSheet, type CasheaOrderActions } from "./components/cashea-order-sheet";
+import type { CasheaOrderActions, PendingIndividualOrder } from "./cashea-order-actions";
+import { CasheaOrderSheet } from "./components/cashea-order-sheet";
 import { AdjustCasheaOrderDialog } from "./components/adjust-cashea-order-dialog";
 import { CasheaReturnDialog } from "./components/cashea-return-dialog";
 import { VoidCasheaOrderDialog } from "./components/void-cashea-order-dialog";
@@ -25,9 +26,12 @@ export function CasheaPage() {
   const canManageCashea = useCan("cashea.manage");
   const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
 
-  const adjustDialog = useDialogTarget<CasheaOrder>();
-  const returnDialog = useDialogTarget<{ order: CasheaOrder; initialOrderStatus?: CasheaReturnOrderStatus }>();
-  const voidDialog = useDialogTarget<CasheaOrder>();
+  const adjustDialog = useDialogTarget<PendingIndividualOrder>();
+  const returnDialog = useDialogTarget<{
+    order: PendingIndividualOrder;
+    initialOrderStatus?: CasheaReturnOrderStatus;
+  }>();
+  const voidDialog = useDialogTarget<PendingIndividualOrder>();
   const depositDialog = useDialogTarget<CasheaOrder[]>();
   const revertDialog = useDialogTarget<string>();
   const [cashCloseReminderBusinessId, setCashCloseReminderBusinessId] = useState<string | null>(null);

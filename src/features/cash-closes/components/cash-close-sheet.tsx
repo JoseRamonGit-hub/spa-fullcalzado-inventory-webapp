@@ -108,7 +108,6 @@ function CashCloseDetail({ row }: { row: CashCloseHistoryRow }) {
             figures={figures}
             title="Cuadre"
             density="compact"
-            hasExactOperationCount={row.kind !== "closed" || row.cashClose.total_billed_operations != null}
           />
         </div>
 
@@ -118,15 +117,9 @@ function CashCloseDetail({ row }: { row: CashCloseHistoryRow }) {
         <dl className="grid @min-[22rem]:grid-cols-2 @min-[22rem]:[&>div+div]:border-s">
           <DetailRow
             keepValueTogether
-            label={
-              cashClose && cashClose.total_billed_operations == null ? "Renglones facturados" : "Operaciones facturadas"
-            }
+            label={figures.hasExactOperationCount ? "Operaciones facturadas" : "Renglones facturados"}
           >
-            {formatInteger(
-              cashClose && cashClose.total_billed_operations == null
-                ? cashClose.total_transactions
-                : figures.billedOperations,
-            )}
+            {formatInteger(figures.billedOperations)}
           </DetailRow>
           <DetailRow label="Unidades" keepValueTogether>
             {formatInteger(figures.units)}
