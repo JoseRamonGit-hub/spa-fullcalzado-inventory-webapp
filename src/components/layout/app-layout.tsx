@@ -27,17 +27,7 @@ function MountOnFirstOpen({ open, children }: { open: boolean; children: ReactNo
 }
 
 function MissingBusinessFallback() {
-  const user = useAuthStore((state) => state.user);
   const businessesQuery = useBusinesses();
-
-  useEffect(() => {
-    if (user && businessesQuery.data && businessesQuery.data.length > 0) {
-      useBusinessStore.getState().syncBusinessContext(
-        user,
-        businessesQuery.data.map((business) => business.id),
-      );
-    }
-  }, [businessesQuery.data, user]);
 
   if (businessesQuery.isPending) {
     return (
@@ -99,6 +89,8 @@ export function AppLayout() {
 }
 
 function AuthorizedLayout() {
+  const user = useAuthStore((state) => state.user);
+  const businessesQuery = useBusinesses();
   const isInModalOpen = useModalStore((state) => state.isInModalOpen);
   const isOutModalOpen = useModalStore((state) => state.isOutModalOpen);
   const isReturnModalOpen = useModalStore((state) => state.isReturnModalOpen);
@@ -108,6 +100,15 @@ function AuthorizedLayout() {
   const sidebarOpen = useSidebarStore((state) => state.open);
   const setSidebarOpen = useSidebarStore((state) => state.setOpen);
   const hasActiveBusiness = useBusinessStore((state) => !!state.activeBusinessId);
+
+  useEffect(() => {
+    if (user && businessesQuery.data) {
+      useBusinessStore.getState().syncBusinessContext(
+        user,
+        businessesQuery.data.map((business) => business.id),
+      );
+    }
+  }, [businessesQuery.data, user]);
 
   useBusinessDocumentTitle();
 

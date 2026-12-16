@@ -1,3 +1,6 @@
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useModalStore } from "@/components/modals/store/useModalStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
@@ -5,11 +8,16 @@ import { queryClient } from "@/lib/queryClient";
 import { authService } from "@/services/authService";
 import type { SessionUser } from "@/types";
 import { can } from "./permissions";
-import { refreshAccess } from "./refreshAccess";
+import { clearSession, ensureSessionLoaded, refreshAccess, startSessionSync } from "./refreshAccess";
 import { useAuthStore } from "./store/useAuthStore";
 
 vi.mock("@/services/authService", () => ({
-  authService: { getProfile: vi.fn(), logout: vi.fn() },
+  authService: {
+    getProfile: vi.fn(),
+    getAuthenticatedProfile: vi.fn(),
+    onAuthStateChange: vi.fn(),
+    logout: vi.fn(),
+  },
 }));
 
 const actor: SessionUser = {
@@ -24,6 +32,21 @@ const actor: SessionUser = {
   businessIds: ["a", "b"],
   permissions: ["operations.use", "users.manage"],
 };
+
+async function createTestRouter(initialPath: string) {
+  const rootRoute = createRootRoute();
+  const appRoute = createRoute({ getParentRoute: () => rootRoute, id: "/_app" });
+  const inventoryRoute = createRoute({ getParentRoute: () => appRoute, path: "/inventory" });
+  const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: "/login" });
+  const routeTree = rootRoute.addChildren([appRoute.addChildren([inventoryRoute]), loginRoute]);
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [initialPath] }),
+  });
+
+  await router.load();
+  return router;
+}
 
 describe("autorización de sesión", () => {
   beforeEach(() => {
@@ -116,5 +139,122 @@ describe("autorización de sesión", () => {
     expect(useAuthStore.getState().user).toEqual(actor);
     await refreshAccess({ afterAccountEdit: true });
     expect(useAuthStore.getState().user).toBeNull();
+  });
+
+  it("descarta la consulta de una cuenta reemplazada en una transición A -> B -> C", async () => {
+    const second: SessionUser = { ...actor, id: "user-b", businessIds: ["b"] };
+    const third: SessionUser = { ...actor, id: "user-c", businessIds: ["a"] };
+    let resolveB!: (value: SessionUser | null) => void;
+    let resolveC!: (value: SessionUser | null) => void;
+
+    vi.mocked(authService.getProfile)
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveB = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveC = resolve)));
+
+    const firstSwitch = refreshAccess({ userId: second.id });
+    const secondSwitch = refreshAccess({ userId: third.id });
+
+    resolveB(second);
+    expect(await firstSwitch).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
+
+    resolveC(third);
+    expect(await secondSwitch).toBe(true);
+    expect(useAuthStore.getState().user).toEqual(third);
+    expect(useBusinessStore.getState().activeBusinessId).toBe("a");
+  });
+
+  it("reintenta la carga inicial de sesión después de un fallo de red al recuperar foco", async () => {
+    clearSession();
+    vi.mocked(authService.onAuthStateChange).mockReturnValue({ unsubscribe: vi.fn() } as never);
+    vi.mocked(authService.getAuthenticatedProfile)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(actor);
+
+    const router = await createTestRouter("/login");
+    const invalidateSpy = vi.spyOn(router, "invalidate");
+    const stop = startSessionSync(router);
+
+    try {
+      await ensureSessionLoaded();
+      expect(useAuthStore.getState().user).toBeNull();
+
+      window.dispatchEvent(new Event("focus"));
+
+      await waitFor(() => {
+        expect(useAuthStore.getState().user).toEqual(actor);
+      });
+      expect(authService.getAuthenticatedProfile).toHaveBeenCalledTimes(2);
+      expect(invalidateSpy).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+    }
+  });
+
+  it("redirige a /login si SIGNED_OUT llega durante un cambio de cuenta en ruta protegida", async () => {
+    let authListener!: (event: AuthChangeEvent, session: Session | null) => void;
+    let resolveB!: (value: SessionUser | null) => void;
+
+    vi.mocked(authService.onAuthStateChange).mockImplementation((callback) => {
+      authListener = callback;
+      return { unsubscribe: vi.fn() } as never;
+    });
+    vi.mocked(authService.getProfile).mockImplementationOnce(() => new Promise((resolve) => (resolveB = resolve)));
+
+    const router = await createTestRouter("/inventory?tab=low");
+    const stop = startSessionSync(router);
+
+    try {
+      const pendingSwitch = refreshAccess({ userId: "user-b" });
+      expect(useAuthStore.getState().user).toBeNull();
+
+      authListener("SIGNED_OUT", null);
+
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe("/login");
+      });
+      expect(router.state.location.search).toEqual({
+        reason: "expired",
+        redirect: "/inventory?tab=low",
+      });
+
+      resolveB({ ...actor, id: "user-b" });
+      expect(await pendingSwitch).toBe(false);
+      expect(useAuthStore.getState().user).toBeNull();
+    } finally {
+      stop();
+    }
+  });
+
+  it("omite SIGNED_OUT y SIGNED_IN sin sesión activa cuando ya está en /login", async () => {
+    clearSession();
+    let authListener!: (event: AuthChangeEvent, session: Session | null) => void;
+    vi.mocked(authService.onAuthStateChange).mockImplementation((callback) => {
+      authListener = callback;
+      return { unsubscribe: vi.fn() } as never;
+    });
+
+    const router = await createTestRouter("/login");
+    const stop = startSessionSync(router);
+
+    try {
+      authListener("SIGNED_OUT", null);
+      authListener("SIGNED_IN", { user: { id: actor.id } } as Session);
+
+      expect(router.state.location.pathname).toBe("/login");
+      expect(router.state.location.search).toEqual({});
+      expect(authService.getProfile).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+
+  it("elimina la clave heredada auth-storage al inicializar el store de autenticación", async () => {
+    window.localStorage.setItem("auth-storage", JSON.stringify({ state: { user: { id: "legacy" } } }));
+
+    vi.resetModules();
+    await import("./store/useAuthStore");
+
+    expect(window.localStorage.getItem("auth-storage")).toBeNull();
   });
 });

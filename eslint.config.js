@@ -70,7 +70,8 @@ export default defineConfig([
     },
   },
   {
-    files: ["src/features/**/*.{ts,tsx}", "src/components/modals/**/*.{ts,tsx}"],
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/services/**/*.{ts,tsx}", "src/lib/**/*.{ts,tsx}", "src/test-setup.ts"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -86,7 +87,7 @@ export default defineConfig([
             {
               regex: "(?:^|/)lib/supabase(?:\\.[jt]s)?$|^@supabase/supabase-js(?:/|$)",
               allowTypeImports: true,
-              message: "Access the database through src/services.",
+              message: "Access Supabase through src/services.",
             },
           ],
         },

@@ -17,8 +17,12 @@ export const Route = createFileRoute("/_app")({
       });
     }
 
-    useBusinessStore.getState().syncBusinessContext(user, user.businessIds);
-    void queryClient.prefetchQuery(accessibleBusinessesQueryOptions(user.id));
+    const businessesQuery = accessibleBusinessesQueryOptions(user.id);
+    const cachedBusinesses = queryClient.getQueryData(businessesQuery.queryKey);
+    const accessibleBusinessIds = cachedBusinesses ? cachedBusinesses.map((business) => business.id) : user.businessIds;
+
+    useBusinessStore.getState().syncBusinessContext(user, accessibleBusinessIds);
+    void queryClient.prefetchQuery(businessesQuery);
 
     const activeBusinessId = useBusinessStore.getState().activeBusinessId;
     if (activeBusinessId) {

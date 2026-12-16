@@ -21,21 +21,17 @@ function getBusinessName(businesses: Business[], businessId: string | null) {
   return businesses.find((business) => business.id === businessId)?.name ?? "—";
 }
 
-function getBusinessSummary(user: ManagedUser, businesses: Business[]) {
-  if (hasGlobalBusinessScope(user.role)) {
-    return ["Todos los negocios"];
-  }
-
-  if (user.business_ids.length === 0) {
-    return ["Sin asignar"];
-  }
-
-  return user.business_ids.map((id) => getBusinessName(businesses, id));
+function getActiveBusinessNames(user: ManagedUser, businesses: Business[]) {
+  return user.business_ids
+    .map((id) => businesses.find((business) => business.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
 }
 
 function BusinessSummaryCell({ user, businesses }: { user: ManagedUser; businesses: Business[] }) {
-  const summary = getBusinessSummary(user, businesses);
-  const isUnassigned = !hasGlobalBusinessScope(user.role) && user.business_ids.length === 0;
+  const isGlobal = hasGlobalBusinessScope(user.role);
+  const activeNames = isGlobal ? [] : getActiveBusinessNames(user, businesses);
+  const isUnassigned = !isGlobal && activeNames.length === 0;
+  const summary = isGlobal ? ["Todos los negocios"] : isUnassigned ? ["Sin asignar"] : activeNames;
   const shouldCollapse = summary.length > 2;
   const visibleBusinesses = shouldCollapse ? summary.slice(0, 1) : summary;
   const hiddenBusinessCount = summary.length - visibleBusinesses.length;

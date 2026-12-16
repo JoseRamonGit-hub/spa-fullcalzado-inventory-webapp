@@ -1,4 +1,4 @@
-import type { AuthError } from "@supabase/supabase-js";
+import type { AuthChangeEvent, AuthError, Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import type { SessionUser } from "@/types";
 
@@ -55,6 +55,9 @@ export const authService = {
       return { success: false, error: NETWORK_ERROR_MESSAGE };
     }
   },
+
+  onAuthStateChange: (callback: (event: AuthChangeEvent, session: Session | null) => void) =>
+    supabase.auth.onAuthStateChange(callback).data.subscription,
 
   getProfile,
 

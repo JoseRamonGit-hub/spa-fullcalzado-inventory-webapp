@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { accessibleBusinessesQueryOptions } from "@/features/business/hooks/useBusinessQueries";
+import { queryClient } from "@/lib/queryClient";
+import { Route as AppRoute } from "@/routes/_app";
 import { useBusinessStore } from "./useBusinessStore";
-import type { Business, User } from "@/types";
+import type { Business, SessionUser, User } from "@/types";
 
 const FULL_ID = "10000000-0000-0000-0000-000000000001";
 const ESTILOS_ID = "10000000-0000-0000-0000-000000000002";
@@ -43,11 +47,18 @@ const employee = {
 describe("useBusinessStore", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    queryClient.clear();
+    useAuthStore.getState().clearAuth();
     useBusinessStore.setState({
       userId: null,
       activeBusinessId: null,
       selectedBusinessByUser: {},
     });
+  });
+
+  afterEach(() => {
+    queryClient.clear();
+    useAuthStore.getState().clearAuth();
   });
 
   it("inicia una sesión administrativa en Full Calzado por defecto", () => {
@@ -131,5 +142,29 @@ describe("useBusinessStore", () => {
     expect(useBusinessStore.getState().userId).toBeNull();
     expect(useBusinessStore.getState().activeBusinessId).toBeNull();
     expect(useBusinessStore.getState().selectedBusinessByUser[admin.id]).toBe(ESTILOS_ID);
+  });
+
+  it("conserva el negocio seleccionado al navegar cuando la lista de negocios está más actualizada que el perfil", () => {
+    const sessionEmployee: SessionUser = {
+      ...employee,
+      is_active: true,
+      created_at: null,
+      updated_at: null,
+      default_business_id: FULL_ID,
+      permissions: ["operations.use"],
+      businessIds: [FULL_ID],
+    };
+
+    useAuthStore.getState().setAuth(sessionEmployee);
+    queryClient.setQueryData(accessibleBusinessesQueryOptions(sessionEmployee.id).queryKey, businesses);
+
+    const beforeLoad = AppRoute.options.beforeLoad!;
+    beforeLoad({ location: { pathname: "/dashboard", href: "/dashboard" } } as never);
+    expect(useBusinessStore.getState().activeBusinessId).toBe(FULL_ID);
+
+    expect(useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, businesses)).toBe(true);
+
+    beforeLoad({ location: { pathname: "/inventory", href: "/inventory" } } as never);
+    expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
   });
 });

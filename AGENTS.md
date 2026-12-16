@@ -1,5 +1,14 @@
 Use the repository's existing checks.
 
+## Engineering standards
+
+Treat existing code structure as editable, not fixed. When a change would require workaround flags, duplicate guards, or glue wrappers around an awkward seam, refactor the seam into a single source of truth instead of layering a patch on top.
+
+- **Deep modules**: hide coordination behind small, cohesive interfaces and apply the deletion test before adding helpers or wrapper types; see `.agents/skills/codebase-design/SKILL.md`.
+- **Real seams**: test against real framework types and adapters rather than inventing mock-only interfaces for a single caller.
+- **Stateless adapters**: keep `src/services/` thin and stateless over Supabase; place cross-cutting lifecycle and state coordination in feature modules.
+- **Self-explanatory code**: simplify code that would need a comment to justify a workaround; omit redundant or apologetic comments.
+
 ## CLI commands
 
 ### Supabase CLI

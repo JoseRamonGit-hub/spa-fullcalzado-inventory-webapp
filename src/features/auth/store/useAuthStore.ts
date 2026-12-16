@@ -1,6 +1,18 @@
 import { create } from "zustand";
 import type { SessionUser } from "@/types";
 
+const LEGACY_AUTH_STORAGE_KEY = "auth-storage";
+
+function purgeLegacyAuthStorage() {
+  try {
+    window.localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
+  } catch {
+    return;
+  }
+}
+
+purgeLegacyAuthStorage();
+
 type AuthState = {
   user: SessionUser | null;
   sessionEpoch: number;
