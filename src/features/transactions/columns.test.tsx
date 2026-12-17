@@ -294,4 +294,37 @@ describe("columnas de Ventas", () => {
       expect(within(row).queryByText("Cashea")).not.toBeInTheDocument();
     }
   });
+
+  it("muestra Cashea anulada por devolución y enlaces bidireccionales a devoluciones vinculadas", async () => {
+    const { rows } = await renderRows([
+      makeTransaction({
+        id: "line-origin",
+        sale_id: "sale-origin",
+        products: { code: "FC-ORIG", description: "Original" },
+        sales: {
+          cashea_orders: [
+            { id: voidedOrderId, order_number: "6400701", status: "voided", void_reason: "customer_return" },
+          ],
+          origin_returns: [{ id: "return-1", date: "2026-11-12" }],
+        },
+      }),
+      makeTransaction({
+        id: "line-replacement",
+        sale_id: "sale-replacement",
+        products: { code: "FC-REPL", description: "Reemplazo" },
+        sales: {
+          cashea_orders: [{ id: activeOrderId, order_number: "6400702", status: "pending", void_reason: null }],
+          replacement_returns: [{ id: "return-1", date: "2026-11-12" }],
+        },
+      }),
+    ]);
+
+    expect(
+      within(rows[0]).getByRole("link", { name: "Ver orden Cashea 6400701 (Anulada por devolución)" }),
+    ).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("button", { name: "Ver devolución registrada" })).toBeInTheDocument();
+
+    expect(within(rows[1]).getByRole("link", { name: "Ver orden Cashea 6400702" })).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Ver devolución de reemplazo" })).toBeInTheDocument();
+  });
 });

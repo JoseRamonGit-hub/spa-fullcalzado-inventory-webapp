@@ -9,7 +9,21 @@ import type {
 } from "@/types";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 
-const MOVEMENT_SELECT = "*, products(code, description), users(fullname)" as const;
+const MOVEMENT_SELECT = `
+  *,
+  products(code, description),
+  users(fullname),
+  sales!inventory_movements_business_sale_fkey(
+    cashea_orders!cashea_orders_business_sale_fkey(id, order_number, status, void_reason),
+    replacement_returns:returns!returns_business_replacement_sale_fkey(id)
+  ),
+  returns!inventory_movements_business_return_fkey(
+    origin_cashea_order:cashea_orders!returns_business_origin_cashea_order_fkey(id, order_number, status, void_reason),
+    origin_sale:sales!returns_business_origin_sale_fkey(
+      cashea_orders!cashea_orders_business_sale_fkey(id, order_number, status, void_reason)
+    )
+  )
+` as const;
 
 export const inventoryMovementsService = {
   getProductHistory: async (
@@ -34,7 +48,8 @@ export const inventoryMovementsService = {
       .from("inventory_movements")
       .select(MOVEMENT_SELECT)
       .eq("business_id", businessId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
 
     const { from, to } = normalizeCalendarDateRange(range);
     if (from || to) {

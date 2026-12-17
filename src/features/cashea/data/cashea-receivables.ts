@@ -26,6 +26,21 @@ export function getCasheaReceivableUsd(order: { financed_usd: number; initial_co
   return fromCents(toCents(order.financed_usd) + toCents(order.initial_coupon_usd ?? 0));
 }
 
+/**
+ * Picks the relevant Cashea order for an operation: prefers an active order,
+ * falls back to an order voided by `customer_return`, and ignores `registration_error`.
+ */
+export function getRelevantCasheaOrder<T extends Pick<CasheaOrder, "status" | "void_reason">>(
+  orders?: readonly T[] | null,
+): T | null {
+  if (!orders?.length) return null;
+  return (
+    orders.find((order) => order.status !== "voided") ??
+    orders.find((order) => order.void_reason === "customer_return") ??
+    null
+  );
+}
+
 export function getCasheaDeductionsUsd(
   order: Pick<CasheaOrder, "financed_usd" | "expected_net_usd"> & { initial_coupon_usd?: number },
 ): number {

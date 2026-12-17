@@ -24,6 +24,7 @@ export function CasheaPaymentSection({
       orderForm={orderForm}
       titleId={titleId}
       showFields={isCasheaPayment}
+      editableCoupon
       disabled={disabled}
       action={
         <Switch

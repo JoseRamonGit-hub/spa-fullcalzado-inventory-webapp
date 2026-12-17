@@ -208,4 +208,27 @@ describe("TransactionsPage", () => {
     expect(within(returnRow!).queryByRole("button", { name: "Asociar orden Cashea" })).not.toBeInTheDocument();
     expect(within(errorRow!).getByRole("button", { name: "Asociar orden Cashea" })).toBeInTheDocument();
   });
+
+  it("ofrece desglose de Total producido cuando existen montos financiados Cashea o devoluciones", async () => {
+    vi.mocked(transactionsService.getAll).mockResolvedValue([makeTransaction()]);
+    vi.mocked(transactionsService.getSummary).mockResolvedValue({
+      salesCount: 1,
+      totalUsd: 100,
+      totalVes: 9_000,
+      returnsCreditUsd: 0,
+      returnsCreditVes: 0,
+      casheaReceivableUsd: 60,
+      casheaReceivableVes: 5_400,
+      casheaVoidedReturnUsd: 0,
+      casheaVoidedReturnVes: 0,
+      netUsd: 40,
+      netVes: 3_600,
+    });
+
+    await renderTransactionsPage();
+
+    const summary = await screen.findByRole("region", { name: "Resumen de ventas" });
+    expect(within(summary).getByRole("button", { name: "Desglose del total producido en USD" })).toBeInTheDocument();
+    expect(within(summary).getByRole("button", { name: "Desglose del total producido en Bs." })).toBeInTheDocument();
+  });
 });

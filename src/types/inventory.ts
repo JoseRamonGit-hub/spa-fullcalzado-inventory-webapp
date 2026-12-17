@@ -1,5 +1,5 @@
 import type { User } from "./core";
-import type { Tables, TablesInsert, TablesUpdate } from "./supabase";
+import type { Database, Tables, TablesInsert, TablesUpdate } from "./supabase";
 
 export type Product = Tables<"products">;
 export type InventoryProduct = Product & {
@@ -17,9 +17,19 @@ export type InventoryMovementCreateInput = Omit<InventoryMovementInsert, "busine
 export type ProductUpdate = TablesUpdate<"products">;
 export type InventoryMovementUpdate = TablesUpdate<"inventory_movements">;
 
+type MovementCasheaOrder = Pick<Tables<"cashea_orders">, "id" | "order_number" | "status" | "void_reason">;
+
 export type InventoryMovementWithRelations = InventoryMovement & {
   products: Pick<Product, "code" | "description">;
   users: Pick<User, "fullname">;
+  sales?: {
+    cashea_orders: MovementCasheaOrder[];
+    replacement_returns: { id: string }[];
+  } | null;
+  returns?: {
+    origin_cashea_order: MovementCasheaOrder | null;
+    origin_sale: { cashea_orders: MovementCasheaOrder[] } | null;
+  } | null;
 };
 
 export type ProductDetail = {
@@ -32,6 +42,11 @@ export type ProductDetail = {
 
 export type ProductHistoryEvent = InventoryMovement & {
   user_fullname: string;
+  is_replacement_exit: boolean;
+  cashea_order_id: string | null;
+  cashea_order_number: string | null;
+  cashea_order_status: Database["public"]["Enums"]["cashea_order_status"] | null;
+  cashea_order_void_reason: Database["public"]["Enums"]["cashea_void_reason"] | null;
 };
 
 export type ProductHistoryRange = {

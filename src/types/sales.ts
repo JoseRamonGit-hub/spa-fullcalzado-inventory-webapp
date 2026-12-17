@@ -45,6 +45,14 @@ export type CashCloseSummary = {
 
 export type SalesSummaryMetrics = {
   salesCount: number;
+  totalUsd?: number;
+  totalVes?: number;
+  returnsCreditUsd?: number;
+  returnsCreditVes?: number;
+  casheaReceivableUsd?: number;
+  casheaReceivableVes?: number;
+  casheaVoidedReturnUsd?: number;
+  casheaVoidedReturnVes?: number;
   netUsd: number;
   netVes: number;
 };
@@ -57,7 +65,11 @@ export type UnclosedCashCloseDay = {
 export type TransactionWithRelations = Transaction & {
   products: Pick<Product, "code" | "description">;
   users: Pick<User, "fullname">;
-  sales: { cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">[] } | null;
+  sales: {
+    cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">[];
+    replacement_returns?: Pick<Return, "id" | "date">[];
+    origin_returns?: Pick<Return, "id" | "date">[];
+  } | null;
 };
 
 export type ReturnItemWithProduct = ReturnItem & {
@@ -73,11 +85,22 @@ type ReturnCasheaOrder = Pick<
   "id" | "order_number" | "paid_today_usd" | "financed_usd" | "initial_coupon_usd" | "total_usd" | "void_exchange_rate"
 >;
 
+export type ReturnReplacementTransaction = Pick<Transaction, "id" | "quantity" | "total_usd" | "total_ves"> & {
+  products: Pick<Product, "code" | "description">;
+};
+
+type ReturnOriginSale = Pick<Tables<"sales">, "id" | "date"> & {
+  cashea_order: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason"> | null;
+};
+
 type ReturnReplacementSale = Pick<Tables<"sales">, "id" | "date"> & {
   total_usd: number;
   total_ves: number;
+  transactions?: ReturnReplacementTransaction[];
   cashea_order:
     | (Pick<CasheaOrder, "id" | "order_number" | "exchange_rate"> & {
+        status?: CasheaOrder["status"];
+        void_reason?: CasheaOrder["void_reason"];
         original_paid_today_usd: number;
       })
     | null;
@@ -87,6 +110,7 @@ export type ReturnWithRelations = Return & {
   users: Pick<User, "fullname">;
   return_items: ReturnItemWithProduct[];
   transactions: ReturnTransactionWithProduct[];
+  origin_sale?: ReturnOriginSale | null;
   origin_cashea_order: ReturnCasheaOrder | null;
   replacement_sale: ReturnReplacementSale | null;
 };

@@ -2085,7 +2085,7 @@ $$;
 ALTER FUNCTION "private"."get_sales_period_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."get_sales_summary"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("sales_count" integer, "net_usd" numeric, "net_ves" numeric)
+CREATE OR REPLACE FUNCTION "private"."get_sales_summary"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("sales_count" integer, "total_usd" numeric, "total_ves" numeric, "total_returns_usd" numeric, "total_returns_ves" numeric, "cashea_receivable_usd" numeric, "cashea_receivable_ves" numeric, "cashea_voided_return_usd" numeric, "cashea_voided_return_ves" numeric, "net_usd" numeric, "net_ves" numeric)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -2097,6 +2097,14 @@ begin
   return query
   select
     summary.sales_count,
+    summary.total_usd,
+    summary.total_ves,
+    summary.total_returns_usd,
+    summary.total_returns_ves,
+    summary.cashea_receivable_usd,
+    summary.cashea_receivable_ves,
+    summary.cashea_voided_return_usd,
+    summary.cashea_voided_return_ves,
     summary.net_usd,
     summary.net_ves
   from private.get_sales_period_summary(p_business_id, v_from, v_to) summary;
@@ -3163,7 +3171,7 @@ begin
     now(),
     new.return_id,
     v_product.stock,
-    v_product.price_usd
+    new.price_usd
   );
 
   return new;
@@ -3211,6 +3219,7 @@ begin
     date,
     time,
     created_at,
+    sale_id,
     return_id,
     stock_before,
     price_usd
@@ -3224,9 +3233,10 @@ begin
     new.date,
     new.time,
     new.created_at,
+    new.sale_id,
     new.return_id,
     v_product.stock,
-    v_product.price_usd
+    new.price_usd
   );
 
   return new;
@@ -4454,7 +4464,7 @@ $$;
 ALTER FUNCTION "public"."get_dashboard_top_products"("p_business_id" "uuid", "p_period" "text", "p_rank_by" "text", "p_start_date" "date", "p_end_date" "date") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date", "p_show_all" boolean DEFAULT false) RETURNS TABLE("id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "type" "public"."movement_types", "quantity" integer, "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "return_id" "uuid", "stock_before" integer, "price_usd" numeric, "price_usd_before" numeric, "description_before" "text", "adjustment_reason" "text", "user_fullname" "text")
+CREATE OR REPLACE FUNCTION "public"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date", "p_show_all" boolean DEFAULT false) RETURNS TABLE("id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "type" "public"."movement_types", "quantity" integer, "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "sale_id" "uuid", "return_id" "uuid", "stock_before" integer, "price_usd" numeric, "price_usd_before" numeric, "description_before" "text", "adjustment_reason" "text", "user_fullname" "text", "is_replacement_exit" boolean, "cashea_order_id" "uuid", "cashea_order_number" "text", "cashea_order_status" "public"."cashea_order_status", "cashea_order_void_reason" "public"."cashea_void_reason")
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -4479,21 +4489,72 @@ CREATE OR REPLACE FUNCTION "public"."get_product_history"("p_business_id" "uuid"
     movement.date,
     movement.time,
     movement.created_at,
+    movement.sale_id,
     movement.return_id,
     movement.stock_before,
     movement.price_usd,
     movement.price_usd_before,
     movement.description_before,
     movement.adjustment_reason,
-    movement_user.fullname
+    movement_user.fullname,
+    (
+      movement.type = 'exit'
+      and movement.sale_id is not null
+      and exists (
+        select 1
+        from public.returns replacement_return
+        where replacement_return.business_id = movement.business_id
+          and replacement_return.replacement_sale_id = movement.sale_id
+      )
+    ) as is_replacement_exit,
+    cashea_order.id as cashea_order_id,
+    cashea_order.order_number as cashea_order_number,
+    cashea_order.status as cashea_order_status,
+    cashea_order.void_reason as cashea_order_void_reason
   from public.inventory_movements movement
   join public.users movement_user on movement_user.id = movement.user_id
+  left join public.returns linked_return
+    on linked_return.business_id = movement.business_id
+    and linked_return.id = movement.return_id
+  left join lateral (
+    select
+      co.id,
+      co.order_number,
+      co.status,
+      co.void_reason
+    from public.cashea_orders co
+    where co.business_id = movement.business_id
+      and (co.status <> 'voided' or co.void_reason = 'customer_return')
+      and (
+        (movement.sale_id is not null and co.sale_id = movement.sale_id)
+        or (
+          movement.return_id is not null
+          and (
+            (linked_return.origin_cashea_order_id is not null and co.id = linked_return.origin_cashea_order_id)
+            or (
+              linked_return.origin_cashea_order_id is null
+              and linked_return.origin_sale_id is not null
+              and co.sale_id = linked_return.origin_sale_id
+            )
+          )
+        )
+      )
+    order by (co.status <> 'voided') desc, co.created_at desc, co.id desc
+    limit 1
+  ) cashea_order on true
   cross join date_bounds
   where movement.business_id = p_business_id
     and movement.product_id = p_product_id
     and (date_bounds.start_date is null or movement.date >= date_bounds.start_date)
     and (date_bounds.end_date is null or movement.date <= date_bounds.end_date)
-  order by movement.created_at desc nulls last, movement.id desc;
+  order by
+    movement.created_at desc nulls last,
+    case
+      when movement.type = 'exit' then 0
+      when movement.type = 'return' then 1
+      else 2
+    end asc,
+    movement.id desc;
 $$;
 
 
@@ -4527,7 +4588,7 @@ $$;
 ALTER FUNCTION "public"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_created_date" "date") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_sales_summary"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("sales_count" integer, "net_usd" numeric, "net_ves" numeric)
+CREATE OR REPLACE FUNCTION "public"."get_sales_summary"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("sales_count" integer, "total_usd" numeric, "total_ves" numeric, "total_returns_usd" numeric, "total_returns_ves" numeric, "cashea_receivable_usd" numeric, "cashea_receivable_ves" numeric, "cashea_voided_return_usd" numeric, "cashea_voided_return_ves" numeric, "net_usd" numeric, "net_ves" numeric)
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -4924,9 +4985,11 @@ CREATE TABLE IF NOT EXISTS "public"."inventory_movements" (
     "description_before" "text",
     "business_id" "uuid" NOT NULL,
     "adjustment_reason" "text",
+    "sale_id" "uuid",
     CONSTRAINT "inventory_movements_adjustment_reason_length_check" CHECK ((("adjustment_reason" IS NULL) OR (("char_length"("btrim"("adjustment_reason")) >= 3) AND ("char_length"("btrim"("adjustment_reason")) <= 240)))),
     CONSTRAINT "inventory_movements_adjustment_reason_type_check" CHECK ((("adjustment_reason" IS NULL) OR ("type" = 'edit'::"public"."movement_types"))),
-    CONSTRAINT "inventory_movements_quantity_check" CHECK ((("quantity" > 0) OR ("type" = ANY (ARRAY['edit'::"public"."movement_types", 'activation'::"public"."movement_types", 'deactivation'::"public"."movement_types"]))))
+    CONSTRAINT "inventory_movements_quantity_check" CHECK ((("quantity" > 0) OR ("type" = ANY (ARRAY['edit'::"public"."movement_types", 'activation'::"public"."movement_types", 'deactivation'::"public"."movement_types"])))),
+    CONSTRAINT "inventory_movements_sale_type_check" CHECK ((("sale_id" IS NULL) OR (("type" = 'exit'::"public"."movement_types") AND ("return_id" IS NULL))))
 );
 
 
@@ -5253,6 +5316,10 @@ CREATE INDEX "cashea_orders_business_sale_date_idx" ON "public"."cashea_orders" 
 
 
 
+CREATE INDEX "cashea_orders_business_sale_idx" ON "public"."cashea_orders" USING "btree" ("business_id", "sale_id") WHERE ("sale_id" IS NOT NULL);
+
+
+
 CREATE INDEX "cashea_orders_business_status_sale_date_idx" ON "public"."cashea_orders" USING "btree" ("business_id", "status", "sale_date");
 
 
@@ -5334,6 +5401,10 @@ CREATE INDEX "inventory_movements_business_product_exit_date_idx" ON "public"."i
 
 
 CREATE INDEX "inventory_movements_business_product_pos_date_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "product_id", "date") WHERE (("type" = ANY (ARRAY['entry'::"public"."movement_types", 'return'::"public"."movement_types", 'edit'::"public"."movement_types"])) AND ((COALESCE("stock_before", 0) + "quantity") > 0));
+
+
+
+CREATE INDEX "inventory_movements_business_sale_idx" ON "public"."inventory_movements" USING "btree" ("business_id", "sale_id") WHERE ("sale_id" IS NOT NULL);
 
 
 
@@ -5544,6 +5615,11 @@ ALTER TABLE ONLY "public"."inventory_movements"
 
 ALTER TABLE ONLY "public"."inventory_movements"
     ADD CONSTRAINT "inventory_movements_business_return_fkey" FOREIGN KEY ("business_id", "return_id") REFERENCES "public"."returns"("business_id", "id") ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."inventory_movements"
+    ADD CONSTRAINT "inventory_movements_business_sale_fkey" FOREIGN KEY ("business_id", "sale_id") REFERENCES "public"."sales"("business_id", "id");
 
 
 

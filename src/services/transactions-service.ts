@@ -5,8 +5,16 @@ import type { CalendarDateRange, ProcessSalePayload, SalesSummaryMetrics, Transa
 import type { Json } from "@/types/supabase";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
 
-const TRANSACTION_SELECT =
-  "*, products(code, description), users(fullname), sales(cashea_orders(id, order_number, status, void_reason))" as const;
+const TRANSACTION_SELECT = `
+  *,
+  products(code, description),
+  users(fullname),
+  sales(
+    cashea_orders(id, order_number, status, void_reason),
+    replacement_returns:returns!returns_business_replacement_sale_fkey(id, date),
+    origin_returns:returns!returns_business_origin_sale_fkey(id, date)
+  )
+` as const;
 
 export type TransactionsFilter = CalendarDateRange & { saleId?: string };
 
@@ -60,6 +68,14 @@ export const transactionsService = {
 
     return {
       salesCount: summary.sales_count,
+      totalUsd: summary.total_usd,
+      totalVes: summary.total_ves,
+      returnsCreditUsd: summary.total_returns_usd,
+      returnsCreditVes: summary.total_returns_ves,
+      casheaReceivableUsd: summary.cashea_receivable_usd,
+      casheaReceivableVes: summary.cashea_receivable_ves,
+      casheaVoidedReturnUsd: summary.cashea_voided_return_usd,
+      casheaVoidedReturnVes: summary.cashea_voided_return_ves,
       netUsd: summary.net_usd,
       netVes: summary.net_ves,
     };

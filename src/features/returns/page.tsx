@@ -11,7 +11,7 @@ import type { ExpandedState, OnChangeFn } from "@tanstack/react-table";
 import { useState } from "react";
 import { formatDateTime, getSingleCalendarDate } from "@/utils/formatters";
 import type { CalendarDateRange, Return } from "@/types";
-import { returnTypeLabels } from "./return-display";
+import { isReturnExchange, returnTypeLabels } from "./return-display";
 
 export function ReturnsPage() {
   const { from, to, returnId, type, closedAt } = Route.useSearch();
@@ -71,7 +71,9 @@ export function ReturnsPage() {
         expanded={expanded}
         onExpandedChange={handleExpandedChange}
         renderSubRow={(row) => <ExpandedReturnRow row={row} />}
-        getRowAriaLabel={(row) => `${returnTypeLabels[row.type].singular} del ${formatDateTime(row.created_at)}`}
+        getRowAriaLabel={(row) =>
+          `${returnTypeLabels[isReturnExchange(row) ? "exchange" : "refund"].singular} del ${formatDateTime(row.created_at)}`
+        }
         scrollAreaLabel="Devoluciones"
       />
     );
@@ -89,9 +91,9 @@ export function ReturnsPage() {
       />
       {isLoading ? (
         <MetricsSkeleton count={4} />
-      ) : !isError || returns ? (
-        <ReturnsSummary from={from} to={to} returns={returns || []} />
-      ) : null}
+      ) : (
+        <ReturnsSummary from={from} to={to} returns={returns} isError={isError && !returns} />
+      )}
       {renderContent()}
     </section>
   );

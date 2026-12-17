@@ -23,8 +23,39 @@ type ReturnOutcomeSource = Pick<
   | "origin_cashea_order"
   | "replacement_sale"
 >;
-type ReturnMovementSource = Pick<ReturnWithRelations, "return_items" | "transactions">;
+type ReturnMovementSource = Pick<ReturnWithRelations, "return_items" | "transactions"> & {
+  replacement_sale?: Pick<NonNullable<ReturnWithRelations["replacement_sale"]>, "transactions"> | null;
+};
 type ReturnCreditSource = Pick<ReturnWithRelations, "credit_usd" | "credit_ves"> & ReturnMovementSource;
+
+export function isReturnExchange(record: Pick<ReturnWithRelations, "type" | "replacement_sale">) {
+  return record.type === "exchange" || record.replacement_sale != null;
+}
+
+export function getReturnCasheaBadgeOrder(
+  record: Pick<ReturnWithRelations, "origin_cashea_order" | "replacement_sale" | "origin_sale">,
+) {
+  if (record.origin_cashea_order) {
+    return {
+      id: record.origin_cashea_order.id,
+      order_number: record.origin_cashea_order.order_number,
+      status: "voided" as const,
+      void_reason: "customer_return" as const,
+    };
+  }
+  if (record.replacement_sale?.cashea_order) {
+    return {
+      id: record.replacement_sale.cashea_order.id,
+      order_number: record.replacement_sale.cashea_order.order_number,
+      status: record.replacement_sale.cashea_order.status ?? ("pending" as const),
+      void_reason: record.replacement_sale.cashea_order.void_reason ?? null,
+    };
+  }
+  if (record.origin_sale?.cashea_order) {
+    return record.origin_sale.cashea_order;
+  }
+  return null;
+}
 
 const cashColors = {
   "Tienda devuelve": "text-destructive",
@@ -102,9 +133,13 @@ export function getCasheaReturnCredit(record: Pick<ReturnWithRelations, "return_
 }
 
 export function getReturnMovementTotals(record: ReturnMovementSource) {
+  const exitTransactions = record.replacement_sale?.transactions?.length
+    ? record.replacement_sale.transactions
+    : record.transactions;
+
   return {
     entries: record.return_items.reduce((total, item) => total + item.quantity, 0),
-    exits: record.transactions.reduce((total, transaction) => total + transaction.quantity, 0),
+    exits: exitTransactions.reduce((total, transaction) => total + transaction.quantity, 0),
   };
 }
 

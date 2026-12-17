@@ -1,6 +1,9 @@
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowUpRight } from "lucide-react";
 import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { useModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { CasheaLogoIcon } from "@/features/cashea";
@@ -21,6 +24,7 @@ type ReturnModalProps = {
 };
 
 export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
+  const navigate = useNavigate();
   const exchangeRate = useModalExchangeRate();
 
   const [activeTab, setActiveTab] = useState<ReturnTabValue>("return");
@@ -194,20 +198,36 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
           <aside
             role="note"
             aria-label="Guía para compras con Cashea"
-            className="bg-muted/40 -mx-2 flex items-start gap-2.5 rounded-md border px-3 py-2 text-xs leading-snug"
+            className="bg-muted/40 -mx-2 flex flex-wrap items-start justify-between gap-2.5 rounded-md border px-3 py-2 text-xs leading-snug"
           >
-            <CasheaLogoIcon className="mt-0.5 size-4 shrink-0 rounded-[4px]" />
-            <div className="text-muted-foreground min-w-0 space-y-0.5">
-              <p className="text-foreground font-medium">¿Compra con Cashea?</p>
-              <p>
-                <strong className="text-foreground font-medium">Orden vigente:</strong> registra aquí el cambio o la
-                devolución parcial sin anular la Orden Cashea.
-              </p>
-              <p>
-                <strong className="text-foreground font-medium">Orden cancelada:</strong> un Administrador debe anular
-                la Orden Cashea por «Devolución del cliente» el mismo día; de caja solo se reembolsa la Inicial.
-              </p>
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <CasheaLogoIcon className="mt-0.5 size-4 shrink-0 rounded-[4px]" />
+              <div className="text-muted-foreground min-w-0 space-y-0.5">
+                <p className="text-foreground font-medium">¿Compra con Cashea?</p>
+                <p>
+                  <strong className="text-foreground font-medium">Orden pendiente:</strong> regístrala desde{" "}
+                  <strong className="text-foreground font-medium">Cuentas por cobrar → Cashea</strong> para conservar
+                  precios históricos, vincular o anular la orden y calcular la Inicial en caja.
+                </p>
+                <p>
+                  <strong className="text-foreground font-medium">Orden cobrada:</strong> registra aquí únicamente un
+                  cambio sin alterar la Orden Cashea.
+                </p>
+              </div>
             </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="shrink-0"
+              onClick={() => {
+                handleModalOpenChange(false);
+                void navigate({ to: "/receivables/cashea" });
+              }}
+            >
+              Ir a Cashea
+              <ArrowUpRight className="size-3" aria-hidden="true" />
+            </Button>
           </aside>
         </section>
       </ResponsiveModal>

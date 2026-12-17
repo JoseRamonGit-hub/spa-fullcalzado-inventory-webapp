@@ -4,7 +4,13 @@ import { IterationCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
-import { MovementStockChange, getMovementSignedQuantity, getMovementTypeInfo } from "@/features/movements";
+import { CasheaOrderLinkBadge } from "@/features/cashea";
+import {
+  MovementStockChange,
+  getMovementSignedQuantity,
+  getMovementTypeInfo,
+  isMovementReplacementExit,
+} from "@/features/movements";
 import { cn } from "@/lib/utils";
 import type { ProductHistoryEvent } from "@/types";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
@@ -15,7 +21,7 @@ function MovementContext({ event }: { event: ProductHistoryEvent }) {
   if (event.type === "entry") return <span className="text-muted-foreground">Inventario</span>;
   if (event.type === "return") return <span className="text-muted-foreground">Devolución</span>;
   if (event.type === "exit") {
-    return <span className="text-muted-foreground">{event.return_id ? "Cambio" : "Venta"}</span>;
+    return <span className="text-muted-foreground">{isMovementReplacementExit(event) ? "Cambio" : "Venta"}</span>;
   }
   if (event.type === "activation" || event.type === "deactivation") return null;
 
@@ -68,6 +74,14 @@ export const productHistoryColumns = columnHelper.columns([
               {label}
             </Badge>
             <MovementContext event={row.original} />
+            {row.original.cashea_order_id && row.original.cashea_order_number ? (
+              <CasheaOrderLinkBadge
+                orderId={row.original.cashea_order_id}
+                orderNumber={row.original.cashea_order_number}
+                status={row.original.cashea_order_status ?? undefined}
+                voidReason={row.original.cashea_order_void_reason}
+              />
+            ) : null}
           </div>
         </div>
       );

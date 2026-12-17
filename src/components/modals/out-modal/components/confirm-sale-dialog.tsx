@@ -5,9 +5,9 @@ import { SaleSummaryCard } from "@/components/modals/shared/sale-summary";
 import { getSaleSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
 import {
-  getCasheaReceivableUsd,
-  CasheaLogoIcon,
   CasheaCouponBadge,
+  CasheaInvoiceNumber,
+  CasheaLogoIcon,
   CasheaOrderNumber,
   CasheaTotalMismatchNotice,
 } from "@/features/cashea";
@@ -50,7 +50,7 @@ export function ConfirmSaleDialog({
 
   const hasOrderTotalMismatch = casheaOrder !== null && casheaSaleTotalMismatch;
   const isOrderTotalPending = hasOrderTotalMismatch && !isOrderTotalConfirmed;
-  const casheaReceivableUsd = casheaOrder ? getCasheaReceivableUsd(casheaOrder) : 0;
+  const initialCouponUsd = casheaOrder?.initial_coupon_usd ?? 0;
 
   return (
     <ModalConfirmDialog
@@ -96,15 +96,20 @@ export function ConfirmSaleDialog({
                 Pago con Cashea
               </h3>
               <p className="text-muted-foreground text-xs">
-                Orden <CasheaOrderNumber value={casheaOrder.order_number} /> · Factura{" "}
-                <span className="data-value text-foreground font-normal">{casheaOrder.invoice_number}</span>
+                Orden <CasheaOrderNumber value={casheaOrder.order_number} /> ·{" "}
+                <span className="data-value text-foreground font-normal">
+                  <CasheaInvoiceNumber value={casheaOrder.invoice_number} withLabel />
+                </span>
               </p>
             </div>
           </header>
 
           <dl>
             <CasheaAmountRow emphasized label="Inicial" value={formatCurrencyUSD(casheaOrder.paid_today_usd)} />
-            <CasheaAmountRow label="Por cobrar a Cashea" value={formatCurrencyUSD(casheaReceivableUsd)} />
+            <CasheaAmountRow label="Monto financiado" value={formatCurrencyUSD(casheaOrder.financed_usd)} />
+            {initialCouponUsd > 0 && (
+              <CasheaAmountRow label="Cupón de cuota inicial" value={formatCurrencyUSD(initialCouponUsd)} />
+            )}
             <CasheaAmountRow
               label="Total de la orden"
               badge={

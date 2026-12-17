@@ -244,4 +244,30 @@ describe("return display helpers", () => {
       creditVes: 3_600,
     });
   });
+
+  it("cuenta las salidas de una venta de reemplazo Cashea cuando transactions está vacío", () => {
+    const casheaReplacement = makeReturn({
+      type: "refund",
+      transactions: [],
+      replacement_sale: {
+        id: "sale-replacement",
+        date: "2026-07-05",
+        total_usd: 60,
+        total_ves: 6_000,
+        transactions: [
+          {
+            id: "tx-1",
+            quantity: 3,
+            total_usd: 60,
+            total_ves: 6_000,
+            products: { code: "FC-99", description: "Reemplazo" },
+          },
+        ],
+        cashea_order: null,
+      },
+    });
+
+    expect(getReturnMovementTotals(casheaReplacement)).toEqual({ entries: 2, exits: 3 });
+    expect(getReturnsSummary([casheaReplacement]).exits).toBe(3);
+  });
 });

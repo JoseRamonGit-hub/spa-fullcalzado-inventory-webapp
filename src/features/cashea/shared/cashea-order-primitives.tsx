@@ -1,12 +1,14 @@
 import { ArrowLeftRight, TicketPercent } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getBusinessDotStyle, getBusinessTheme } from "@/features/business";
 import { cn } from "@/lib/utils";
-import type { Business, CasheaOrder, CasheaOrderStatus } from "@/types";
+import type { Business, CasheaOrder, CasheaOrderStatus, CasheaVoidReason } from "@/types";
 import { formatCurrencyUSD, formatInteger, formatCurrencyVES } from "@/utils/formatters";
 import type { ReconciledBusinessGroup } from "../reconciliation/reconcile-cashea-weekly-report";
 import { casheaOrderStatusBadgeVariants, casheaOrderStatusLabels } from "../data/cashea-constants";
+import { CasheaLogoIcon } from "./cashea-logo-icon";
 
 export function CasheaReportAlly({ name }: { name: string }) {
   const displayName =
@@ -63,6 +65,51 @@ export function CasheaOrderNumber({
 
 export function CasheaOrderStatusBadge({ status }: { status: CasheaOrderStatus }) {
   return <Badge variant={casheaOrderStatusBadgeVariants[status]}>{casheaOrderStatusLabels[status]}</Badge>;
+}
+
+type CasheaOrderLinkBadgeProps = {
+  orderId: string;
+  orderNumber: string;
+  status?: CasheaOrderStatus;
+  voidReason?: CasheaVoidReason | null;
+  stopPropagation?: boolean;
+  className?: string;
+};
+
+export function CasheaOrderLinkBadge({
+  orderId,
+  orderNumber,
+  status,
+  voidReason,
+  stopPropagation = false,
+  className,
+}: CasheaOrderLinkBadgeProps) {
+  const isVoided = status === "voided";
+  const label = isVoided
+    ? voidReason === "customer_return"
+      ? `Ver orden Cashea ${orderNumber} (Anulada por devolución)`
+      : `Ver orden Cashea ${orderNumber} (Anulada)`
+    : `Ver orden Cashea ${orderNumber}`;
+
+  return (
+    <Badge
+      asChild
+      variant="outline"
+      className={cn("px-1.5 py-0 text-[11px]", isVoided && "text-muted-foreground border-dashed", className)}
+    >
+      <Link
+        to="/receivables/cashea"
+        search={{ orderId, onlyOrder: true }}
+        title={label}
+        aria-label={label}
+        onClick={stopPropagation ? (event) => event.stopPropagation() : undefined}
+      >
+        <CasheaLogoIcon className={cn("size-3 rounded-[3px]", isVoided && "opacity-70 grayscale")} />
+        <span>Cashea</span>
+        {isVoided && <span className="text-[10px] font-normal">· Anulada</span>}
+      </Link>
+    </Badge>
+  );
 }
 
 export function CasheaCouponBadge({ amount }: { amount: number }) {

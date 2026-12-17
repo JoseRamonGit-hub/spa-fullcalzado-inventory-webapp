@@ -12,6 +12,7 @@ import { formatDate, formatDateForBackend, getSingleCalendarDate } from "@/utils
 import {
   buildCashCloseHistory,
   getCashCloseDayState,
+  getCashCloseFigures,
   getSummaryFigures,
   type CashCloseHistoryRow,
 } from "./cash-close-ledger";
@@ -166,12 +167,17 @@ export function CashClosesPage() {
       );
     }
 
+    const panelFigures = !isToday && dayState.kind === "closed" ? getCashCloseFigures(dayState.cashClose) : figures;
+    const panelClosedAt =
+      !isToday && dayState.kind === "closed" ? (dayState.cashClose.closed_at ?? undefined) : undefined;
+
     return (
       <DayClosePanel
         key={viewedDate}
         date={viewedDate}
+        closedAt={panelClosedAt}
         title={panelTitle}
-        figures={figures}
+        figures={panelFigures}
         state={dayState}
         onRequestClose={() => setConfirmOpen(true)}
         isPending={closeMutation.isPending}

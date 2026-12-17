@@ -24,6 +24,9 @@ type InvalidateCasheaMutation<TVariables> = (
 
 function invalidateOrderLifecycle(queryClient: QueryClient, businessId: string) {
   queryClient.invalidateQueries({ queryKey: transactionKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: returnKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: productKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
   queryClient.invalidateQueries({ queryKey: cashCloseKeys.summaries(businessId) });
   queryClient.invalidateQueries({ queryKey: cashCloseKeys.unclosed(businessId) });
   queryClient.invalidateQueries({ queryKey: dashboardKeys.business(businessId) });
@@ -42,6 +45,9 @@ function invalidateCasheaReturn(queryClient: QueryClient, businessId: string) {
 
 function invalidateCasheaBusiness(queryClient: QueryClient, businessId: string) {
   queryClient.invalidateQueries({ queryKey: casheaKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: transactionKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: productKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
 }
 
 function invalidateCasheaSettings(queryClient: QueryClient, businessId: string, variables: CasheaSettingsUpdate) {

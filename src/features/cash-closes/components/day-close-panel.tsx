@@ -14,6 +14,7 @@ export type DayCloseState =
 
 type DayClosePanelProps = {
   date: string;
+  closedAt?: string;
   /** El día que se cuadra: «Hoy · 17 nov. 2026» o la fecha filtrada. */
   title: string;
   figures: CashCloseFigures;
@@ -36,6 +37,7 @@ const RAIL_HEADER_CLASS_NAME =
  */
 export function DayClosePanel({
   date,
+  closedAt,
   title,
   figures,
   state,
@@ -45,7 +47,7 @@ export function DayClosePanel({
 }: DayClosePanelProps) {
   return (
     <section aria-label={`Cuadre del día: ${title}`} className={PANEL_GRID_CLASS_NAME}>
-      <CashCloseLedgerTable date={date} figures={figures} title={title} density="operational" />
+      <CashCloseLedgerTable date={date} closedAt={closedAt} figures={figures} title={title} density="operational" />
       <DayCloseRail state={state} onRequestClose={onRequestClose} isPending={isPending} canClose={canClose} />
     </section>
   );

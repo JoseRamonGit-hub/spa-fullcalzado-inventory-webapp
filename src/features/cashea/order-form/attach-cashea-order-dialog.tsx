@@ -4,9 +4,10 @@ import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import { getSalesSummary } from "@/features/transactions";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import type { TransactionWithRelations } from "@/types";
-import { formatCalendarDateString, formatCurrencyUSD } from "@/utils/formatters";
+import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend } from "@/utils/formatters";
 import { useAttachCasheaOrder } from "../data/use-cashea-mutations";
 import { useConfirmableCasheaOrderForm } from "./use-cashea-order-form";
+import { CasheaDialogWarning } from "../shared/cashea-dialog-summary";
 import { CasheaBadgedLogo } from "../shared/cashea-logo-icon";
 import { CasheaOrderFormCard } from "./cashea-order-form-card";
 import { CasheaOrderProducts } from "../shared/cashea-order-products";
@@ -23,6 +24,7 @@ type AttachCasheaOrderDialogProps = {
 export function AttachCasheaOrderDialog({ isOpen, onOpenChange, saleId, saleLines }: AttachCasheaOrderDialogProps) {
   const { grossUsd: saleTotalUsd } = getSalesSummary(saleLines, []);
   const saleDate = saleLines[0]?.date;
+  const isPastSaleDate = Boolean(saleDate && saleDate < formatDateForBackend(new Date()));
 
   const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, { onSubmit: attachOrder });
   const order = orderForm.confirmedOrder;
@@ -65,6 +67,10 @@ export function AttachCasheaOrderDialog({ isOpen, onOpenChange, saleId, saleLine
           <CasheaOrderProducts saleId={saleId} isOpen={isOpen} preloadedLines={saleLines} showLineTotals />
         </div>
       </section>
+
+      {isPastSaleDate && (
+        <CasheaDialogWarning>El Cierre de caja guardado de esa fecha no se recalculará.</CasheaDialogWarning>
+      )}
 
       <CasheaOrderFormCard orderForm={orderForm} disabled={attachMutation.isPending} />
     </ModalConfirmDialog>

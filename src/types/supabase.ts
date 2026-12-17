@@ -626,6 +626,7 @@ export type Database = {
           product_id: string;
           quantity: number;
           return_id: string | null;
+          sale_id: string | null;
           stock_before: number | null;
           time: string;
           type: Database["public"]["Enums"]["movement_types"];
@@ -643,6 +644,7 @@ export type Database = {
           product_id: string;
           quantity: number;
           return_id?: string | null;
+          sale_id?: string | null;
           stock_before?: number | null;
           time?: string;
           type: Database["public"]["Enums"]["movement_types"];
@@ -660,6 +662,7 @@ export type Database = {
           product_id?: string;
           quantity?: number;
           return_id?: string | null;
+          sale_id?: string | null;
           stock_before?: number | null;
           time?: string;
           type?: Database["public"]["Enums"]["movement_types"];
@@ -685,6 +688,13 @@ export type Database = {
             columns: ["business_id", "return_id"];
             isOneToOne: false;
             referencedRelation: "returns";
+            referencedColumns: ["business_id", "id"];
+          },
+          {
+            foreignKeyName: "inventory_movements_business_sale_fkey";
+            columns: ["business_id", "sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
             referencedColumns: ["business_id", "id"];
           },
           {
@@ -1346,15 +1356,21 @@ export type Database = {
         Returns: {
           adjustment_reason: string;
           business_id: string;
+          cashea_order_id: string;
+          cashea_order_number: string;
+          cashea_order_status: Database["public"]["Enums"]["cashea_order_status"];
+          cashea_order_void_reason: Database["public"]["Enums"]["cashea_void_reason"];
           created_at: string;
           date: string;
           description_before: string;
           id: string;
+          is_replacement_exit: boolean;
           price_usd: number;
           price_usd_before: number;
           product_id: string;
           quantity: number;
           return_id: string;
+          sale_id: string;
           stock_before: number;
           time: string;
           type: Database["public"]["Enums"]["movement_types"];
@@ -1395,9 +1411,17 @@ export type Database = {
       get_sales_summary: {
         Args: { p_business_id: string; p_from?: string; p_to?: string };
         Returns: {
+          cashea_receivable_usd: number;
+          cashea_receivable_ves: number;
+          cashea_voided_return_usd: number;
+          cashea_voided_return_ves: number;
           net_usd: number;
           net_ves: number;
           sales_count: number;
+          total_returns_usd: number;
+          total_returns_ves: number;
+          total_usd: number;
+          total_ves: number;
         }[];
       };
       get_unclosed_cash_close_days: {

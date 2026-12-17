@@ -1,8 +1,33 @@
-import type { InventoryMovement } from "@/types";
+import { getRelevantCasheaOrder } from "@/features/cashea";
+import type { InventoryMovement, InventoryMovementWithRelations } from "@/types";
 
-export function getMovementTypeInfo(movement: Pick<InventoryMovement, "type" | "return_id">) {
-  const { type, return_id } = movement;
-  const isExchangeExit = type === "exit" && return_id;
+type MovementTypeSource = Pick<InventoryMovement, "type" | "return_id"> & {
+  is_replacement_exit?: boolean;
+  sales?: InventoryMovementWithRelations["sales"];
+};
+
+export function isMovementReplacementExit(movement: MovementTypeSource): boolean {
+  return (
+    movement.type === "exit" &&
+    Boolean(movement.return_id || movement.is_replacement_exit || movement.sales?.replacement_returns?.length)
+  );
+}
+
+export function getMovementCasheaOrder(movement: Pick<InventoryMovementWithRelations, "sales" | "returns">) {
+  const fromSale = getRelevantCasheaOrder(movement.sales?.cashea_orders);
+  if (fromSale) return fromSale;
+
+  const originOrder = movement.returns?.origin_cashea_order;
+  if (originOrder && (originOrder.status !== "voided" || originOrder.void_reason === "customer_return")) {
+    return originOrder;
+  }
+
+  return getRelevantCasheaOrder(movement.returns?.origin_sale?.cashea_orders);
+}
+
+export function getMovementTypeInfo(movement: MovementTypeSource) {
+  const { type } = movement;
+  const isExchangeExit = isMovementReplacementExit(movement);
 
   if (type === "entry") {
     return {

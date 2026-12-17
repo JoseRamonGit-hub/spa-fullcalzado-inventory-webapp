@@ -71,7 +71,7 @@ export function SalesPeriodSection({ selection, onSelectionChange }: SalesPeriod
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="right" className="max-w-64 leading-relaxed">
-                Importe facturado antes de descontar devoluciones.
+                Importe facturado antes de descontar devoluciones ni financiamiento Cashea.
               </TooltipContent>
             </Tooltip>
           </div>

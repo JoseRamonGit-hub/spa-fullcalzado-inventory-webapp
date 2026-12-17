@@ -48,7 +48,21 @@ describe("transactionsService", () => {
 
   it("invoca get_sales_summary con el rango normalizado y mapea las métricas", async () => {
     mockRpc.mockResolvedValueOnce({
-      data: [{ sales_count: 12, net_usd: 345.5, net_ves: 31_095 }],
+      data: [
+        {
+          sales_count: 12,
+          total_usd: 500,
+          total_ves: 45_000,
+          total_returns_usd: 54.5,
+          total_returns_ves: 4_905,
+          cashea_receivable_usd: 150,
+          cashea_receivable_ves: 13_500,
+          cashea_voided_return_usd: 50,
+          cashea_voided_return_ves: 4_500,
+          net_usd: 345.5,
+          net_ves: 31_095,
+        },
+      ],
       error: null,
     } as never);
 
@@ -56,6 +70,14 @@ describe("transactionsService", () => {
       transactionsService.getSummary("business-1", { from: "2026-12-05", to: "2026-12-01" }),
     ).resolves.toEqual({
       salesCount: 12,
+      totalUsd: 500,
+      totalVes: 45_000,
+      returnsCreditUsd: 54.5,
+      returnsCreditVes: 4_905,
+      casheaReceivableUsd: 150,
+      casheaReceivableVes: 13_500,
+      casheaVoidedReturnUsd: 50,
+      casheaVoidedReturnVes: 4_500,
       netUsd: 345.5,
       netVes: 31_095,
     });

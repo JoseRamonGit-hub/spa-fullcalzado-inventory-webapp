@@ -19,6 +19,11 @@ let userRole: "admin" | "employee";
 let isMobile: boolean;
 
 vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, ...props }: React.ComponentProps<"a"> & { to?: string }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
   useNavigate: () => navigate,
   useRouter: () => ({ history: { back: goBack, canGoBack } }),
 }));
@@ -365,6 +370,61 @@ describe("ProductDetailPage", () => {
     act(() => useBusinessStore.setState({ activeBusinessId: "business-2" }));
 
     expect(navigate).toHaveBeenCalledWith({ to: "/", replace: true });
+  });
+
+  it("shows Cashea badges and replacement context in product movement history", () => {
+    history = [
+      {
+        ...historyEvent,
+        id: "movement-cashea-sale",
+        type: "exit",
+        quantity: 1,
+        stock_before: 10,
+        return_id: null,
+        sale_id: "sale-cashea-1",
+        is_replacement_exit: false,
+        cashea_order_id: "order-1",
+        cashea_order_number: "6400801",
+        cashea_order_status: "pending",
+        cashea_order_void_reason: null,
+      },
+      {
+        ...historyEvent,
+        id: "movement-cashea-return",
+        type: "return",
+        quantity: 1,
+        stock_before: 9,
+        return_id: "return-cashea-1",
+        sale_id: null,
+        is_replacement_exit: false,
+        cashea_order_id: "order-1",
+        cashea_order_number: "6400801",
+        cashea_order_status: "voided",
+        cashea_order_void_reason: "customer_return",
+      },
+      {
+        ...historyEvent,
+        id: "movement-cashea-replacement",
+        type: "exit",
+        quantity: 1,
+        stock_before: 10,
+        return_id: null,
+        sale_id: "sale-cashea-2",
+        is_replacement_exit: true,
+        cashea_order_id: "order-2",
+        cashea_order_number: "6400802",
+        cashea_order_status: "pending",
+        cashea_order_void_reason: null,
+      },
+    ];
+
+    render(<ProductDetailPage />);
+
+    expect(screen.getByRole("link", { name: "Ver orden Cashea 6400801" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver orden Cashea 6400801 (Anulada por devolución)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver orden Cashea 6400802" })).toBeInTheDocument();
+    expect(screen.getByTitle("Salida por cambio")).toBeInTheDocument();
+    expect(screen.getByText("Cambio")).toBeInTheDocument();
   });
 
   it("redirects without rendering data when the scoped product does not exist", () => {

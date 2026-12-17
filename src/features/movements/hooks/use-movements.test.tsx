@@ -27,6 +27,7 @@ const fakeMovement = {
   price_usd_before: null,
   description_before: null,
   stock_before: 0,
+  sale_id: null,
   return_id: null,
   user_id: "user-1",
   date: "2026-01-01",

@@ -356,3 +356,21 @@ it("muestra estado y mensaje precisos en un día pasado sin cierre con solo anul
   expect(within(panel).getByText("Tuvo anulaciones Cashea y no se cerró.")).toBeInTheDocument();
   expect(within(panel).queryByText("Sin ventas ni cierre.")).not.toBeInTheDocument();
 });
+
+it("muestra el cierre guardado en el panel superior para un día pasado ya cerrado aunque Cashea haya cambiado después", async () => {
+  vi.mocked(cashClosesService.getSummary).mockResolvedValue({
+    ...summary,
+    netUsd: 20,
+    netVes: 700,
+    casheaReceivableUsd: 30,
+    casheaReceivableVes: 1050,
+  });
+
+  await renderCashCloses(`/cash-closes?from=${date}&to=${date}`);
+
+  const panel = await screen.findByRole("region", { name: /^Cuadre del día:/ });
+  const producedRow = within(panel).getByRole("row", { name: /^Total producido/ });
+  expect(producedRow).toHaveTextContent(formatCurrencyUSD(50));
+  expect(producedRow).toHaveTextContent(formatCurrencyVES(1750));
+  expect(producedRow).not.toHaveTextContent(formatCurrencyUSD(20));
+});

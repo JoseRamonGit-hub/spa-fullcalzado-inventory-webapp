@@ -35,6 +35,12 @@ export type StockPoint = { time: number; stock: number };
 
 const toTime = (value: string | null) => (value ? new Date(value).getTime() : Number.NaN);
 
+function chronologicalTieRank(type: InventoryMovement["type"]) {
+  if (type === "return") return 0;
+  if (type === "exit") return 1;
+  return 2;
+}
+
 /**
  * Rebuilds the stock level over time from the history events, closing with the current stock
  * so the line always ends at today's value. With a period start, the line opens there so the
@@ -50,7 +56,10 @@ export function buildStockSeries(
   const ordered = events
     .filter((event) => event.stock_before != null && getMovementSignedQuantity(event) != null)
     .filter((event) => !Number.isNaN(toTime(event.created_at)))
-    .sort((a, b) => toTime(a.created_at) - toTime(b.created_at));
+    .sort(
+      (a, b) =>
+        toTime(a.created_at) - toTime(b.created_at) || chronologicalTieRank(a.type) - chronologicalTieRank(b.type),
+    );
 
   for (const event of ordered) {
     const time = toTime(event.created_at);
