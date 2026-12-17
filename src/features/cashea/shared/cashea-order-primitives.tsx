@@ -92,23 +92,24 @@ export function CasheaOrderLinkBadge({
     : `Ver orden Cashea ${orderNumber}`;
 
   return (
-    <Badge
-      asChild
-      variant="outline"
-      className={cn("px-1.5 py-0 text-[11px]", isVoided && "text-muted-foreground border-dashed", className)}
+    <Link
+      to="/receivables/cashea"
+      search={{ orderId, onlyOrder: true }}
+      title={label}
+      aria-label={label}
+      onClick={stopPropagation ? (event) => event.stopPropagation() : undefined}
+      className={cn(
+        "focus-visible:ring-ring inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] transition outline-none focus-visible:ring-2",
+        isVoided
+          ? "border-muted-foreground/45 hover:border-muted-foreground/75 border border-dashed"
+          : "hover:scale-105",
+        className,
+      )}
     >
-      <Link
-        to="/receivables/cashea"
-        search={{ orderId, onlyOrder: true }}
-        title={label}
-        aria-label={label}
-        onClick={stopPropagation ? (event) => event.stopPropagation() : undefined}
-      >
-        <CasheaLogoIcon className={cn("size-3 rounded-[3px]", isVoided && "opacity-70 grayscale")} />
-        <span>Cashea</span>
-        {isVoided && <span className="text-[10px] font-normal">· Anulada</span>}
-      </Link>
-    </Badge>
+      <CasheaLogoIcon
+        className={cn(isVoided ? "size-3.5 rounded-[3px] opacity-60 grayscale" : "size-4 rounded-[4px]")}
+      />
+    </Link>
   );
 }
 
