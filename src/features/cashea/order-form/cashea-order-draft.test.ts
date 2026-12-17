@@ -12,9 +12,9 @@ const VALID_DRAFT: CasheaOrderDraft = {
   ...EMPTY_CASHEA_ORDER_DRAFT,
   orderNumber: "6400685",
   invoiceNumber: "551-000738",
-  totalUsd: "185.60",
-  paidTodayUsd: "92.80",
-  financedUsd: "92.80",
+  totalUsd: 185.6,
+  paidTodayUsd: 92.8,
+  financedUsd: 92.8,
 };
 
 const SALE_TOTAL_USD = 185.6;
@@ -38,7 +38,7 @@ describe("evaluateCasheaOrderDraft", () => {
   });
 
   it("devuelve la Orden Cashea lista para enviar cuando los datos son válidos", () => {
-    const evaluation = evaluate({ orderNumber: "  6400685 ", invoiceNumber: " 551-000738  ", totalUsd: "185.6" });
+    const evaluation = evaluate({ orderNumber: "  6400685 ", invoiceNumber: " 551-000738  ", totalUsd: 185.6 });
 
     expect(evaluation.fieldErrors).toEqual({});
     expect(evaluation.sumError).toBeNull();
@@ -51,31 +51,25 @@ describe("evaluateCasheaOrderDraft", () => {
     });
   });
 
-  it("acepta la coma como separador decimal", () => {
-    const evaluation = evaluate({ totalUsd: "185,60", paidTodayUsd: "92,80", financedUsd: "92,80" });
-
-    expect(evaluation.order).toMatchObject({ total_usd: 185.6, paid_today_usd: 92.8, financed_usd: 92.8 });
-  });
-
   it("rechaza montos con más de dos decimales", () => {
-    const evaluation = evaluate({ paidTodayUsd: "92.805" });
+    const evaluation = evaluate({ paidTodayUsd: 92.805 });
 
     expect(evaluation.fieldErrors.paidTodayUsd).toBe("Máximo dos decimales");
     expect(evaluation.order).toBeNull();
   });
 
-  it("rechaza montos que no son números", () => {
-    expect(evaluate({ totalUsd: "abc" }).fieldErrors.totalUsd).toBe("Monto inválido");
+  it("rechaza montos no finitos", () => {
+    expect(evaluate({ totalUsd: Number.NaN }).fieldErrors.totalUsd).toBe("Monto inválido");
   });
 
   it("exige total y Monto financiado mayores a cero y una Inicial no negativa", () => {
-    expect(evaluate({ totalUsd: "0" }).fieldErrors.totalUsd).toBe("Debe ser mayor a 0");
-    expect(evaluate({ financedUsd: "0" }).fieldErrors.financedUsd).toBe("Debe ser mayor a 0");
-    expect(evaluate({ paidTodayUsd: "-1" }).fieldErrors.paidTodayUsd).toBe("No puede ser negativa");
+    expect(evaluate({ totalUsd: 0 }).fieldErrors.totalUsd).toBe("Debe ser mayor a 0");
+    expect(evaluate({ financedUsd: 0 }).fieldErrors.financedUsd).toBe("Debe ser mayor a 0");
+    expect(evaluate({ paidTodayUsd: -1 }).fieldErrors.paidTodayUsd).toBe("No puede ser negativa");
   });
 
   it("acepta una Inicial en cero", () => {
-    const evaluation = evaluate({ totalUsd: "92.80", paidTodayUsd: "0", financedUsd: "92.80" });
+    const evaluation = evaluate({ totalUsd: 92.8, paidTodayUsd: 0, financedUsd: 92.8 });
 
     expect(evaluation.order).toMatchObject({ paid_today_usd: 0 });
   });
@@ -88,7 +82,7 @@ describe("evaluateCasheaOrderDraft", () => {
   });
 
   it("muestra la suma de Inicial y Monto financiado y bloquea si difiere del total en más de $0.01", () => {
-    const evaluation = evaluate({ totalUsd: "100", paidTodayUsd: "40", financedUsd: "59.98" }, 100);
+    const evaluation = evaluate({ totalUsd: 100, paidTodayUsd: 40, financedUsd: 59.98 }, 100);
 
     expect(evaluation.orderTotalUsd).toBe(100);
     expect(evaluation.sumUsd).toBe(99.98);
@@ -98,14 +92,14 @@ describe("evaluateCasheaOrderDraft", () => {
   });
 
   it("tolera una diferencia de $0.01 entre la suma y el total", () => {
-    const evaluation = evaluate({ totalUsd: "100", paidTodayUsd: "40", financedUsd: "59.99" }, 100);
+    const evaluation = evaluate({ totalUsd: 100, paidTodayUsd: 40, financedUsd: 59.99 }, 100);
 
     expect(evaluation.sumError).toBeNull();
     expect(evaluation.order).not.toBeNull();
   });
 
   it("no calcula la suma mientras falte un monto", () => {
-    const evaluation = evaluate({ financedUsd: "" });
+    const evaluation = evaluate({ financedUsd: null });
 
     expect(evaluation.sumUsd).toBeNull();
     expect(evaluation.sumDifferenceUsd).toBeNull();
@@ -113,21 +107,21 @@ describe("evaluateCasheaOrderDraft", () => {
   });
 
   it("bloquea si el Monto financiado supera el total de la venta", () => {
-    const evaluation = evaluate({ totalUsd: "200", paidTodayUsd: "10", financedUsd: "190" }, 185.6);
+    const evaluation = evaluate({ totalUsd: 200, paidTodayUsd: 10, financedUsd: 190 }, 185.6);
 
     expect(evaluation.fieldErrors.financedUsd).toBe("No puede superar el total de la venta");
     expect(evaluation.order).toBeNull();
   });
 
   it("advierte sin bloquear cuando el total de la orden difiere del total de la venta en más de $0.01", () => {
-    const evaluation = evaluate({ totalUsd: "180", paidTodayUsd: "90", financedUsd: "90" });
+    const evaluation = evaluate({ totalUsd: 180, paidTodayUsd: 90, financedUsd: 90 });
 
     expect(evaluation.saleTotalMismatch).toBe(true);
     expect(evaluation.order).not.toBeNull();
   });
 
   it("no advierte cuando el total de la orden coincide con el total de la venta dentro de $0.01", () => {
-    expect(evaluate({ totalUsd: "185.61", paidTodayUsd: "92.81" }).saleTotalMismatch).toBe(false);
+    expect(evaluate({ totalUsd: 185.61, paidTodayUsd: 92.81 }).saleTotalMismatch).toBe(false);
   });
 
   it("valida Inicial + Cupón inicial + Monto financiado y envía initial_coupon_usd", () => {
@@ -135,11 +129,11 @@ describe("evaluateCasheaOrderDraft", () => {
       {
         orderNumber: "253411102",
         invoiceNumber: "0029",
-        totalUsd: "89.00",
-        paidTodayUsd: "31.60",
-        couponUsd: "10.00",
-        initialCouponUsd: "4.00",
-        financedUsd: "53.40",
+        totalUsd: 89,
+        paidTodayUsd: 31.6,
+        couponUsd: 10,
+        initialCouponUsd: 4,
+        financedUsd: 53.4,
       },
       89,
     );
@@ -161,11 +155,11 @@ describe("evaluateCasheaOrderDraft", () => {
     const exceedsCoupon = evaluateCasheaOrderDraft(
       {
         ...VALID_DRAFT,
-        totalUsd: "89",
-        paidTodayUsd: "31.60",
-        couponUsd: "10",
-        initialCouponUsd: "12",
-        financedUsd: "45.40",
+        totalUsd: 89,
+        paidTodayUsd: 31.6,
+        couponUsd: 10,
+        initialCouponUsd: 12,
+        financedUsd: 45.4,
       },
       89,
     );
@@ -175,11 +169,11 @@ describe("evaluateCasheaOrderDraft", () => {
     const exceedsSale = evaluateCasheaOrderDraft(
       {
         ...VALID_DRAFT,
-        totalUsd: "89",
-        paidTodayUsd: "31.60",
-        couponUsd: "10",
-        initialCouponUsd: "4",
-        financedUsd: "53.40",
+        totalUsd: 89,
+        paidTodayUsd: 31.6,
+        couponUsd: 10,
+        initialCouponUsd: 4,
+        financedUsd: 53.4,
       },
       55,
     );
@@ -189,20 +183,20 @@ describe("evaluateCasheaOrderDraft", () => {
 });
 
 describe("calculateFinancedUsd", () => {
-  it("el Monto financiado es el total de la orden menos la Inicial y el cupón inicial, con dos decimales", () => {
-    expect(calculateFinancedUsd("92.80", "46.4")).toBe("46.40");
-    expect(calculateFinancedUsd("185,60", "0")).toBe("185.60");
-    expect(calculateFinancedUsd("89.00", "31.60", "4.00")).toBe("53.40");
+  it("el Monto financiado es el total de la orden menos la Inicial y el cupón inicial", () => {
+    expect(calculateFinancedUsd(92.8, 46.4)).toBe(46.4);
+    expect(calculateFinancedUsd(185.6, 0)).toBe(185.6);
+    expect(calculateFinancedUsd(89, 31.6, 4)).toBe(53.4);
   });
 
   it("no calcula mientras falte un monto válido", () => {
-    expect(calculateFinancedUsd("", "46.40")).toBeNull();
-    expect(calculateFinancedUsd("92.80", "4x")).toBeNull();
-    expect(calculateFinancedUsd("92.80", "46.405")).toBeNull();
+    expect(calculateFinancedUsd(null, 46.4)).toBeNull();
+    expect(calculateFinancedUsd(92.8, Number.NaN)).toBeNull();
+    expect(calculateFinancedUsd(92.8, 46.405)).toBeNull();
   });
 
   it("no calcula si la Inicial supera el total de la orden", () => {
-    expect(calculateFinancedUsd("92.80", "100")).toBeNull();
+    expect(calculateFinancedUsd(92.8, 100)).toBeNull();
   });
 });
 
@@ -211,13 +205,13 @@ describe("calculateInitialCouponFromDraft y getCasheaOrderNotice", () => {
     expect(
       calculateInitialCouponFromDraft({
         ...EMPTY_CASHEA_ORDER_DRAFT,
-        totalUsd: "89",
-        paidTodayUsd: "31.60",
-        couponUsd: "10",
+        totalUsd: 89,
+        paidTodayUsd: 31.6,
+        couponUsd: 10,
       }),
     ).toBe(4);
 
-    const hiddenCouponEval = evaluate({ totalUsd: "5", paidTodayUsd: "2", financedUsd: "3", couponUsd: "10" }, 100);
+    const hiddenCouponEval = evaluate({ totalUsd: 5, paidTodayUsd: 2, financedUsd: 3, couponUsd: 10 }, 100);
     expect(getCasheaOrderNotice({ couponUsd: 10, saleTotalUsd: 100 }, hiddenCouponEval, false)).toEqual({
       kind: "hidden-coupon-error",
       couponUsd: 10,
@@ -229,7 +223,7 @@ describe("calculateInitialCouponFromDraft y getCasheaOrderNotice", () => {
       differenceUsd: 95,
     });
 
-    const sumErrorEval = evaluate({ totalUsd: "100", paidTodayUsd: "40", financedUsd: "50" }, 120);
+    const sumErrorEval = evaluate({ totalUsd: 100, paidTodayUsd: 40, financedUsd: 50 }, 120);
     expect(getCasheaOrderNotice({ couponUsd: null, saleTotalUsd: 120 }, sumErrorEval, false)).toEqual({
       kind: "sum-error",
       differenceUsd: -10,

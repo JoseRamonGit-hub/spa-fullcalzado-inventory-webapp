@@ -11,10 +11,9 @@ export function validateProductSelection(productId: string) {
   return productId ? undefined : PRODUCT_SELECTION_REQUIRED_ERROR;
 }
 
-export function validateProductQuantity(value: number, availableStock?: number) {
-  const isEmpty = value === undefined || value === null || String(value) === "";
-  if (isEmpty) return REQUIRED_FIELD_ERROR;
-  if (value < MINIMUM_PRODUCT_QUANTITY) return MINIMUM_QUANTITY_ERROR;
+export function validateProductQuantity(value: number | null, availableStock?: number) {
+  if (value === null || !Number.isFinite(value)) return REQUIRED_FIELD_ERROR;
+  if (!Number.isInteger(value) || value < MINIMUM_PRODUCT_QUANTITY) return MINIMUM_QUANTITY_ERROR;
   if (availableStock != null && value > availableStock) {
     return `Stock insuficiente (disponible: ${availableStock})`;
   }
@@ -37,7 +36,7 @@ export function useProductLookup() {
 
 export function focusFirstNumberInput(formElement: HTMLFormElement | null) {
   requestAnimationFrame(() => {
-    const quantityInput = formElement?.querySelector<HTMLInputElement>('input[type="number"]');
+    const quantityInput = formElement?.querySelector<HTMLInputElement>('input[data-numeric-input="true"]');
     quantityInput?.focus();
     quantityInput?.select();
   });

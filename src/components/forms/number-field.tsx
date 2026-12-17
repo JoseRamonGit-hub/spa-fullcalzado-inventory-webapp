@@ -1,18 +1,15 @@
-import { useState } from "react";
 import { useFieldContext } from "@/hooks/form";
-import { Input } from "../ui/input";
+import { cn } from "@/lib/utils";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { NumericInput, type NumericInputProps } from "../ui/numeric-input";
 import { FieldWrapper, type FormFieldProps } from "./field-wrapper";
 
 type NumberFieldProps = FormFieldProps &
-  React.ComponentProps<"input"> & {
-    showZero?: boolean;
-    emptyValue?: number;
+  Omit<NumericInputProps, "id" | "name" | "value" | "onValueChange" | "customInput"> & {
+    leftAddon?: React.ReactNode;
+    rightAddon?: React.ReactNode;
+    groupClassName?: string;
   };
-
-function formatDisplayValue(value: number, showZero: boolean) {
-  if (!Number.isFinite(value)) return "";
-  return value || showZero ? String(value) : "";
-}
 
 export function NumberField({
   label,
@@ -22,31 +19,35 @@ export function NumberField({
   compact,
   hideErrorMessage,
   hideLabel,
-  showZero = false,
-  emptyValue = 0,
+  leftAddon,
+  rightAddon,
+  groupClassName,
+  className,
+  onBlur,
   ...props
 }: NumberFieldProps) {
-  const field = useFieldContext<number>();
+  const field = useFieldContext<number | null>();
   const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid;
-  const [display, setDisplay] = useState(() => ({
-    formValue: field.state.value,
-    text: formatDisplayValue(field.state.value, showZero),
-  }));
+  const hasGroup = Boolean(leftAddon || rightAddon);
 
-  if (!Object.is(display.formValue, field.state.value)) {
-    setDisplay({
-      formValue: field.state.value,
-      text: formatDisplayValue(field.state.value, showZero),
-    });
-  }
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const text = e.target.value;
-    const formValue = text === "" ? emptyValue : Number(text);
-
-    setDisplay({ formValue, text });
-    field.handleChange(formValue);
+  const handleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
+    field.handleBlur();
+    onBlur?.(event);
   };
+
+  const input = (
+    <NumericInput
+      {...props}
+      customInput={hasGroup ? InputGroupInput : undefined}
+      id={field.name}
+      name={field.name}
+      value={field.state.value}
+      onValueChange={(nextValue) => field.handleChange(nextValue)}
+      onBlur={handleBlur}
+      aria-invalid={isInvalid}
+      className={cn(className, leftAddon && "rounded-none border-0")}
+    />
+  );
 
   return (
     <FieldWrapper
@@ -58,16 +59,15 @@ export function NumberField({
       hideErrorMessage={hideErrorMessage}
       hideLabel={hideLabel}
     >
-      <Input
-        {...props}
-        id={field.name}
-        name={field.name}
-        type="number"
-        value={display.text}
-        onBlur={field.handleBlur}
-        onChange={handleChange}
-        aria-invalid={isInvalid}
-      />
+      {hasGroup ? (
+        <InputGroup className={groupClassName}>
+          {input}
+          {leftAddon && <InputGroupAddon align="inline-start">{leftAddon}</InputGroupAddon>}
+          {rightAddon && <InputGroupAddon align="inline-end">{rightAddon}</InputGroupAddon>}
+        </InputGroup>
+      ) : (
+        input
+      )}
     </FieldWrapper>
   );
 }

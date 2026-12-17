@@ -60,11 +60,25 @@ describe("CasheaOrderFields", () => {
     expect(financed).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "185.60" } });
     fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "92.8" } });
-    expect(financed).toHaveValue("92.80");
+    expect(financed).toHaveValue("92.8");
 
     fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "150" } });
-    expect(financed).toHaveValue("57.20");
+    expect(financed).toHaveValue("57.2");
     expect(financed).toBeDisabled();
+  });
+
+  it("formatea miles con coma y decimales con punto automáticamente en montos grandes", () => {
+    render(<CasheaOrderFieldsHarness saleTotalUsd={10000.81} />);
+    const total = screen.getByLabelText("Total de la orden");
+    const paidToday = screen.getByLabelText("Inicial");
+    const financed = screen.getByLabelText("Monto financiado");
+
+    fireEvent.change(total, { target: { value: "10000.81" } });
+    fireEvent.change(paidToday, { target: { value: "4000.81" } });
+
+    expect(total).toHaveValue("10,000.81");
+    expect(paidToday).toHaveValue("4,000.81");
+    expect(financed).toHaveValue("6,000");
   });
 
   it("permite corregir el monto financiado y conserva el valor al volver a bloquearlo", () => {
@@ -99,8 +113,14 @@ describe("CasheaOrderFields", () => {
     fireEvent.change(orderNumberInput, { target: { value: "6400685" } });
     expect(screen.queryByText("Campo obligatorio")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "92.805" } });
-    expect(await screen.findByText("Máximo dos decimales")).toBeInTheDocument();
+    const totalInput = screen.getByLabelText("Total de la orden");
+    fireEvent.change(totalInput, { target: { value: "0" } });
+    fireEvent.blur(totalInput);
+    expect(await screen.findByText("Debe ser mayor a 0")).toBeInTheDocument();
+
+    fireEvent.change(totalInput, { target: { value: "92.815" } });
+    expect(totalInput).toHaveValue("92.81");
+    expect(screen.queryByText("Debe ser mayor a 0")).not.toBeInTheDocument();
   });
 
   it("revalida el Monto financiado calculado cuando baja el total de la venta", async () => {
@@ -135,13 +155,13 @@ describe("CasheaOrderFields", () => {
     const coupon = screen.getByLabelText("Cupón aplicado");
     expect(coupon).toHaveFocus();
     fireEvent.change(coupon, { target: { value: "10" } });
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.4");
     expect(screen.getByTestId("valid-order")).toHaveTextContent('"coupon_usd":10,"initial_coupon_usd":4');
 
     fireEvent.click(screen.getByRole("button", { name: "Quitar cupón" }));
     expect(screen.queryByLabelText("Cupón aplicado")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Agregar cupón" })).toHaveFocus();
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("57.40");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("57.4");
     expect(screen.getByTestId("valid-order")).not.toHaveTextContent('"coupon_usd"');
   });
 
@@ -153,21 +173,22 @@ describe("CasheaOrderFields", () => {
         initialDraft={{
           orderNumber: "253411102",
           invoiceNumber: "0029",
-          totalUsd: "89.00",
-          paidTodayUsd: "31.60",
-          financedUsd: "52.40",
-          couponUsd: "10.00",
-          initialCouponUsd: "5.00",
+          totalUsd: 89,
+          paidTodayUsd: 31.6,
+          financedUsd: 52.4,
+          couponUsd: 10,
+          initialCouponUsd: 5,
         }}
       />,
     );
 
-    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10.00");
+    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10");
     expect(screen.queryByRole("button", { name: "Agregar cupón" })).not.toBeInTheDocument();
     expect(screen.getByTestId("valid-order")).toHaveTextContent('"initial_coupon_usd":5');
 
+    fireEvent.change(screen.getByLabelText("Cupón aplicado"), { target: { value: "12" } });
     fireEvent.change(screen.getByLabelText("Cupón aplicado"), { target: { value: "10" } });
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.4");
     expect(screen.getByTestId("valid-order")).toHaveTextContent('"initial_coupon_usd":4');
   });
 
@@ -179,9 +200,9 @@ describe("CasheaOrderFields", () => {
           ...EMPTY_CASHEA_ORDER_DRAFT,
           orderNumber: "6400685",
           invoiceNumber: "551-000738",
-          totalUsd: "185.60",
-          paidTodayUsd: "92.80",
-          financedUsd: "92.80",
+          totalUsd: 185.6,
+          paidTodayUsd: 92.8,
+          financedUsd: 92.8,
         }}
       />,
     );
@@ -208,11 +229,11 @@ describe("CasheaOrderFields", () => {
         initialDraft={{
           orderNumber: "253411102",
           invoiceNumber: "0029",
-          totalUsd: "89.00",
-          paidTodayUsd: "31.60",
-          financedUsd: "53.40",
-          couponUsd: "10.00",
-          initialCouponUsd: "4.00",
+          totalUsd: 89,
+          paidTodayUsd: 31.6,
+          financedUsd: 53.4,
+          couponUsd: 10,
+          initialCouponUsd: 4,
         }}
       />,
     );
@@ -224,10 +245,10 @@ describe("CasheaOrderFields", () => {
 
     expect(number).toHaveValue("253411109");
     expect(screen.getByLabelText("N° de factura")).toHaveValue("0029");
-    expect(screen.getByLabelText("Total de la orden")).toHaveValue("89.00");
-    expect(screen.getByLabelText("Inicial")).toHaveValue("31.60");
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
-    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10.00");
+    expect(screen.getByLabelText("Total de la orden")).toHaveValue("89");
+    expect(screen.getByLabelText("Inicial")).toHaveValue("31.6");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.4");
+    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10");
     expect(screen.getByTestId("valid-order")).toHaveTextContent('"order_number":"253411109"');
   });
 });

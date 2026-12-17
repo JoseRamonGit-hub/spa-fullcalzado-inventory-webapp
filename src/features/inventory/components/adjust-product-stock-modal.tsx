@@ -30,8 +30,8 @@ type PendingAdjustment = {
   reason: string;
 };
 
-function validateStock(value: number) {
-  if (!Number.isFinite(value)) return "Ingresa un total válido";
+function validateStock(value: number | null) {
+  if (value === null || !Number.isFinite(value)) return "Ingresa un total válido";
   if (!Number.isInteger(value)) return "Usa un número entero";
   if (value < 0) return "Las existencias no pueden ser negativas";
   return undefined;
@@ -77,13 +77,15 @@ export function AdjustProductStockModal({ open, onOpenChange, product }: AdjustP
   const [pendingAdjustment, setPendingAdjustment] = useState<PendingAdjustment | null>(null);
   const submissionGuard = useRef(false);
 
+  const defaultValues: { stock: number | null; reason: string } = {
+    stock: product.stock,
+    reason: "",
+  };
+
   const form = useAppForm({
-    defaultValues: {
-      stock: product.stock,
-      reason: "",
-    },
+    defaultValues,
     onSubmit: async ({ value }) => {
-      if (value.stock === product.stock) return;
+      if (value.stock === null || value.stock === product.stock) return;
       setPendingAdjustment({ stock: value.stock, reason: normalizeReason(value.reason) });
       setConfirmOpen(true);
     },
@@ -179,7 +181,13 @@ export function AdjustProductStockModal({ open, onOpenChange, product }: AdjustP
                 <Button
                   type="submit"
                   form="adjust-product-stock-form"
-                  disabled={!canSubmit || isSubmitting || adjustStock.isPending || nextStock === product.stock}
+                  disabled={
+                    !canSubmit ||
+                    isSubmitting ||
+                    adjustStock.isPending ||
+                    nextStock === null ||
+                    nextStock === product.stock
+                  }
                 >
                   Revisar ajuste
                 </Button>
@@ -223,18 +231,15 @@ export function AdjustProductStockModal({ open, onOpenChange, product }: AdjustP
                         <field.NumberField
                           label="Nuevo total"
                           compact
-                          showZero
-                          step="1"
-                          min="0"
+                          decimalScale={0}
                           required
                           autoFocus
-                          emptyValue={Number.NaN}
-                          className="h-9 font-mono text-sm font-semibold tabular-nums"
+                          className="h-9 font-mono text-sm font-semibold"
                         />
                       )}
                     </form.AppField>
                   </section>
-                  {Number.isFinite(nextStock) ? (
+                  {nextStock !== null && Number.isFinite(nextStock) ? (
                     <p
                       className={cn(
                         "text-foreground mt-3 rounded-md px-3 py-2 text-xs leading-relaxed font-medium transition-colors duration-150 motion-reduce:transition-none",

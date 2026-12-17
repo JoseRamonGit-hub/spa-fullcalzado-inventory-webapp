@@ -6,7 +6,6 @@ import { Kbd } from "@/components/ui/kbd";
 import { Plus } from "lucide-react";
 import {
   focusFirstNumberInput,
-  MINIMUM_PRODUCT_QUANTITY,
   useProductLookup,
   validateProductQuantity,
   validateProductSelection,
@@ -27,17 +26,24 @@ type ProductReturnFormProps = {
   }) => void;
 };
 
+type ProductReturnDraft = {
+  productId: string;
+  quantity: number | null;
+};
+
+const EMPTY_RETURN_DRAFT: ProductReturnDraft = {
+  productId: "",
+  quantity: null,
+};
+
 export function ProductReturnForm({ exchangeRate, requireStock = false, onAddItem }: ProductReturnFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const { getProductById } = useProductLookup();
 
   const form = useAppForm({
-    defaultValues: {
-      productId: "",
-      quantity: 0,
-    },
+    defaultValues: EMPTY_RETURN_DRAFT,
     onSubmit: async ({ value }) => {
-      if (!exchangeRate.isReady) return;
+      if (!exchangeRate.isReady || value.quantity === null) return;
 
       const product = getProductById(value.productId);
       if (!product) return;
@@ -65,12 +71,12 @@ export function ProductReturnForm({ exchangeRate, requireStock = false, onAddIte
   };
 
   const handleAfterProductSelection = () => {
-    form.setFieldValue("quantity", 0);
+    form.setFieldValue("quantity", null);
     focusFirstNumberInput(formRef.current);
   };
 
   const handleProductClear = () => {
-    form.setFieldValue("quantity", 0);
+    form.setFieldValue("quantity", null);
   };
 
   return (
@@ -118,13 +124,11 @@ export function ProductReturnForm({ exchangeRate, requireStock = false, onAddIte
                         label="Cantidad"
                         compact
                         hideErrorMessage
-                        min={String(MINIMUM_PRODUCT_QUANTITY)}
-                        max={requireStock ? selectedProduct?.stock : undefined}
-                        step="1"
+                        decimalScale={0}
                         placeholder={productId ? "0" : "Selecciona"}
                         disabled={!productId}
                         required
-                        className="h-8 text-sm tabular-nums"
+                        className="h-8 text-sm"
                       />
                     )}
                   </form.AppField>

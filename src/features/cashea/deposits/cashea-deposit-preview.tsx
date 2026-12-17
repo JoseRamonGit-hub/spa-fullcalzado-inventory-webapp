@@ -23,7 +23,14 @@ export function CasheaDepositFormFields({
   const optionalFields = (
     <>
       <form.AppField {...fieldOptions("appliedRate")}>
-        {(field) => <field.TextFieldGroup label="Tasa aplicada" placeholder="Opcional" {...CASHEA_VES_INPUT_PROPS} />}
+        {(field) => (
+          <field.NumberField
+            label="Tasa aplicada"
+            placeholder="Opcional"
+            decimalScale={4}
+            {...CASHEA_VES_INPUT_PROPS}
+          />
+        )}
       </form.AppField>
       <form.AppField {...fieldOptions("reference")}>
         {(field) => (
@@ -36,7 +43,14 @@ export function CasheaDepositFormFields({
   return (
     <fieldset disabled={disabled} className={cn("grid min-w-0 grid-cols-2 items-start gap-3", className)}>
       <form.AppField {...fieldOptions("receivedVes")}>
-        {(field) => <field.TextFieldGroup label="Bolívares recibidos" placeholder="0,00" {...CASHEA_VES_INPUT_PROPS} />}
+        {(field) => (
+          <field.NumberField
+            label="Bolívares recibidos"
+            placeholder="0.00"
+            decimalScale={2}
+            {...CASHEA_VES_INPUT_PROPS}
+          />
+        )}
       </form.AppField>
 
       <form.AppField {...fieldOptions("depositDate")}>
@@ -49,7 +63,7 @@ export function CasheaDepositFormFields({
           label="Tasa aplicada y referencia"
           note={<span className="text-muted-foreground text-xs font-normal">Opcionales</span>}
           className="col-span-full"
-          open={Boolean(form.options.defaultValues?.appliedRate || form.options.defaultValues?.reference)}
+          open={Boolean(form.options.defaultValues?.appliedRate != null || form.options.defaultValues?.reference)}
         >
           <div className={cn("grid gap-3 pt-2", className)}>{optionalFields}</div>
         </CasheaDetails>

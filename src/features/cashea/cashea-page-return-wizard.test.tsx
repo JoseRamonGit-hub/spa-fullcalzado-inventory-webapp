@@ -409,7 +409,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
     expect(within(dialog).queryByText("$75.00")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/1 devolución o cambio previo/i)).toBeInTheDocument();
 
-    expect(within(dialog).getAllByRole("spinbutton")).toHaveLength(1);
+    expect(dialog.querySelectorAll('input[data-numeric-input="true"]')).toHaveLength(1);
 
     const searchInput = within(dialog).getByPlaceholderText("Buscar por código o descripción…");
     fireEvent.focus(searchInput);
@@ -484,7 +484,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
         if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
         else Reflect.deleteProperty(navigator, "clipboard");
       }
-      expect(within(dialog).getByLabelText("Inicial")).toHaveValue("10.00");
+      expect(within(dialog).getByLabelText("Inicial")).toHaveValue("10");
     }
 
     expect(review).toBeEnabled();

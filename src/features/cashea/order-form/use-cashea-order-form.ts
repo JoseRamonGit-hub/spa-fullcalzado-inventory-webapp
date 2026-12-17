@@ -8,8 +8,7 @@ import {
   calculateInitialCouponFromDraft,
   EMPTY_CASHEA_ORDER_DRAFT,
   evaluateCasheaOrderDraft,
-  formatDraftAmount,
-  parseAmount,
+  parseAmountCents,
   type CasheaOrderDraft,
   type CasheaOrderDraftField,
 } from "./cashea-order-draft";
@@ -30,7 +29,7 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     defaultValues: {
       ...EMPTY_CASHEA_ORDER_DRAFT,
       ...initialDraft,
-      isCouponFieldOpen: Boolean(initialDraft.couponUsd.trim()),
+      isCouponFieldOpen: initialDraft.couponUsd !== null,
       note: "",
     },
     onSubmit: async () => {
@@ -101,7 +100,7 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
   }
 
   function fillInitialCouponUsd() {
-    const initialCoupon = formatAmount(calculateInitialCouponFromDraft(form.state.values)) ?? "";
+    const initialCoupon = calculateInitialCouponFromDraft(form.state.values);
     if (initialCoupon !== form.state.values.initialCouponUsd) {
       form.setFieldValue("initialCouponUsd", initialCoupon, { dontRunListeners: true });
     }
@@ -109,8 +108,8 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
 
   function removeCoupon() {
     form.setFieldValue("isCouponFieldOpen", false);
-    form.setFieldValue("couponUsd", "", { dontRunListeners: true });
-    form.setFieldValue("initialCouponUsd", "", { dontRunListeners: true });
+    form.setFieldValue("couponUsd", null, { dontRunListeners: true });
+    form.setFieldValue("initialCouponUsd", null, { dontRunListeners: true });
     fillFinancedUsd();
   }
 
@@ -125,26 +124,35 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
       current.invoiceNumber.trim() &&
       summary.invoiceNumber !== current.invoiceNumber.trim();
     if (differentOrder || differentInvoiceOnly) startNewOrder(summary.orderNumber ?? "");
-    const recognized: readonly (readonly [CasheaOrderDraftField, string | null])[] = [
-      ["orderNumber", summary.orderNumber],
-      ["invoiceNumber", summary.invoiceNumber],
-      ["totalUsd", formatAmount(summary.totalUsd)],
-      ["paidTodayUsd", formatAmount(summary.paidTodayUsd)],
-      ["financedUsd", formatAmount(summary.financedUsd)],
-    ];
     let filled = 0;
-    for (const [name, value] of recognized) {
-      if (value === null) continue;
-      form.setFieldValue(name, value, { dontRunListeners: true });
+    const silent = { dontRunListeners: true };
+    if (summary.orderNumber !== null) {
+      form.setFieldValue("orderNumber", summary.orderNumber, silent);
+      filled++;
+    }
+    if (summary.invoiceNumber !== null) {
+      form.setFieldValue("invoiceNumber", summary.invoiceNumber, silent);
+      filled++;
+    }
+    if (summary.totalUsd !== null) {
+      form.setFieldValue("totalUsd", summary.totalUsd, silent);
+      filled++;
+    }
+    if (summary.paidTodayUsd !== null) {
+      form.setFieldValue("paidTodayUsd", summary.paidTodayUsd, silent);
+      filled++;
+    }
+    if (summary.financedUsd !== null) {
+      form.setFieldValue("financedUsd", summary.financedUsd, silent);
       filled++;
     }
 
     if (summary.coupon) {
-      form.setFieldValue("couponUsd", formatDraftAmount(summary.coupon.amountUsd), { dontRunListeners: true });
+      form.setFieldValue("couponUsd", summary.coupon.amountUsd, silent);
       form.setFieldValue("isCouponFieldOpen", true);
       filled++;
     }
-    const hasCoupon = Boolean(form.state.values.couponUsd.trim());
+    const hasCoupon = form.state.values.couponUsd !== null;
     const changesCouponInputs = Boolean(summary.coupon || summary.paidTodayUsd !== null || summary.totalUsd !== null);
     if (hasCoupon && changesCouponInputs) fillInitialCouponUsd();
 
@@ -164,7 +172,7 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     if (form.getFieldMeta("financedUsd")?.isTouched) void form.validateField("financedUsd", "change");
   }, [form, saleTotalUsd]);
 
-  const coupon = parseAmount(draft.couponUsd);
+  const coupon = parseAmountCents(draft.couponUsd);
 
   return {
     form,
@@ -180,8 +188,6 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     beginEditingOrderNumber,
   };
 }
-
-const formatAmount = (usd: number | null) => (usd === null ? null : formatDraftAmount(usd));
 
 export type CasheaOrderFormApi = ReturnType<typeof useCasheaOrderForm>;
 

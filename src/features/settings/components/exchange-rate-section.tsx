@@ -8,19 +8,15 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
-import {
-  parseExchangeRateInput,
-  toExchangeRateInput,
-  useUpdateExchangeRate,
-  useExchangeRate,
-  useExchangeRateHistory,
-} from "@/features/exchange-rates";
+import { useUpdateExchangeRate, useExchangeRate, useExchangeRateHistory } from "@/features/exchange-rates";
 import { useAppForm } from "@/hooks/form";
 import { cn } from "@/lib/utils";
 import { formatCurrencyVES, formatDateTime } from "@/utils/formatters";
+import { hasAtMostDecimals } from "@/utils/money";
 import { SettingsGroup, SettingsRow } from "./settings-group";
 
 const SAVE_ERROR_MESSAGE = "No se pudo actualizar la tasa. Revisa la conexión e intenta de nuevo.";
+const MAX_RATE_DECIMALS = 4;
 
 export function ExchangeRateSection() {
   return (
@@ -62,36 +58,42 @@ function CurrentRateControl() {
   return <CurrentRateForm key={`${businessId}:${currentRate?.id ?? "none"}`} currentRate={currentRate?.rate ?? null} />;
 }
 
+function validateExchangeRate(value: number | null) {
+  if (value === null) return undefined;
+  if (!Number.isFinite(value)) return "Tasa inválida";
+  if (!hasAtMostDecimals(value, MAX_RATE_DECIMALS)) return `Máximo ${MAX_RATE_DECIMALS} decimales`;
+  if (value <= 0) return "Debe ser mayor que cero";
+  return undefined;
+}
+
 const rateFieldOptions = {
   validators: {
-    onChange: ({ value }: { value: string }) => {
-      const parsed = parseExchangeRateInput(value);
-      return "error" in parsed ? parsed.error : undefined;
-    },
+    onChange: ({ value }: { value: number | null }) => validateExchangeRate(value),
   },
 };
 
 function CurrentRateForm({ currentRate }: { currentRate: number | null }) {
   const user = useAuthStore((s) => s.user);
   const updateRate = useUpdateExchangeRate();
+  const defaultValues: { rate: number | null } = { rate: currentRate };
   const form = useAppForm({
-    defaultValues: { rate: toExchangeRateInput(currentRate) },
+    defaultValues,
     onSubmit: ({ value }) => {
-      const parsed = parseExchangeRateInput(value.rate);
-      if (!("rate" in parsed) || !user) return;
+      if (value.rate === null || validateExchangeRate(value.rate) || !user) return;
+      const rate = value.rate;
 
       updateRate.mutate(
-        { rate: parsed.rate, source: "manual", updated_by: user.id },
+        { rate, source: "manual", updated_by: user.id },
         {
-          onSuccess: () => toast.success(`Tasa actualizada a ${formatCurrencyVES(parsed.rate)}`),
+          onSuccess: () => toast.success(`Tasa actualizada a ${formatCurrencyVES(rate)}`),
           onError: () => toast.error(SAVE_ERROR_MESSAGE),
         },
       );
     },
   });
 
-  const parsed = parseExchangeRateInput(useStore(form.store, (state) => state.values.rate));
-  const nextRate = "rate" in parsed ? parsed.rate : null;
+  const rate = useStore(form.store, (state) => state.values.rate);
+  const nextRate = rate !== null && !validateExchangeRate(rate) ? rate : null;
   const canSubmit = nextRate !== null && nextRate !== currentRate && !!user;
 
   return (
@@ -106,16 +108,15 @@ function CurrentRateForm({ currentRate }: { currentRate: number | null }) {
         <div className="w-36">
           <form.AppField name="rate" {...rateFieldOptions}>
             {(field) => (
-              <field.TextFieldGroup
+              <field.NumberField
                 label="Tasa vigente"
                 hideLabel
                 hideErrorMessage
                 compact
                 rightAddon="Bs."
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder="Ej. 78,50"
-                className="font-medium tabular-nums"
+                decimalScale={MAX_RATE_DECIMALS}
+                placeholder="Ej. 78.50"
+                className="font-medium"
               />
             )}
           </form.AppField>

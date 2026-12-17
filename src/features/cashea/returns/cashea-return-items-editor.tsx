@@ -55,10 +55,16 @@ export function CasheaReturnItemsEditor({
   const itemsTotalUsd = getCasheaReturnItemsTotalUsd(items);
   const showActionsColumn = isEditing || Boolean(onKeepItem);
 
+  const defaultValues: { returnQuantity: number | null; exchangeQuantity: number | null } = {
+    returnQuantity: 1,
+    exchangeQuantity: 1,
+  };
+
   const form = useAppForm({
-    defaultValues: { returnQuantity: 1, exchangeQuantity: 1 },
+    defaultValues,
     onSubmit: ({ value, formApi }) => {
-      if (!selectedProduct) return;
+      const quantity = value[quantityField];
+      if (!selectedProduct || quantity === null) return;
       const product = {
         id: selectedProduct.id,
         code: selectedProduct.code,
@@ -78,7 +84,7 @@ export function CasheaReturnItemsEditor({
         setAddError("El producto seleccionado debe tener un precio positivo.");
         return;
       }
-      onChange(addProductToCasheaReturnItems(items, product, value[quantityField], originalLines ?? []));
+      onChange(addProductToCasheaReturnItems(items, product, quantity, originalLines ?? []));
       setSelectedProduct(null);
       setAddError(null);
       formApi.reset();
@@ -291,7 +297,9 @@ export function CasheaReturnItemsEditor({
                   name={quantityField}
                   validators={{
                     onChange: ({ value }) =>
-                      !Number.isInteger(value) || value <= 0 ? "Ingresa un número entero mayor a 0." : undefined,
+                      value === null || !Number.isInteger(value) || value <= 0
+                        ? "Ingresa un número entero mayor a 0."
+                        : undefined,
                   }}
                 >
                   {(field) => (
@@ -300,10 +308,9 @@ export function CasheaReturnItemsEditor({
                       compact
                       hideLabel
                       hideErrorMessage
-                      min={1}
-                      step={1}
+                      decimalScale={0}
                       required
-                      className="bg-card h-8 text-sm tabular-nums"
+                      className="bg-card h-8 text-sm"
                     />
                   )}
                 </form.AppField>
