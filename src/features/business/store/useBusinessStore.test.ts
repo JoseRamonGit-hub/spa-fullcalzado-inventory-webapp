@@ -51,13 +51,13 @@ describe("useBusinessStore", () => {
   });
 
   it("inicia una sesión administrativa en Full Calzado por defecto", () => {
-    useBusinessStore.getState().syncBusinessContext(admin, businesses);
+    useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID, ESTILOS_ID]);
 
     expect(useBusinessStore.getState().activeBusinessId).toBe(FULL_ID);
   });
 
   it("persiste únicamente la selección por usuario mediante Zustand", () => {
-    useBusinessStore.getState().syncBusinessContext(admin, businesses);
+    useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID, ESTILOS_ID]);
     useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, businesses);
 
     const persisted = JSON.parse(window.localStorage.getItem("business-selection") ?? "{}");
@@ -73,7 +73,7 @@ describe("useBusinessStore", () => {
       selectedBusinessByUser: { [admin.id]: ESTILOS_ID },
     });
 
-    useBusinessStore.getState().syncBusinessContext(admin, businesses);
+    useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID, ESTILOS_ID]);
 
     expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
   });
@@ -83,14 +83,14 @@ describe("useBusinessStore", () => {
       selectedBusinessByUser: { [employee.id]: FULL_ID },
     });
 
-    useBusinessStore.getState().syncBusinessContext(employee, [businesses[1]]);
+    useBusinessStore.getState().syncBusinessContext(employee, [ESTILOS_ID]);
 
     expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
     expect(useBusinessStore.getState().selectedBusinessByUser[employee.id]).toBe(ESTILOS_ID);
   });
 
   it("rechaza seleccionar un negocio que no está en los accesos cargados", () => {
-    useBusinessStore.getState().syncBusinessContext(admin, [businesses[0]]);
+    useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID]);
 
     const changed = useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, [businesses[0]]);
 
@@ -103,11 +103,11 @@ describe("useBusinessStore", () => {
       selectedBusinessByUser: { [admin.id]: ESTILOS_ID },
     });
 
-    expect(useBusinessStore.getState().hydratePreferredBusiness(admin)).toBe(ESTILOS_ID);
+    useBusinessStore.getState().syncBusinessContext(admin, [ESTILOS_ID]);
     expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
 
     useBusinessStore.getState().clear();
-    expect(useBusinessStore.getState().hydratePreferredBusiness(employee)).toBe(ESTILOS_ID);
+    useBusinessStore.getState().syncBusinessContext(employee, [ESTILOS_ID]);
     expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
   });
 
@@ -123,7 +123,7 @@ describe("useBusinessStore", () => {
   });
 
   it("limpia el contexto en memoria sin borrar la preferencia persistida", () => {
-    useBusinessStore.getState().syncBusinessContext(admin, businesses);
+    useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID, ESTILOS_ID]);
     useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, businesses);
 
     useBusinessStore.getState().clear();

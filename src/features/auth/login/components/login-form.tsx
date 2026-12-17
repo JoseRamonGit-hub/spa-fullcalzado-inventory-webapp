@@ -14,7 +14,6 @@ type LoginFormProps = {
   sessionExpired: boolean;
 };
 
-// Only autofocus with a mouse/trackpad: on phones it would pop the keyboard over the brand band.
 const canAutoFocus = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches;
 
 export function LoginForm({ onSubmit, isPending, error, sessionExpired }: LoginFormProps) {
@@ -26,13 +25,12 @@ export function LoginForm({ onSubmit, isPending, error, sessionExpired }: LoginF
     defaultValues: {
       email: lastEmail,
       password: "",
-    } satisfies LoginSchema as LoginSchema,
+    } satisfies LoginSchema,
     validators: {
       onSubmit: $loginSchema,
     },
     onSubmit: async ({ value }) =>
       onSubmit(value, {
-        // Keep the email, clear the wrong password and put the cursor back on it.
         onError: () => {
           form.setFieldValue("password", "");
           passwordRef.current?.focus();
@@ -67,7 +65,6 @@ export function LoginForm({ onSubmit, isPending, error, sessionExpired }: LoginF
           )}
 
           <div className="grid gap-5">
-            {/* Email */}
             <form.AppField name="email">
               {(field) => (
                 <field.TextField
@@ -84,7 +81,6 @@ export function LoginForm({ onSubmit, isPending, error, sessionExpired }: LoginF
               )}
             </form.AppField>
 
-            {/* Password */}
             <form.AppField name="password">
               {(field) => (
                 <field.TextFieldGroup
@@ -99,7 +95,6 @@ export function LoginForm({ onSubmit, isPending, error, sessionExpired }: LoginF
                   onKeyUp={handleCapsLock}
                   onBlurCapture={() => setCapsLockOn(false)}
                   groupClassName="h-11"
-                  // The group already draws the border, focus ring and invalid state.
                   className="h-full border-0"
                   action={
                     capsLockOn && (

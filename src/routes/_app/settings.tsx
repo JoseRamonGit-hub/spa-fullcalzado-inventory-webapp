@@ -1,3 +1,4 @@
+import { can } from "@/features/auth/permissions";
 import { createFileRoute } from "@tanstack/react-router";
 import { SettingsPage } from "@/features/settings/page";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
@@ -10,7 +11,7 @@ export const Route = createFileRoute("/_app/settings")({
     const businessId = useBusinessStore.getState().activeBusinessId;
     if (!businessId) return;
 
-    if (useAuthStore.getState().user?.role === "admin") {
+    if (can(useAuthStore.getState().user, "cashea.configure")) {
       void queryClient.prefetchQuery(casheaSettingsQueryOptions(businessId));
     }
   },

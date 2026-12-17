@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { DataTable } from "@/components/ui/data-table";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCan } from "@/features/auth/permissions";
 import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
 import type { Business, ManagedUser } from "@/types";
 import { columns } from "./columns";
@@ -9,10 +8,10 @@ import { Topbar } from "./components/topbar";
 import { UserFormModal } from "./components/user-form-modal";
 import { useCreateUser, useUpdateUser } from "./hooks/useUserMutations";
 import { useManagedUsers } from "./hooks/useUserQueries";
-import { getUserRoleLabel } from "./utils/user-labels";
+import { getUserRoleLabel, hasGlobalBusinessScope } from "./utils/user-labels";
 
 function getBusinessNames(user: ManagedUser, businesses: Business[]) {
-  if (user.role === "admin" && user.business_ids.length === 0) {
+  if (hasGlobalBusinessScope(user.role)) {
     return "todos los negocios";
   }
 
@@ -40,16 +39,8 @@ function filterUsers(users: ManagedUser[], businesses: Business[], search: strin
 }
 
 export function UsersPage() {
-  const role = useAuthStore((state) => state.user?.role);
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    if (role && role !== "admin") {
-      void navigate({ to: "/inventory", replace: true });
-    }
-  }, [navigate, role]);
-
-  if (role !== "admin") return null;
+  const canManageUsers = useCan("users.manage");
+  if (!canManageUsers) return null;
 
   return <UsersPageContent />;
 }

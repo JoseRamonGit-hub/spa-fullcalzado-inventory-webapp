@@ -1,0 +1,59 @@
+begin;
+select plan(22);
+
+select ok(not has_function_privilege('anon', 'public.my_access()', 'execute'), 'Anonymous sessions cannot resolve access');
+select ok(not has_function_privilege('anon', 'public.list_managed_users()', 'execute'), 'Anonymous sessions cannot list profiles');
+select ok(not has_function_privilege('authenticated', 'private.permissions_for(public.roles)', 'execute'), 'Clients cannot request grants for arbitrary roles');
+select is(private.permissions_for(null), '{}'::public.app_permission[], 'No implicit permissions');
+select ok(not has_column_privilege('authenticated','public.users','email','select'), 'Email is not in the operator directory');
+select ok(not has_column_privilege('authenticated','public.users','role','select'), 'Role is not in the operator directory');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
+select is((select (profile).id from public.my_access()), auth.uid(), 'The profile belongs to the caller');
+select is((select permissions from public.my_access()), array['operations.use']::public.app_permission[], 'Employee has only operational permissions');
+select is((select business_ids from public.my_access()), array['10000000-0000-0000-0000-000000000001']::uuid[], 'Employee scope matches assignment');
+select is((select count(*) from public.list_managed_users()), 0::bigint, 'Management RPC denies employees');
+select ok(exists(select 1 from public.transactions t join public.users u on u.id=t.user_id where u.fullname is not null), 'Historical operator names remain available');
+
+select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+select is((select permissions from public.my_access()), array[
+  'operations.use','businesses.all','users.manage','products.manage',
+  'returns.refund','cashea.manage','cashea.configure','cashea.attach_past'
+]::public.app_permission[], 'Administrator grants are explicit');
+select is((select cardinality(business_ids) from public.my_access()), 2, 'Administrator can use both businesses');
+select ok(exists(select 1 from public.list_managed_users() where email is not null), 'Administrators see full profiles');
+
+reset role;
+update public.users set is_active = false where id <> auth.uid() and role = 'admin';
+set local role authenticated;
+select throws_ok(
+  $$ select public.admin_update_user(auth.uid(), 'Admin', 'admin', false,
+    '{}'::uuid[], '10000000-0000-0000-0000-000000000001') $$,
+  'P0001', 'No puedes desactivar el último administrador activo', 'Cannot disable the last administrator'
+);
+select throws_ok(
+  $$ select public.admin_update_user(auth.uid(), 'Admin', 'employee', true,
+    array['10000000-0000-0000-0000-000000000001']::uuid[], '10000000-0000-0000-0000-000000000001') $$,
+  'P0001', 'Debe existir al menos un administrador activo', 'Cannot demote the last administrator'
+);
+
+reset role;
+update public.businesses set is_active = false where id = '10000000-0000-0000-0000-000000000002';
+set local role authenticated;
+select is((select cardinality(business_ids) from public.my_access()), 1, 'Inactive businesses leave global scope');
+select is((select count(*) from public.products where business_id = '10000000-0000-0000-0000-000000000002'), 0::bigint, 'RLS also excludes inactive businesses');
+
+reset role;
+update public.users set role = 'employee' where id = auth.uid();
+set local role authenticated;
+select ok(not private.has_permission('users.manage'), 'Demotion takes effect on the next statement');
+select is((select count(*) from public.list_managed_users()), 0::bigint, 'Demotion revokes profile access');
+reset role;
+update public.users set is_active = false where id = auth.uid();
+set local role authenticated;
+select is((select count(*) from public.my_access()), 0::bigint, 'An inactive account has no session profile');
+select is((select count(*) from public.user_business_access), 0::bigint, 'An inactive user cannot read assignments');
+
+select * from finish();
+rollback;

@@ -407,6 +407,8 @@ export type ProcessSalePayload = {
 };
 
 export type UserRole = User["role"];
+export type Permission = Database["public"]["Enums"]["app_permission"];
+export type SessionUser = User & { permissions: Permission[]; businessIds: string[] };
 
 export type ManagedUser = User & {
   business_ids: string[];

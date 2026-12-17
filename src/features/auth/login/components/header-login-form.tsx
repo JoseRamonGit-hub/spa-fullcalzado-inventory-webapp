@@ -1,6 +1,5 @@
 import { SportShoe } from "lucide-react";
 
-/** Brand lockup: the app mark (same shape as the favicon) next to the product name. */
 export function LoginBrand() {
   return (
     <div className="flex items-center gap-2.5">

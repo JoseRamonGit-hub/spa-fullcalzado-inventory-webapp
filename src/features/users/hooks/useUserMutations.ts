@@ -1,17 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { refreshAccess } from "@/features/auth/refreshAccess";
+import { useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { businessKeys } from "@/features/business/hooks/useBusinessQueries";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { usersService } from "@/services/usersService";
-import type { CreateUserInput, ManagedUser, UpdateUserInput } from "@/types";
+import type { CreateUserInput, UpdateUserInput } from "@/types";
 import { userKeys } from "./useUserQueries";
-
-function syncCurrentUser(user: ManagedUser) {
-  const currentUser = useAuthStore.getState().user;
-  if (currentUser?.id === user.id) {
-    useAuthStore.getState().setAuth(user);
-  }
-}
 
 export function useCreateUser() {
   const queryClient = useQueryClient();
@@ -28,12 +23,14 @@ export function useCreateUser() {
 }
 
 export function useUpdateUser() {
+  const router = useRouter();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (input: UpdateUserInput) => usersService.updateUser(input),
     onSuccess: async (user) => {
-      syncCurrentUser(user);
+      if (useAuthStore.getState().user?.id === user.id && (await refreshAccess({ afterAccountEdit: true })))
+        await router.invalidate();
       await queryClient.invalidateQueries({ queryKey: userKeys.managed() });
       await queryClient.invalidateQueries({ queryKey: businessKeys.all });
       toast.success("Usuario actualizado correctamente.");

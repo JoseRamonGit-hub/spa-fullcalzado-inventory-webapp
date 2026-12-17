@@ -11,7 +11,7 @@ import { MobileActionDrawer } from "./components/mobile-action-drawer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { CalendarDateRange, Product } from "@/types";
 import { getSingleCalendarDate } from "@/utils/formatters";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCan } from "@/features/auth/permissions";
 import { useExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
 import { Route } from "@/routes/_app/inventory";
 import { useNavigate } from "@tanstack/react-router";
@@ -33,7 +33,7 @@ export function InventoryPage() {
   const { data: products, isLoading, isError, isFetching, refetch } = useProducts(effectiveRange, status);
   const { data: exchangeRateData, isLoading: isExchangeRateLoading, isError: isExchangeRateError } = useExchangeRate();
   const isMobile = useIsMobile();
-  const isAdmin = useAuthStore((state) => state.user?.role === "admin");
+  const canManageProducts = useCan("products.manage");
 
   const { searchInput, setSearchInput, filteredProducts } = useProductSearch(products);
   const hasActiveFilters = Boolean(searchInput.trim() || hasDateFilter || status);
@@ -50,7 +50,6 @@ export function InventoryPage() {
             : "No hay productos registrados.";
   const [sorting, setSorting] = useState<SortingState>([]);
 
-  // Action modals state
   const [editProduct, setEditProduct] = useState<Product | null>(null);
   const [adjustStockProduct, setAdjustStockProduct] = useState<Product | null>(null);
   const [toggleStatusProduct, setToggleStatusProduct] = useState<Product | null>(null);
@@ -80,7 +79,7 @@ export function InventoryPage() {
     exchangeRate: exchangeRateData?.rate,
     isExchangeRateLoading,
     isExchangeRateError,
-    isAdmin,
+    canManageProducts,
     showStagnantDays: status === "stagnant",
   });
 
@@ -144,7 +143,7 @@ export function InventoryPage() {
         onSortingChange={setSorting}
       />
 
-      {editProduct && (
+      {canManageProducts && editProduct && (
         <EditProductModal
           open={!!editProduct}
           onOpenChange={(open) => !open && setEditProduct(null)}
@@ -152,7 +151,7 @@ export function InventoryPage() {
         />
       )}
 
-      {toggleStatusProduct && (
+      {canManageProducts && toggleStatusProduct && (
         <ToggleStatusModal
           open={!!toggleStatusProduct}
           onOpenChange={(open) => !open && setToggleStatusProduct(null)}
@@ -160,7 +159,7 @@ export function InventoryPage() {
         />
       )}
 
-      {adjustStockProduct && (
+      {canManageProducts && adjustStockProduct && (
         <AdjustProductStockModal
           open={!!adjustStockProduct}
           onOpenChange={(open) => !open && setAdjustStockProduct(null)}
@@ -170,7 +169,7 @@ export function InventoryPage() {
 
       <MobileActionDrawer
         product={mobileActionProduct}
-        isAdmin={isAdmin}
+        canManageProducts={canManageProducts}
         onClose={() => setMobileActionProduct(null)}
         onViewDetail={openProductDetail}
         onEdit={(p) => {

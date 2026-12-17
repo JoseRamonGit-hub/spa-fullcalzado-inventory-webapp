@@ -93,6 +93,8 @@ function setRole(role: User["role"]) {
       email: "persona@example.com",
       fullname: "Persona",
       is_active: true,
+      permissions: role === "admin" ? ["operations.use", "products.manage"] : ["operations.use"],
+      businessIds: ["business-1"],
       role,
       created_at: null,
       updated_at: null,

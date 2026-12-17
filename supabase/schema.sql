@@ -29,6 +29,21 @@ COMMENT ON SCHEMA "public" IS 'standard public schema';
 
 
 
+CREATE TYPE "public"."app_permission" AS ENUM (
+    'operations.use',
+    'businesses.all',
+    'users.manage',
+    'products.manage',
+    'returns.refund',
+    'cashea.manage',
+    'cashea.configure',
+    'cashea.attach_past'
+);
+
+
+ALTER TYPE "public"."app_permission" OWNER TO "postgres";
+
+
 CREATE TYPE "public"."cashea_order_status" AS ENUM (
     'pending',
     'collected',
@@ -92,16 +107,17 @@ CREATE OR REPLACE FUNCTION "private"."accessible_business_ids"() RETURNS "uuid"[
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select coalesce(
-    array(
-      select uba.business_id
-      from public.users u
-      join public.user_business_access uba on uba.user_id = u.id
-      where u.id = (select auth.uid())
-        and u.is_active
-        and u.role in ('admin'::public.roles, 'employee'::public.roles)
-    ),
-    array[]::uuid[]
+  select array(
+    select b.id from public.businesses b
+    where b.is_active and (select private.has_permission('operations.use'))
+      and (
+        (select private.has_permission('businesses.all'))
+        or b.id in (
+          select a.business_id from public.user_business_access a
+          where a.user_id = (select auth.uid())
+        )
+      )
+    order by b.id
   )
 $$;
 
@@ -122,8 +138,8 @@ declare
   v_sale_total_usd numeric;
   v_constraint text;
 begin
-  perform private.require_business_admin_access(
-    p_business_id,
+  perform private.require_business_permission(
+    p_business_id, 'cashea.manage',
     'Solo un administrador puede ajustar una Orden Cashea'
   );
 
@@ -268,11 +284,10 @@ declare
   v_date date := (now() at time zone 'America/Caracas')::date;
   v_time time := (now() at time zone 'America/Caracas')::time;
 begin
-  perform private.require_business_write_access(p_business_id);
-
-  if not private.is_admin() then
-    raise exception 'Solo un administrador puede ajustar existencias';
-  end if;
+  perform private.require_business_permission(
+    p_business_id, 'products.manage',
+    'Solo un administrador puede ajustar existencias'
+  );
 
   if p_expected_stock is null or p_expected_stock < 0 then
     raise exception using errcode = '22023', message = 'El stock esperado no es válido';
@@ -393,7 +408,7 @@ declare
   v_business_ids uuid[];
   v_result public.users;
 begin
-  if (select auth.uid()) is null or not private.is_admin() then
+  if (select auth.uid()) is null or not private.has_permission('users.manage') then
     raise exception 'Solo un administrador puede gestionar accesos de usuarios';
   end if;
 
@@ -441,7 +456,12 @@ declare
   v_business_ids uuid[];
   v_result public.users;
 begin
-  if v_actor is null or not private.is_admin() then
+  if v_actor is null or not private.has_permission('users.manage') then
+    raise exception 'Solo un administrador puede actualizar usuarios';
+  end if;
+
+  perform 1 from public.users where role = 'admin' and is_active order by id for update;
+  if not private.has_permission('users.manage') then
     raise exception 'Solo un administrador puede actualizar usuarios';
   end if;
 
@@ -467,27 +487,15 @@ begin
     raise exception 'El estado del usuario es requerido';
   end if;
 
-  if p_is_active is false
-     and p_user_id = v_actor
+  if v_target.is_active and v_target.role = 'admin'
+     and (not p_is_active or p_role <> 'admin')
      and not exists (
-       select 1
-       from public.users u
-       where u.id <> p_user_id
-         and u.role = 'admin'::public.roles
-         and u.is_active
+       select 1 from public.users
+       where id <> p_user_id and role = 'admin' and is_active
      ) then
-    raise exception 'No puedes desactivar el último administrador activo';
-  end if;
-
-  if v_target.role = 'admin'::public.roles
-     and p_role <> 'admin'::public.roles
-     and not exists (
-       select 1
-       from public.users u
-       where u.id <> p_user_id
-         and u.role = 'admin'::public.roles
-         and u.is_active
-     ) then
+    if not p_is_active then
+      raise exception 'No puedes desactivar el último administrador activo';
+    end if;
     raise exception 'Debe existir al menos un administrador activo';
   end if;
 
@@ -554,7 +562,7 @@ begin
     raise exception 'Venta inexistente o perteneciente a otro negocio';
   end if;
 
-  if v_sale_date <> private.business_today() and not private.is_admin() then
+  if v_sale_date <> private.business_today() and not private.has_permission('cashea.attach_past') then
     raise exception 'Solo el Administrador puede asociar una Orden Cashea a una venta de otro día';
   end if;
 
@@ -606,17 +614,10 @@ ALTER FUNCTION "private"."business_today"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."can_write_business"("p_business_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select
-    private.has_business_access(p_business_id)
-    and exists (
-      select 1
-      from public.businesses b
-      where b.id = p_business_id
-        and b.is_active
-    )
+  select private.has_business_access(p_business_id)
 $$;
 
 
@@ -912,19 +913,6 @@ $$;
 ALTER FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."current_user_role"() RETURNS "public"."roles"
-    LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-  select u.role
-  from public.users u
-  where u.id = (select auth.uid())
-$$;
-
-
-ALTER FUNCTION "private"."current_user_role"() OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying DEFAULT NULL::character varying, "p_description" character varying DEFAULT NULL::character varying, "p_price_usd" numeric DEFAULT NULL::numeric, "p_stock" integer DEFAULT NULL::integer) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -938,11 +926,10 @@ declare
   v_date date := (now() at time zone 'America/Caracas')::date;
   v_time time := (now() at time zone 'America/Caracas')::time;
 begin
-  perform private.require_business_write_access(p_business_id);
-
-  if not private.is_admin() then
-    raise exception 'Solo un administrador puede editar productos';
-  end if;
+  perform private.require_business_permission(
+    p_business_id, 'products.manage',
+    'Solo un administrador puede editar productos'
+  );
 
   select *
   into v_old
@@ -2324,46 +2311,29 @@ ALTER FUNCTION "private"."handle_new_user"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."has_business_access"("p_business_id" "uuid") RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select exists (
-    select 1
-    from public.users u
-    where u.id = (select auth.uid())
-      and u.is_active
-      and u.role in ('admin'::public.roles, 'employee'::public.roles)
-      and (
-        u.role = 'admin'::public.roles
-        or exists (
-          select 1
-          from public.user_business_access uba
-          where uba.user_id = u.id
-            and uba.business_id = p_business_id
-        )
-      )
-  )
+  select coalesce(p_business_id = any(private.accessible_business_ids()), false)
 $$;
 
 
 ALTER FUNCTION "private"."has_business_access"("p_business_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."has_operational_role"() RETURNS boolean
+CREATE OR REPLACE FUNCTION "private"."has_permission"("p_permission" "public"."app_permission") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
   select exists (
-    select 1
-    from public.users u
-    where u.id = (select auth.uid())
-      and u.is_active
-      and u.role in ('admin'::public.roles, 'employee'::public.roles)
+    select 1 from public.users u
+    where u.id = (select auth.uid()) and u.is_active
+      and p_permission = any(private.permissions_for(u.role))
   )
 $$;
 
 
-ALTER FUNCTION "private"."has_operational_role"() OWNER TO "postgres";
+ALTER FUNCTION "private"."has_permission"("p_permission" "public"."app_permission") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."insert_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") RETURNS "uuid"
@@ -2489,40 +2459,17 @@ $$;
 ALTER FUNCTION "private"."insert_cashea_order"("p_business_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."is_active_user"() RETURNS boolean
+CREATE OR REPLACE FUNCTION "private"."list_managed_users"() RETURNS SETOF "public"."users"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select coalesce(
-    exists (
-      select 1
-      from public.users u
-      where u.id = (select auth.uid())
-        and u.is_active
-    ),
-    false
-  )
+  select u.* from public.users u
+  where (select private.has_permission('users.manage'))
+  order by u.created_at desc, u.id
 $$;
 
 
-ALTER FUNCTION "private"."is_active_user"() OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "private"."is_admin"() RETURNS boolean
-    LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-  select exists (
-    select 1
-    from public.users u
-    where u.id = (select auth.uid())
-      and u.is_active
-      and u.role = 'admin'::public.roles
-  )
-$$;
-
-
-ALTER FUNCTION "private"."is_admin"() OWNER TO "postgres";
+ALTER FUNCTION "private"."list_managed_users"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."log_product_entry"() RETURNS "trigger"
@@ -2590,6 +2537,38 @@ $$;
 ALTER FUNCTION "private"."log_product_entry"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."my_access"() RETURNS TABLE("profile" "public"."users", "permissions" "public"."app_permission"[], "business_ids" "uuid"[])
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  select u, private.permissions_for(u.role), private.accessible_business_ids()
+  from public.users u
+  where u.id = (select auth.uid()) and u.is_active
+    and 'operations.use' = any(private.permissions_for(u.role))
+$$;
+
+
+ALTER FUNCTION "private"."my_access"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."permissions_for"("p_role" "public"."roles") RETURNS "public"."app_permission"[]
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  select case p_role
+    when 'employee' then array['operations.use']::public.app_permission[]
+    when 'admin' then array[
+      'operations.use', 'businesses.all', 'users.manage', 'products.manage',
+      'returns.refund', 'cashea.manage', 'cashea.configure', 'cashea.attach_past'
+    ]::public.app_permission[]
+    else '{}'::public.app_permission[]
+  end
+$$;
+
+
+ALTER FUNCTION "private"."permissions_for"("p_role" "public"."roles") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_new_cashea" "jsonb" DEFAULT NULL::"jsonb", "p_use_order_total_credit" boolean DEFAULT false) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -2616,8 +2595,8 @@ declare
   v_new_cash_usd numeric := 0;
   v_new_cash_ves numeric := 0;
 begin
-  perform private.require_business_admin_access(
-    p_business_id,
+  perform private.require_business_permission(
+    p_business_id, 'cashea.manage',
     'Solo un administrador puede procesar una devolución desde una Orden Cashea'
   );
 
@@ -2780,7 +2759,6 @@ begin
   v_receivable_ves := round(v_receivable_usd * v_exchange_rate, 2);
 
   if p_mode <> 'full_refund' then
-    -- Toma los bloqueos de ambos movimientos en orden de Producto, incluso en cambios cruzados.
     perform 1
     from public.products p
     where p.business_id = p_business_id
@@ -2860,7 +2838,6 @@ begin
   )
   order by item.product_id;
 
-  -- Los renglones devueltos ya reintegraron las existencias antes de cualquier salida.
   if p_mode = 'replace_cash' then
     v_replacement_sale_id := private.create_sale(p_business_id, p_new_items, v_exchange_rate);
 
@@ -2907,7 +2884,6 @@ CREATE OR REPLACE FUNCTION "private"."process_return"("p_business_id" "uuid", "p
     AS $$
 declare
   v_actor uuid := (select auth.uid());
-  v_user_role public.roles;
   v_return_id uuid;
   v_credit_usd numeric(12,2) := 0;
   v_credit_ves numeric(12,2) := 0;
@@ -2923,7 +2899,6 @@ declare
   v_time time := (now() at time zone 'America/Caracas')::time;
 begin
   perform private.require_business_write_access(p_business_id);
-  v_user_role := private.current_user_role();
 
   if p_origin_sale_id is not null and not exists (
     select 1
@@ -3006,7 +2981,7 @@ begin
   v_diff_usd := v_new_total_usd - v_credit_usd;
   v_diff_ves := v_new_total_ves - v_credit_ves;
 
-  if v_user_role = 'employee' then
+  if not private.has_permission('returns.refund') then
     if v_return_type = 'refund' then
       raise exception 'Solo un administrador puede procesar devoluciones';
     end if;
@@ -3017,9 +2992,8 @@ begin
   end if;
 
   if p_pending_cashea_order_id is not null then
-    perform private.require_business_admin_access(p_business_id);
+    perform private.require_business_permission(p_business_id, 'cashea.manage');
 
-    -- Serialize with collection and cancellation of the order shown in the wizard.
     perform 1
     from public.cashea_orders o
     where o.business_id = p_business_id
@@ -3277,7 +3251,7 @@ declare
   v_rate numeric;
   v_iva numeric;
 begin
-  perform private.require_business_admin_access(p_report_business_id);
+  perform private.require_business_permission(p_report_business_id, 'cashea.manage');
   if jsonb_typeof(p_adjustments) is distinct from 'object' or p_adjustments = '{}'::jsonb
       or length(btrim(p_note)) > 500 then
     raise exception 'Ajuste de reporte Cashea inválido';
@@ -3295,7 +3269,6 @@ begin
     end if;
   end loop;
 
-  -- Reuse the existing checks, row locks and registration in this same transaction.
   for business_id, deposit_id in
     select r.business_id, r.deposit_id from private.register_cashea_deposits_across_businesses(
       p_entries, p_total_received_ves, p_deposit_date, p_applied_rate, p_reference, p_report_business_id
@@ -3316,7 +3289,6 @@ begin
       raise exception 'El prorrateo requiere netos originales positivos';
     end if;
     if (v_entry->'adjustments') ? 'iva_withheld' then
-      -- Recompute on the collected rows while the registration still holds their locks.
       select coalesce(sum(b.iva_usd), 0) into v_iva
       from (
         select sum(o.total_usd) as total_usd, sum(o.financed_usd) as financed_usd,
@@ -3384,8 +3356,8 @@ declare
   v_implied_rate numeric(12,4);
   v_deposit_id uuid;
 begin
-  perform private.require_business_admin_access(
-    p_business_id,
+  perform private.require_business_permission(
+    p_business_id, 'cashea.manage',
     'Solo un administrador puede registrar un Depósito Cashea'
   );
 
@@ -3523,7 +3495,7 @@ declare
   v_order_ids uuid[];
   v_received_ves numeric;
 begin
-  if not private.is_admin() then
+  if not private.has_permission('cashea.manage') then
     raise exception 'Solo un administrador puede registrar un Depósito Cashea';
   end if;
 
@@ -3544,7 +3516,7 @@ begin
   end if;
 
   if p_report_business_id is not null then
-    perform private.require_business_admin_access(p_report_business_id);
+    perform private.require_business_permission(p_report_business_id, 'cashea.manage');
   end if;
 
   v_entry_count := jsonb_array_length(p_entries);
@@ -3656,21 +3628,20 @@ $$;
 ALTER FUNCTION "private"."remember_cashea_order_deposit"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."require_business_admin_access"("p_business_id" "uuid", "p_error_message" "text" DEFAULT 'Solo un administrador puede realizar esta acción'::"text") RETURNS "void"
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+CREATE OR REPLACE FUNCTION "private"."require_business_permission"("p_business_id" "uuid", "p_permission" "public"."app_permission", "p_error_message" "text" DEFAULT 'Solo un administrador puede realizar esta acción'::"text") RETURNS "void"
+    LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
     AS $$
 begin
   perform private.require_business_write_access(p_business_id);
-
-  if not private.is_admin() then
+  if not private.has_permission(p_permission) then
     raise exception '%', p_error_message;
   end if;
 end;
 $$;
 
 
-ALTER FUNCTION "private"."require_business_admin_access"("p_business_id" "uuid", "p_error_message" "text") OWNER TO "postgres";
+ALTER FUNCTION "private"."require_business_permission"("p_business_id" "uuid", "p_permission" "public"."app_permission", "p_error_message" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."require_business_read_access"("p_business_id" "uuid") RETURNS "void"
@@ -3704,7 +3675,7 @@ begin
     raise exception 'Usuario no autenticado';
   end if;
 
-  if not private.has_operational_role() then
+  if not private.has_permission('operations.use') then
     raise exception 'Rol sin permisos operativos';
   end if;
 
@@ -3726,8 +3697,8 @@ declare
   v_reverted_at timestamptz;
   v_rates record;
 begin
-  perform private.require_business_admin_access(
-    p_business_id,
+  perform private.require_business_permission(
+    p_business_id, 'cashea.manage',
     'Solo un administrador puede revertir un Depósito Cashea'
   );
 
@@ -3836,11 +3807,10 @@ declare
   v_date date := (now() at time zone 'America/Caracas')::date;
   v_time time := (now() at time zone 'America/Caracas')::time;
 begin
-  perform private.require_business_write_access(p_business_id);
-
-  if not private.is_admin() then
-    raise exception 'Solo un administrador puede activar o desactivar productos';
-  end if;
+  perform private.require_business_permission(
+    p_business_id, 'products.manage',
+    'Solo un administrador puede activar o desactivar productos'
+  );
 
   select *
   into v_product
@@ -3952,8 +3922,8 @@ declare
   v_islr_pct numeric(5,2);
   v_recalculated integer := 0;
 begin
-  perform private.require_business_admin_access(
-    p_business_id,
+  perform private.require_business_permission(
+    p_business_id, 'cashea.configure',
     'Solo un administrador puede cambiar las tasas de Cashea'
   );
 
@@ -4249,8 +4219,8 @@ declare
   v_order_exchange_rate numeric(12,4);
   v_void_exchange_rate numeric(12,4);
 begin
-  perform private.require_business_admin_access(
-    p_business_id,
+  perform private.require_business_permission(
+    p_business_id, 'cashea.manage',
     'Solo un administrador puede anular una Orden Cashea'
   );
 
@@ -4577,6 +4547,28 @@ $$;
 
 
 ALTER FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."list_managed_users"() RETURNS SETOF "public"."users"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.list_managed_users()
+$$;
+
+
+ALTER FUNCTION "public"."list_managed_users"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."my_access"() RETURNS TABLE("profile" "public"."users", "permissions" "public"."app_permission"[], "business_ids" "uuid"[])
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.my_access()
+$$;
+
+
+ALTER FUNCTION "public"."my_access"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."process_cashea_return"("p_business_id" "uuid", "p_order_id" "uuid", "p_mode" "text", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_note" "text", "p_new_items" "jsonb" DEFAULT NULL::"jsonb", "p_new_cashea" "jsonb" DEFAULT NULL::"jsonb", "p_use_order_total_credit" boolean DEFAULT false) RETURNS "jsonb"
@@ -5666,7 +5658,7 @@ ALTER TABLE "private"."cashea_historical_groups" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."app_settings" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "app_settings_select" ON "public"."app_settings" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "app_settings_select" ON "public"."app_settings" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
@@ -5677,51 +5669,49 @@ CREATE POLICY "app_settings_update" ON "public"."app_settings" FOR UPDATE TO "au
 ALTER TABLE "public"."businesses" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "businesses_select" ON "public"."businesses" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("is_active" AND ( SELECT "private"."is_active_user"() AS "is_active_user") AND (EXISTS ( SELECT 1
-   FROM "public"."user_business_access" "uba"
-  WHERE (("uba"."user_id" = ( SELECT "auth"."uid"() AS "uid")) AND ("uba"."business_id" = "businesses"."id")))))));
+CREATE POLICY "businesses_select" ON "public"."businesses" FOR SELECT TO "authenticated" USING (("id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."cash_close_previous_versions" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cash_close_previous_versions_select" ON "public"."cash_close_previous_versions" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "cash_close_previous_versions_select" ON "public"."cash_close_previous_versions" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."cash_closes" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cash_closes_select" ON "public"."cash_closes" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "cash_closes_select" ON "public"."cash_closes" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."cashea_deposits" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_deposits_select" ON "public"."cashea_deposits" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "cashea_deposits_select" ON "public"."cashea_deposits" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."cashea_order_adjustments" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_order_adjustments_select" ON "public"."cashea_order_adjustments" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "cashea_order_adjustments_select" ON "public"."cashea_order_adjustments" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."cashea_order_deposit_reversals" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_order_deposit_reversals_select" ON "public"."cashea_order_deposit_reversals" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "cashea_order_deposit_reversals_select" ON "public"."cashea_order_deposit_reversals" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."cashea_orders" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "cashea_orders_select" ON "public"."cashea_orders" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "cashea_orders_select" ON "public"."cashea_orders" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
@@ -5732,7 +5722,7 @@ CREATE POLICY "exchange_rates_insert" ON "public"."exchange_rates" FOR INSERT TO
 
 
 
-CREATE POLICY "exchange_rates_select" ON "public"."exchange_rates" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "exchange_rates_select" ON "public"."exchange_rates" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
@@ -5743,7 +5733,7 @@ CREATE POLICY "inventory_movements_insert_entry" ON "public"."inventory_movement
 
 
 
-CREATE POLICY "inventory_movements_select" ON "public"."inventory_movements" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "inventory_movements_select" ON "public"."inventory_movements" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
@@ -5754,49 +5744,49 @@ CREATE POLICY "products_insert" ON "public"."products" FOR INSERT TO "authentica
 
 
 
-CREATE POLICY "products_select" ON "public"."products" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "products_select" ON "public"."products" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."return_items" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "return_items_select" ON "public"."return_items" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "return_items_select" ON "public"."return_items" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."returns" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "returns_select" ON "public"."returns" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "returns_select" ON "public"."returns" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."sales" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "sales_select" ON "public"."sales" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "sales_select" ON "public"."sales" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."transactions" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "transactions_select" ON "public"."transactions" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[]))));
+CREATE POLICY "transactions_select" ON "public"."transactions" FOR SELECT TO "authenticated" USING (("business_id" = ANY (( SELECT "private"."accessible_business_ids"() AS "accessible_business_ids")::"uuid"[])));
 
 
 
 ALTER TABLE "public"."user_business_access" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "user_business_access_select" ON "public"."user_business_access" FOR SELECT TO "authenticated" USING ((( SELECT "private"."is_admin"() AS "is_admin") OR ("user_id" = ( SELECT "auth"."uid"() AS "uid"))));
+CREATE POLICY "user_business_access_select" ON "public"."user_business_access" FOR SELECT TO "authenticated" USING ((( SELECT "private"."has_permission"('users.manage'::"public"."app_permission") AS "has_permission") OR (( SELECT "private"."has_permission"('operations.use'::"public"."app_permission") AS "has_permission") AND ("user_id" = ( SELECT "auth"."uid"() AS "uid")))));
 
 
 
 ALTER TABLE "public"."users" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "users_select" ON "public"."users" FOR SELECT TO "authenticated" USING (( SELECT "private"."has_operational_role"() AS "has_operational_role"));
+CREATE POLICY "users_select" ON "public"."users" FOR SELECT TO "authenticated" USING (( SELECT "private"."has_permission"('operations.use'::"public"."app_permission") AS "has_permission"));
 
 
 
@@ -5831,7 +5821,14 @@ GRANT ALL ON FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "
 
 
 GRANT ALL ON TABLE "public"."users" TO "service_role";
-GRANT SELECT ON TABLE "public"."users" TO "authenticated";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."users" TO "authenticated";
+
+
+
+GRANT SELECT("fullname") ON TABLE "public"."users" TO "authenticated";
 
 
 
@@ -5897,12 +5894,6 @@ GRANT ALL ON FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_
 REVOKE ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "authenticated";
 GRANT ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "private"."current_user_role"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."current_user_role"() TO "authenticated";
-GRANT ALL ON FUNCTION "private"."current_user_role"() TO "service_role";
 
 
 
@@ -6001,9 +5992,8 @@ GRANT ALL ON FUNCTION "private"."has_business_access"("p_business_id" "uuid") TO
 
 
 
-REVOKE ALL ON FUNCTION "private"."has_operational_role"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."has_operational_role"() TO "authenticated";
-GRANT ALL ON FUNCTION "private"."has_operational_role"() TO "service_role";
+REVOKE ALL ON FUNCTION "private"."has_permission"("p_permission" "public"."app_permission") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."has_permission"("p_permission" "public"."app_permission") TO "authenticated";
 
 
 
@@ -6011,19 +6001,21 @@ REVOKE ALL ON FUNCTION "private"."insert_cashea_order"("p_business_id" "uuid", "
 
 
 
-REVOKE ALL ON FUNCTION "private"."is_active_user"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."is_active_user"() TO "authenticated";
-GRANT ALL ON FUNCTION "private"."is_active_user"() TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "private"."is_admin"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."is_admin"() TO "authenticated";
-GRANT ALL ON FUNCTION "private"."is_admin"() TO "service_role";
+REVOKE ALL ON FUNCTION "private"."list_managed_users"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."list_managed_users"() TO "authenticated";
 
 
 
 REVOKE ALL ON FUNCTION "private"."log_product_entry"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."my_access"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."my_access"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."permissions_for"("p_role" "public"."roles") FROM PUBLIC;
 
 
 
@@ -6069,7 +6061,7 @@ REVOKE ALL ON FUNCTION "private"."remember_cashea_order_deposit"() FROM PUBLIC;
 
 
 
-REVOKE ALL ON FUNCTION "private"."require_business_admin_access"("p_business_id" "uuid", "p_error_message" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "private"."require_business_permission"("p_business_id" "uuid", "p_permission" "public"."app_permission", "p_error_message" "text") FROM PUBLIC;
 
 
 
@@ -6246,6 +6238,16 @@ GRANT ALL ON FUNCTION "public"."get_sales_summary"("p_business_id" "uuid", "p_fr
 REVOKE ALL ON FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_unclosed_cash_close_days"("p_business_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."list_managed_users"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."list_managed_users"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."my_access"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."my_access"() TO "authenticated";
 
 
 

@@ -51,7 +51,7 @@ function mergeUsersWithAccess(
 export const usersService = {
   getManagedUsers: async (): Promise<ManagedUser[]> => {
     const [usersResult, accessResult] = await Promise.all([
-      supabase.from("users").select("*").order("created_at", { ascending: false }),
+      supabase.rpc("list_managed_users"),
       supabase.from("user_business_access").select("user_id, business_id").order("created_at", { ascending: true }),
     ]);
 

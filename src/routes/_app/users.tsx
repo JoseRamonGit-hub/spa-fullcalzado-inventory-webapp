@@ -1,3 +1,4 @@
+import { can } from "@/features/auth/permissions";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { managedUsersQueryOptions } from "@/features/users/hooks/useUserQueries";
 import { UsersPage } from "@/features/users/page";
@@ -6,7 +7,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_app/users")({
   beforeLoad: () => {
-    if (useAuthStore.getState().user?.role !== "admin") {
+    if (!can(useAuthStore.getState().user, "users.manage")) {
       throw redirect({ to: "/inventory" });
     }
   },

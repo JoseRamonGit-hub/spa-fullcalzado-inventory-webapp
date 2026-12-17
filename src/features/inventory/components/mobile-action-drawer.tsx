@@ -12,7 +12,7 @@ import type { Product } from "@/types";
 
 type MobileActionDrawerProps = {
   product: Product | null;
-  isAdmin: boolean;
+  canManageProducts: boolean;
   onClose: () => void;
   onViewDetail?: (product: Product) => void;
   onEdit: (product: Product) => void;
@@ -23,7 +23,7 @@ type MobileActionDrawerProps = {
 
 export function MobileActionDrawer({
   product,
-  isAdmin,
+  canManageProducts,
   onClose,
   onViewDetail,
   onEdit,
@@ -63,7 +63,7 @@ export function MobileActionDrawer({
               </Button>
             </DrawerClose>
           ) : null}
-          {isAdmin ? (
+          {canManageProducts ? (
             <DrawerClose asChild>
               <Button
                 variant="outline"
@@ -77,7 +77,7 @@ export function MobileActionDrawer({
               </Button>
             </DrawerClose>
           ) : null}
-          {isAdmin ? (
+          {canManageProducts ? (
             <DrawerClose asChild>
               <Button
                 variant="outline"
@@ -91,7 +91,7 @@ export function MobileActionDrawer({
               </Button>
             </DrawerClose>
           ) : null}
-          {isAdmin ? (
+          {canManageProducts ? (
             isActive ? (
               <DrawerClose asChild>
                 <Button

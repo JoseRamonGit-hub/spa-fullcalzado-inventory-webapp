@@ -1,6 +1,9 @@
+import { Constants } from "@/types/supabase";
+import { hasGlobalBusinessScope } from "./utils/user-labels";
 import { z } from "zod";
 
-const roleSchema = z.enum(["employee", "admin"]);
+const roleSchema = z.enum(Constants.public.Enums.roles);
+export const roleOptions = roleSchema.options;
 const businessIdSchema = z.guid("Selecciona un negocio válido.");
 
 const baseUserFormSchema = z
@@ -18,7 +21,7 @@ const baseUserFormSchema = z
     default_business_id: businessIdSchema,
   })
   .superRefine((value, ctx) => {
-    if (value.role !== "admin" && value.business_ids.length === 0) {
+    if (!hasGlobalBusinessScope(value.role) && value.business_ids.length === 0) {
       ctx.addIssue({
         code: "custom",
         path: ["business_ids"],

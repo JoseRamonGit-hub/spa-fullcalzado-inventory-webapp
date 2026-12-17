@@ -1,3 +1,4 @@
+import { can } from "@/features/auth/permissions";
 import {
   Sidebar,
   SidebarContent,
@@ -33,7 +34,6 @@ import {
 
 const ACTIVE_LINK_CLASS_NAME = "bg-sidebar-accent text-sidebar-primary font-medium";
 
-// Los grupos se separan solo con espacio; el rótulo de cada sección queda para lectores de pantalla.
 const SECTION_GROUP_CLASS_NAME = "pt-4 pb-0";
 
 function NavLinkItem({ item }: { item: NavItem }) {
@@ -156,7 +156,7 @@ export function AppSidebar() {
         <SidebarGroup className="mt-auto">
           <SidebarGroupContent>
             <SidebarMenu>
-              {user?.role === "admin" ? <NavLinkItem item={USERS_NAV_ITEM} /> : null}
+              {can(user, "users.manage") ? <NavLinkItem item={USERS_NAV_ITEM} /> : null}
               <NavLinkItem item={SETTINGS_NAV_ITEM} />
             </SidebarMenu>
           </SidebarGroupContent>

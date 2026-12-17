@@ -57,9 +57,8 @@ vi.mock("@/features/exchange-rates/hooks/useExchangeRateQueries", () => ({
   useExchangeRate: () => ({ data: exchangeRate, isPending: false, isError: false, refetch: vi.fn() }),
 }));
 
-vi.mock("@/features/auth/store/useAuthStore", () => ({
-  useAuthStore: (selector: (state: { user: { role: "admin" | "employee" } }) => unknown) =>
-    selector({ user: { role: userRole } }),
+vi.mock("@/features/auth/permissions", () => ({
+  useCan: (permission: string) => permission === "products.manage" && userRole === "admin",
 }));
 
 vi.mock("@/features/inventory/components/edit-product-modal", () => ({

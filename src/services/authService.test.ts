@@ -1,37 +1,49 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { authService } from "@/services/authService";
 import { supabase } from "@/lib/supabase";
-import type { User } from "@/types";
+import type { SessionUser } from "@/types";
 
 const mockSignIn = vi.mocked(supabase.auth.signInWithPassword);
 const mockSignOut = vi.mocked(supabase.auth.signOut);
 const mockGetUser = vi.mocked(supabase.auth.getUser);
 const mockGetSession = vi.mocked(supabase.auth.getSession);
-const mockFrom = vi.mocked(supabase.from);
+const mockRpc = vi.mocked(supabase.rpc);
 
-const fakeUser: User = {
+const fakeUser: SessionUser = {
   id: "user-123",
+  is_active: true,
+  permissions: ["operations.use"],
+  businessIds: [],
   email: "test@test.com",
   fullname: "Test User",
   role: "admin",
   created_at: "2026-01-01T00:00:00Z",
-} as User;
+  default_business_id: "business",
+  updated_at: null,
+};
 
-function mockProfileQuery(profile: User | null, error: unknown = null) {
+function mockProfileQuery(profile: SessionUser | null, error: unknown = null) {
   const mockMaybeSingle = vi.fn().mockResolvedValue({
-    data: profile,
+    data: profile && { profile, permissions: profile.permissions, business_ids: profile.businessIds },
     error,
   });
 
-  const mockEq = vi.fn().mockReturnValue({ maybeSingle: mockMaybeSingle });
-  const mockSelect = vi.fn().mockReturnValue({ eq: mockEq });
-
-  mockFrom.mockReturnValue({ select: mockSelect } as never);
+  mockRpc.mockReturnValue({ maybeSingle: mockMaybeSingle } as never);
 }
 
 describe("Auth Service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("solo admite el perfil activo del usuario solicitado con acceso operativo", async () => {
+    mockProfileQuery(fakeUser);
+    expect(await authService.getProfile("another-id")).toBeNull();
+    mockProfileQuery({ ...fakeUser, is_active: false });
+    expect(await authService.getProfile(fakeUser.id)).toBeNull();
+    mockProfileQuery({ ...fakeUser, permissions: [] });
+    expect(await authService.getProfile(fakeUser.id)).toBeNull();
+    expect(mockRpc).toHaveBeenCalledWith("my_access");
   });
 
   describe("login()", () => {
@@ -131,7 +143,7 @@ describe("Auth Service", () => {
   });
 
   describe("getAuthenticatedProfile()", () => {
-    it("retorna el profile en paralelo cuando session ya incluye user.id", async () => {
+    it("consulta una vez el perfil de la sesión verificada", async () => {
       mockGetSession.mockResolvedValueOnce({
         data: { session: { user: { id: "user-123" } } as never },
         error: null,
@@ -146,10 +158,10 @@ describe("Auth Service", () => {
 
       expect(profile).toEqual(fakeUser);
       expect(mockGetUser).toHaveBeenCalledTimes(1);
-      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(mockRpc).toHaveBeenCalledTimes(1);
     });
 
-    it("no consulta el profile dos veces cuando la lectura paralela retorna null", async () => {
+    it("no reintenta la consulta de un perfil ausente", async () => {
       mockGetSession.mockResolvedValueOnce({
         data: { session: { user: { id: "user-123" } } as never },
         error: null,
@@ -164,7 +176,7 @@ describe("Auth Service", () => {
 
       expect(profile).toBeNull();
       expect(mockGetUser).toHaveBeenCalledTimes(1);
-      expect(mockFrom).toHaveBeenCalledTimes(1);
+      expect(mockRpc).toHaveBeenCalledTimes(1);
     });
 
     it("propaga el error de red o servidor al leer el profile para no cerrar la sesión offline", async () => {
@@ -184,9 +196,9 @@ describe("Auth Service", () => {
       });
     });
 
-    it("retorna el profile cuando hay sesión válida", async () => {
+    it("usa la identidad verificada aunque el usuario local haya cambiado", async () => {
       mockGetSession.mockResolvedValueOnce({
-        data: { session: {} as never },
+        data: { session: { user: { id: "other-user" } } as never },
         error: null,
       });
       mockGetUser.mockResolvedValueOnce({

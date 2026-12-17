@@ -1,35 +1,33 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
-import type { User } from "@/types";
+import type { SessionUser } from "@/types";
 
 type AuthState = {
-  user: User | null;
+  user: SessionUser | null;
   sessionEpoch: number;
-  setAuth: (user: User) => void;
+  setAuth: (user: SessionUser) => void;
   clearAuth: () => void;
 };
 
-export const useAuthStore = create<AuthState>()(
-  persist(
-    (set) => ({
-      user: null,
-      sessionEpoch: 0,
+function sameValues(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((value) => b.includes(value));
+}
 
-      setAuth: (user) =>
-        set((state) => ({
-          user,
-          sessionEpoch: state.user?.id === user.id ? state.sessionEpoch : state.sessionEpoch + 1,
-        })),
+function sameAccess(previous: SessionUser | null, next: SessionUser) {
+  return (
+    previous?.id === next.id &&
+    previous.role === next.role &&
+    sameValues(previous.permissions, next.permissions) &&
+    sameValues(previous.businessIds, next.businessIds)
+  );
+}
 
-      clearAuth: () =>
-        set((state) => ({
-          user: null,
-          sessionEpoch: state.sessionEpoch + 1,
-        })),
-    }),
-    {
-      name: "auth-storage",
-      partialize: ({ user }) => ({ user }),
-    },
-  ),
-);
+export const useAuthStore = create<AuthState>()((set) => ({
+  user: null,
+  sessionEpoch: 0,
+  setAuth: (user) =>
+    set((state) => ({
+      user,
+      sessionEpoch: sameAccess(state.user, user) ? state.sessionEpoch : state.sessionEpoch + 1,
+    })),
+  clearAuth: () => set((state) => ({ user: null, sessionEpoch: state.sessionEpoch + 1 })),
+}));

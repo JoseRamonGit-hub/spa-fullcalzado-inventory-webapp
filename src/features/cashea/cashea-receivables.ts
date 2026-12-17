@@ -6,9 +6,17 @@ import type {
   CasheaOrderDetail,
   CasheaReceivableSummary,
 } from "@/types";
-import { formatCurrencyUSD } from "@/utils/formatters";
+import { formatCurrencyUSD, formatDateForBackend } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
 import { casheaVoidReasonLabels } from "./cashea-constants";
+
+export function getCasheaSaleTimestamp(
+  order: Pick<CasheaOrder, "sale_id" | "sale_date" | "created_at" | "attached_at">,
+) {
+  const hasOnlyImportTime = order.sale_id === null && (!order.attached_at || order.created_at === order.attached_at);
+  if (hasOnlyImportTime) return null;
+  return formatDateForBackend(order.created_at) === order.sale_date ? order.created_at : null;
+}
 
 export function getCasheaOrderPlanUsd(order: Pick<CasheaOrder, "total_usd" | "coupon_usd">): number {
   return fromCents(toCents(order.total_usd) - toCents(order.coupon_usd));

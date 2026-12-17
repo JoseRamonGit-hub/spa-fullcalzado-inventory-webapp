@@ -5,7 +5,7 @@ import { useLogin } from "./useLogin";
 import { authService } from "@/services/authService";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import type { User } from "@/types";
+import type { SessionUser } from "@/types";
 import type { ReactNode } from "react";
 import { businessesService } from "@/services/businessesService";
 
@@ -28,13 +28,18 @@ vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: mockNavigate }),
 }));
 
-const fakeUser: User = {
+const fakeUser: SessionUser = {
   id: "user-123",
+  permissions: ["operations.use"],
+  businessIds: ["business"],
+  is_active: true,
   email: "test@test.com",
   fullname: "Test User",
   role: "admin",
   created_at: "2026-01-01T00:00:00Z",
-} as User;
+  default_business_id: "business",
+  updated_at: null,
+};
 
 function createWrapper() {
   const testQueryClient = new QueryClient({
@@ -106,23 +111,26 @@ describe("useLogin", () => {
     expect(localStorage.getItem("last-login-email")).toBe("test@test.com");
   });
 
-  it("ignora redirects externos y navega a /dashboard", async () => {
-    mockLogin.mockResolvedValueOnce({ success: true, user: fakeUser });
+  it.each(["//evil.com", "/\\evil.com", "/a/..//evil.com", "https://other.example"])(
+    "ignora el destino externo %s y navega a /dashboard",
+    async (destination) => {
+      mockLogin.mockResolvedValueOnce({ success: true, user: fakeUser });
 
-    const { result } = renderHook(() => useLogin("//evil.com"), {
-      wrapper: createWrapper(),
-    });
+      const { result } = renderHook(() => useLogin(destination), {
+        wrapper: createWrapper(),
+      });
 
-    act(() => {
-      result.current.mutate({ email: "test@test.com", password: "pass123" });
-    });
+      act(() => {
+        result.current.mutate({ email: "test@test.com", password: "pass123" });
+      });
 
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
+      await waitFor(() => {
+        expect(result.current.isSuccess).toBe(true);
+      });
 
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/dashboard" });
-  });
+      expect(mockNavigate).toHaveBeenCalledWith({ to: "/dashboard" });
+    },
+  );
 
   it("en credenciales incorrectas: expone el error y NO navega", async () => {
     mockLogin.mockResolvedValueOnce({

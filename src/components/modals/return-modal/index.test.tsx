@@ -40,6 +40,8 @@ async function renderReturnModal(role: "admin" | "employee") {
     fullname: role === "admin" ? "Admin" : "Empleado",
     role,
     is_active: true,
+    permissions: role === "admin" ? ["operations.use", "returns.refund"] : ["operations.use"],
+    businessIds: [BUSINESS_ID],
     created_at: null,
     updated_at: null,
   });

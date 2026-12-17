@@ -38,11 +38,8 @@ describe("usersService", () => {
   });
 
   it("combina usuarios con múltiples negocios asignados", async () => {
-    mockFrom.mockImplementation((table) => {
-      if (table === "users") {
-        return orderedQuery([userRow({ is_active: undefined as never })]) as never;
-      }
-
+    mockRpc.mockResolvedValueOnce({ data: [userRow({ is_active: undefined as never })], error: null } as never);
+    mockFrom.mockImplementation(() => {
       return orderedQuery([
         { user_id: "user-1", business_id: fullBusinessId },
         { user_id: "user-1", business_id: estilosBusinessId },
@@ -59,14 +56,14 @@ describe("usersService", () => {
   });
 
   it("oculta la cuenta técnica del programador en la lista gestionable", async () => {
-    mockFrom.mockImplementation((table) => {
-      if (table === "users") {
-        return orderedQuery([
-          userRow({ id: "technical-admin", email: "AndersonEgoistisch@gmail.com", fullname: "Anderson R. Roman" }),
-          userRow({ id: "store-user", email: "ana@tienda.com", fullname: "Ana Morales" }),
-        ]) as never;
-      }
-
+    mockRpc.mockResolvedValueOnce({
+      data: [
+        userRow({ id: "technical-admin", email: "AndersonEgoistisch@gmail.com", fullname: "Anderson R. Roman" }),
+        userRow({ id: "store-user", email: "ana@tienda.com", fullname: "Ana Morales" }),
+      ],
+      error: null,
+    } as never);
+    mockFrom.mockImplementation(() => {
       return orderedQuery([
         { user_id: "technical-admin", business_id: fullBusinessId },
         { user_id: "store-user", business_id: fullBusinessId },

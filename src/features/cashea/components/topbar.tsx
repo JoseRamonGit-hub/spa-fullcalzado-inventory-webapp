@@ -23,7 +23,7 @@ import {
 } from "../cashea-constants";
 
 type TopbarProps = {
-  isAdmin: boolean;
+  canManageCashea: boolean;
   onlyOrder: boolean;
   onClearFilters: () => void;
   search: string;
@@ -37,7 +37,7 @@ type TopbarProps = {
 };
 
 export function Topbar({
-  isAdmin,
+  canManageCashea,
   onlyOrder,
   onClearFilters,
   search,
@@ -116,7 +116,7 @@ export function Topbar({
             onChange={onRangeChange}
             compactEmptyOnMobile
           />
-          {isAdmin && (
+          {canManageCashea && (
             <Button
               asChild
               variant="outline"

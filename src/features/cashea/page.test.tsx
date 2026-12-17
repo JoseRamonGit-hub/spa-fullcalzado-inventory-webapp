@@ -196,6 +196,8 @@ async function renderCasheaEntry(
     fullname: role === "admin" ? "Admin" : "Empleado",
     role,
     is_active: true,
+    permissions: role === "admin" ? ["operations.use", "cashea.manage"] : ["operations.use"],
+    businessIds: [order.business_id],
     created_at: null,
     updated_at: null,
   });
@@ -337,6 +339,38 @@ describe("acciones de las órdenes Cashea", () => {
 });
 
 describe("actividad de la orden Cashea", () => {
+  it("muestra y ordena la hora confirmada de una venta agrupada sin perder la fecha de importación", async () => {
+    const grouped = {
+      ...order,
+      sale_id: null,
+      order_number: "249344726",
+      invoice_number: "0009",
+      sale_date: "2026-11-18",
+      created_at: "2026-11-18T20:23:00Z",
+      attached_at: "2026-12-14T08:39:49Z",
+    };
+    const earlier = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000002",
+      sale_date: grouped.sale_date,
+      created_at: "2026-11-18T14:24:00Z",
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([earlier, grouped]);
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...grouped,
+      activity: { adjustments: [], depositReversals: [] },
+    });
+    await renderCasheaEntry("/receivables/cashea?status=pending&from=2026-11-16&to=2026-11-22");
+    const row = await screen.findByRole("row", { name: /249344726/ });
+    expect(screen.getAllByRole("row")[1]).toBe(row);
+    expect(within(row).getByText(formatDateTime(grouped.created_at))).toHaveAttribute("dateTime", grouped.created_at);
+    fireEvent.click(within(row).getByText("0009"));
+    const detail = await screen.findByRole("dialog", { name: /249344726/ });
+    expect(within(detail).getByText(formatDateTime(grouped.created_at))).toBeInTheDocument();
+    expect(within(detail).getByText(formatDateTime(grouped.attached_at))).toBeInTheDocument();
+    expect(within(detail).queryByText(/Se desconocen la hora/)).not.toBeInTheDocument();
+  });
+
   it("reserva la fecha de importación para la actividad y ordena las ventas agrupadas por día de compra", async () => {
     const importedAt = "2026-12-14T08:39:49Z";
     const grouped = {
@@ -1175,10 +1209,8 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
     expect(within(dialog).queryByText("$75.00")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/1 devolución o cambio previo/i)).toBeInTheDocument();
 
-    // No existe campo editable para precio unitario; el único spinbutton es la cantidad a agregar
     expect(within(dialog).getAllByRole("spinbutton")).toHaveLength(1);
 
-    // Agregar un producto distinto toma su precio de catálogo vigente ($40) y dispara aviso de alteración
     const searchInput = within(dialog).getByPlaceholderText("Buscar por código o descripción…");
     fireEvent.focus(searchInput);
     fireEvent.change(searchInput, { target: { value: "ZAP-99" } });
@@ -1191,7 +1223,6 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
       within(dialog).getByText(/Modificaste la lista de Productos respecto a la Venta original/i),
     ).toBeInTheDocument();
 
-    // Quitar el original y re-agregarlo debe conservar su precio histórico ($50), no el catálogo ($75)
     fireEvent.click(within(dialog).getByRole("button", { name: "Quitar ZAP-01" }));
     const nextSearchInput = within(dialog).getByPlaceholderText("Buscar por código o descripción…");
     fireEvent.focus(nextSearchInput);

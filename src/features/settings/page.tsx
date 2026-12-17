@@ -1,3 +1,4 @@
+import { can } from "@/features/auth/permissions";
 import { Badge } from "@/components/ui/badge";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
@@ -10,7 +11,7 @@ const APP_VERSION = "1.0.0";
 
 export function SettingsPage() {
   const user = useAuthStore((s) => s.user);
-  const isAdmin = user?.role === "admin";
+  const canConfigureCashea = can(user, "cashea.configure");
 
   return (
     <section className="custom-scrollbar bg-background flex flex-1 flex-col overflow-auto">
@@ -21,7 +22,7 @@ export function SettingsPage() {
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 md:py-10">
         <ExchangeRateSection />
 
-        {isAdmin && <CasheaSettingsSection />}
+        {canConfigureCashea && <CasheaSettingsSection />}
 
         <SettingsGroup title="Cuenta">
           <SettingsRow label={user?.fullname || "—"} description={user?.email || "—"}>

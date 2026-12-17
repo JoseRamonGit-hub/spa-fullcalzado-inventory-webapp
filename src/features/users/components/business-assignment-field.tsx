@@ -1,3 +1,4 @@
+import { hasGlobalBusinessScope } from "../utils/user-labels";
 import { CheckCircle2, Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
@@ -20,7 +21,7 @@ type BusinessAssignmentFieldProps = {
 };
 
 function getDefaultBusinessOptions(role: UserRole, selectedBusinessIds: string[], businesses: Business[]) {
-  if (role === "admin" && selectedBusinessIds.length === 0) {
+  if (hasGlobalBusinessScope(role) && selectedBusinessIds.length === 0) {
     return businesses;
   }
 
@@ -28,8 +29,8 @@ function getDefaultBusinessOptions(role: UserRole, selectedBusinessIds: string[]
 }
 
 function getBusinessHint(role: UserRole) {
-  if (role === "admin") {
-    return "Sin selección, tendrá acceso a todos los negocios.";
+  if (hasGlobalBusinessScope(role)) {
+    return "Tiene acceso a todos los negocios activos. La selección solo limita las opciones del negocio predeterminado.";
   }
 
   return "Selecciona uno o más negocios para este empleado.";
@@ -59,7 +60,7 @@ export function BusinessAssignmentField({
     onSelectedBusinessIdsChange(nextBusinessIds);
 
     if (defaultBusinessId && !nextBusinessIds.includes(defaultBusinessId)) {
-      onDefaultBusinessIdChange(role === "admin" ? "" : (nextBusinessIds[0] ?? ""));
+      onDefaultBusinessIdChange(hasGlobalBusinessScope(role) ? "" : (nextBusinessIds[0] ?? ""));
       return;
     }
 
@@ -78,7 +79,7 @@ export function BusinessAssignmentField({
           <FieldDescription>{getBusinessHint(role)}</FieldDescription>
         </div>
         <Badge variant="outline" className="shrink-0">
-          {selectedBusinessIds.length || (role === "admin" ? "Todos" : 0)}
+          {hasGlobalBusinessScope(role) ? "Todos" : selectedBusinessIds.length}
         </Badge>
       </div>
 

@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ModalFooterActionRow, ModalShortcutActionButton } from "@/components/modals/shared/modal-ui";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCan } from "@/features/auth/permissions";
 import { ConfirmationAmounts } from "@/components/modals/shared/confirmation-amounts";
 import type { ReturnSummary } from "../types";
 import { getReturnPresentation } from "../return-presentation";
@@ -28,13 +28,14 @@ export function ReturnSummaryFooter({
   onOpenConfirmDialog,
 }: ReturnSummaryFooterProps) {
   const { returnType, differenceUsd } = summary;
-  const userRole = useAuthStore((state) => state.user?.role);
+  const canOperate = useCan("operations.use");
+  const canRefund = useCan("returns.refund");
   const presentation = getReturnPresentation(summary, hasReturnItems);
-  const isEmployee = userRole === "employee";
 
-  const isBlockedByRole = isEmployee && (returnType === "refund" || differenceUsd < 0);
+  const isBlockedByRole = !canRefund && (returnType === "refund" || differenceUsd < 0);
   const isBlockedByExchangeRate = !exchangeRate.isReady;
-  const canSubmit = hasReturnItems && !isSubmissionPending && !isBlockedByRole && !isBlockedByExchangeRate;
+  const canSubmit =
+    canOperate && hasReturnItems && !isSubmissionPending && !isBlockedByRole && !isBlockedByExchangeRate;
 
   const buttonLabel = isSubmissionPending ? "Registrando..." : presentation.actionLabel;
 

@@ -55,7 +55,6 @@ function CurrentRateControl() {
     );
   }
 
-  // La clave reinicia el campo con la tasa nueva al guardar o al cambiar de negocio.
   return <CurrentRateForm key={`${businessId}:${currentRate?.id ?? "none"}`} currentRate={currentRate?.rate ?? null} />;
 }
 

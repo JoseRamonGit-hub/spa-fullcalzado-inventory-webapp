@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCan } from "@/features/auth/permissions";
 import { useBusinessStore } from "@/features/business/store/useBusinessStore";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
 import { DataTable } from "@/components/ui/data-table";
@@ -22,7 +22,7 @@ import type { CasheaReturnOrderStatus } from "./cashea-return-draft";
 
 export function CasheaPage() {
   const model = useCasheaPageModel();
-  const isAdmin = useAuthStore((state) => state.user?.role === "admin");
+  const canManageCashea = useCan("cashea.manage");
   const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
 
   const adjustDialog = useDialogTarget<CasheaOrder>();
@@ -50,7 +50,7 @@ export function CasheaPage() {
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       <Topbar
-        isAdmin={isAdmin}
+        canManageCashea={canManageCashea}
         onlyOrder={model.onlyOrder}
         onClearFilters={model.clearFilters}
         search={model.searchInput}
@@ -95,7 +95,7 @@ export function CasheaPage() {
         </div>
       )}
       <DataTable
-        columns={getCasheaColumns({ isAdmin })}
+        columns={getCasheaColumns({ canManageCashea })}
         paginationNoun="órdenes"
         data={model.visibleOrders}
         initialSorting={[{ id: "sale_date", desc: true }]}
@@ -119,7 +119,7 @@ export function CasheaPage() {
         getRowClassName={casheaRowClassName}
         scrollAreaLabel="Cuentas por cobrar Cashea"
         footer={
-          isAdmin ? (
+          canManageCashea ? (
             <CasheaListFooter
               selectedOrders={model.selectedOrders}
               onClearSelection={model.clearSelection}
@@ -132,7 +132,7 @@ export function CasheaPage() {
         order={model.sheetOrder}
         isOpen={model.isOrderSheetOpen}
         onOpenChange={model.setOrderSheetOpen}
-        actions={isAdmin ? orderActions : undefined}
+        actions={canManageCashea ? orderActions : undefined}
         activityState={{
           isError: model.orderQuery.isError,
           isFetching: model.orderQuery.isFetching,
@@ -152,7 +152,7 @@ export function CasheaPage() {
             : undefined
         }
       />
-      {adjustDialog.target && (
+      {canManageCashea && adjustDialog.target && (
         <AdjustCasheaOrderDialog
           key={adjustDialog.key}
           isOpen={adjustDialog.isOpen}
@@ -160,7 +160,7 @@ export function CasheaPage() {
           order={adjustDialog.target}
         />
       )}
-      {returnDialog.target && (
+      {canManageCashea && returnDialog.target && (
         <CasheaReturnDialog
           key={`return-${returnDialog.key}`}
           isOpen={returnDialog.isOpen}
@@ -172,7 +172,7 @@ export function CasheaPage() {
           }}
         />
       )}
-      {voidDialog.target && (
+      {canManageCashea && voidDialog.target && (
         <VoidCasheaOrderDialog
           key={`void-${voidDialog.key}`}
           isOpen={voidDialog.isOpen}
@@ -182,7 +182,7 @@ export function CasheaPage() {
           onVoided={(orderId) => model.deselectOrderIds([orderId])}
         />
       )}
-      {depositDialog.target && (
+      {canManageCashea && depositDialog.target && (
         <RegisterCasheaDepositDialog
           key={depositDialog.key}
           isOpen={depositDialog.isOpen}
@@ -191,7 +191,7 @@ export function CasheaPage() {
           onRegistered={(orderIds) => model.deselectOrderIds(orderIds)}
         />
       )}
-      {revertDialog.target && (
+      {canManageCashea && revertDialog.target && (
         <RevertCasheaDepositDialog
           key={revertDialog.key}
           isOpen={revertDialog.isOpen}
