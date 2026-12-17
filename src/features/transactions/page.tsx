@@ -1,4 +1,4 @@
-import { useSalesSummary, useTransactions } from "./hooks/useTransactionQueries";
+import { useSalesSummary, useTransactions } from "./hooks/use-transaction-queries";
 import { Topbar } from "./components/topbar";
 import { DataTable } from "@/components/ui/data-table";
 import { columns, saleRowClassName } from "./columns";
@@ -6,8 +6,8 @@ import { SalesSummary } from "./components/sales-summary";
 import { Route } from "@/routes/_app/transactions";
 import { useNavigate } from "@tanstack/react-router";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
-import { useCan } from "@/features/auth/permissions";
-import { AttachCasheaOrderDialog } from "@/features/cashea/components/attach-cashea-order-dialog";
+import { useCan } from "@/features/auth";
+import { AttachCasheaOrderDialog } from "@/features/cashea";
 import type { CalendarDateRange } from "@/types";
 import { formatDateForBackend, getSingleCalendarDate } from "@/utils/formatters";
 import type { TransactionsTableMeta } from "./columns";

@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { Switch } from "@/components/ui/switch";
-import { CasheaOrderSection } from "@/features/cashea/components/cashea-order-section";
-import type { CasheaOrderFormApi } from "@/features/cashea/hooks/useCasheaOrderForm";
+import { CasheaOrderSection, type CasheaOrderFormApi } from "@/features/cashea";
 
 type CasheaPaymentSectionProps = {
   isCasheaPayment: boolean;
@@ -25,6 +24,7 @@ export function CasheaPaymentSection({
       orderForm={orderForm}
       titleId={titleId}
       showFields={isCasheaPayment}
+      editableCoupon
       disabled={disabled}
       action={
         <Switch

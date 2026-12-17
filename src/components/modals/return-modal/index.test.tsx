@@ -1,18 +1,24 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { ReturnModal } from "./index";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
+import { ReturnModal } from "./";
 
-vi.mock("@/services/exchangeRatesService", () => ({
+const navigate = vi.fn();
+
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => navigate,
+}));
+
+vi.mock("@/services/exchange-rates-service", () => ({
   exchangeRatesService: {
     getCurrent: vi.fn().mockResolvedValue({ rate: 90 }),
   },
 }));
 
-vi.mock("@/services/productsService", () => ({
+vi.mock("@/services/products-service", () => ({
   productsService: {
     getAll: vi.fn().mockResolvedValue([]),
   },
@@ -32,7 +38,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function renderReturnModal(role: "admin" | "employee") {
+async function renderReturnModal(role: "admin" | "employee", onOpenChange = vi.fn()) {
   useAuthStore.getState().setAuth({
     id: "user-1",
     default_business_id: BUSINESS_ID,
@@ -54,27 +60,33 @@ async function renderReturnModal(role: "admin" | "employee") {
     render(
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <ReturnModal isOpen onOpenChange={vi.fn()} />
+          <ReturnModal isOpen onOpenChange={onOpenChange} />
         </TooltipProvider>
       </QueryClientProvider>,
     );
   });
+
+  return { onOpenChange };
 }
 
 describe("ReturnModal", () => {
   it.each(["employee", "admin"] as const)(
-    "muestra la guía contextual para compras con Cashea distinguiendo orden vigente y orden cancelada para %s",
+    "guía al flujo atómico de Cashea para órdenes pendientes y permite navegar directamente para %s",
     async (role) => {
-      await renderReturnModal(role);
+      const { onOpenChange } = await renderReturnModal(role);
 
       const dialog = screen.getByRole("dialog", { name: "Devolución" });
       const guide = within(dialog).getByRole("note", { name: "Guía para compras con Cashea" });
 
-      expect(guide).toHaveTextContent(/Orden vigente/i);
-      expect(guide).toHaveTextContent(/sin anular la Orden Cashea/i);
-      expect(guide).toHaveTextContent(/Orden cancelada/i);
-      expect(guide).toHaveTextContent(/Devolución del cliente/i);
+      expect(guide).toHaveTextContent(/Orden pendiente/i);
+      expect(guide).toHaveTextContent(/Cuentas por cobrar → Cashea/i);
       expect(guide).toHaveTextContent(/Inicial/i);
+      expect(guide).toHaveTextContent(/Orden cobrada/i);
+
+      fireEvent.click(within(guide).getByRole("button", { name: "Ir a Cashea" }));
+
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(navigate).toHaveBeenCalledWith({ to: "/receivables/cashea" });
     },
   );
 });

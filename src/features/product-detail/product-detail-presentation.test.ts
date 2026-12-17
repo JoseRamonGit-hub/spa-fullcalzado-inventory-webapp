@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatProductStagnantDays } from "@/features/inventory/product-stagnation";
+import { formatProductStagnantDays } from "@/features/inventory";
 import type { InventoryMovement } from "@/types";
 import {
   buildStockSeries,
@@ -58,5 +58,15 @@ describe("product detail presentation", () => {
 
     expect(series[0]).toEqual({ time: Date.parse("2026-10-05T04:00:00Z"), stock: 0 });
     expect(series.map((point) => point.stock)).toEqual([0, 0, 12, 12]);
+  });
+
+  it("orders same-timestamp return before exit so replacement stock never spikes backwards", () => {
+    const events: SeriesEvent[] = [
+      { type: "exit", quantity: 1, stock_before: 6, created_at: "2026-11-03T13:10:00Z" },
+      { type: "return", quantity: 1, stock_before: 5, created_at: "2026-11-03T13:10:00Z" },
+    ];
+    const now = Date.parse("2026-11-03T15:00:00Z");
+
+    expect(buildStockSeries(events, 5, undefined, now).map((point) => point.stock)).toEqual([5, 6, 5, 5]);
   });
 });

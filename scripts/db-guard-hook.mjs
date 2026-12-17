@@ -1,14 +1,7 @@
 #!/usr/bin/env node
 /**
  * Database guard hook for Claude Code and Codex (PostToolUse + Stop).
- *
- * - PostToolUse: warns immediately if an agent manually edits auto-generated
- *   `supabase/schema.sql` or `src/types/supabase.ts`, and reminds about
- *   `npm run db:sync` when creating/editing `supabase/migrations/`.
- * - Stop: checks `git status` and file timestamps to remind the agent if a
- *   migration was added/edited without refreshing `supabase/schema.sql` and
- *   `src/types/supabase.ts` via `npm run db:sync`.
- *
+ * Warns on manual edits to generated schema/types or migrations missing `npm run db:sync`.
  * Contract: never break a turn; always exit 0.
  */
 
@@ -109,7 +102,7 @@ function handlePostToolUse(event, cwd) {
 function handleStop(event, cwd) {
   if (event?.stop_hook_active === true) return;
 
-  let statusOutput = "";
+  let statusOutput;
   try {
     statusOutput = execFileSync("git", ["status", "--porcelain", "--", "supabase/migrations"], {
       cwd,

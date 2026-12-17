@@ -1,5 +1,10 @@
 import type { ReturnWithRelations } from "@/types";
-import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
+import {
+  type CashActionLabel,
+  getCasheaCashActions,
+  getCasheaCashDelta,
+  getCasheaReceivableUsd,
+} from "@/features/cashea";
 import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
 
 export const returnTypeLabels = {
@@ -18,13 +23,51 @@ type ReturnOutcomeSource = Pick<
   | "origin_cashea_order"
   | "replacement_sale"
 >;
-type ReturnMovementSource = Pick<ReturnWithRelations, "return_items" | "transactions">;
+type ReturnMovementSource = Pick<ReturnWithRelations, "return_items" | "transactions"> & {
+  replacement_sale?: Pick<NonNullable<ReturnWithRelations["replacement_sale"]>, "transactions"> | null;
+};
 type ReturnCreditSource = Pick<ReturnWithRelations, "credit_usd" | "credit_ves"> & ReturnMovementSource;
 
+export function isReturnExchange(record: Pick<ReturnWithRelations, "type" | "replacement_sale">) {
+  return record.type === "exchange" || record.replacement_sale != null;
+}
+
+export function getReturnCasheaBadgeOrder(
+  record: Pick<ReturnWithRelations, "origin_cashea_order" | "replacement_sale" | "origin_sale">,
+) {
+  if (record.origin_cashea_order) {
+    return {
+      id: record.origin_cashea_order.id,
+      order_number: record.origin_cashea_order.order_number,
+      status: "voided" as const,
+      void_reason: "customer_return" as const,
+    };
+  }
+  if (record.replacement_sale?.cashea_order) {
+    return {
+      id: record.replacement_sale.cashea_order.id,
+      order_number: record.replacement_sale.cashea_order.order_number,
+      status: record.replacement_sale.cashea_order.status ?? ("pending" as const),
+      void_reason: record.replacement_sale.cashea_order.void_reason ?? null,
+    };
+  }
+  if (record.origin_sale?.cashea_order) {
+    return record.origin_sale.cashea_order;
+  }
+  return null;
+}
+
+const cashColors = {
+  "Tienda devuelve": "text-destructive",
+  "Cliente paga": "text-success",
+  "Sin movimiento en caja": "text-foreground",
+} as const satisfies Record<CashActionLabel, string>;
+
 export type ReturnOutcome = {
-  label: "Tienda devuelve" | "Cliente paga" | "Cambio exacto" | "Sin movimiento en caja";
+  label: CashActionLabel | "Cambio exacto";
   usd: number;
   ves: number;
+  vesAction?: { label: CashActionLabel; className: string };
   className: "text-success" | "text-destructive" | "text-foreground";
 };
 
@@ -39,23 +82,18 @@ export function getReturnOutcome(record: ReturnOutcomeSource): ReturnOutcome {
     const replacementVes = newOrder
       ? convertUsdToVes(newOrder.original_paid_today_usd, newOrder.exchange_rate)
       : (sale?.total_ves ?? 0);
-    const usd = fromCents(toCents(receivableUsd) - toCents(record.credit_usd) + toCents(replacementUsd));
-    const ves = fromCents(
-      toCents(convertUsdToVes(receivableUsd, rate)) - toCents(record.credit_ves) + toCents(replacementVes),
-    );
-    const direction = Math.sign(usd) || Math.sign(ves);
-
-    const presentation: Pick<ReturnOutcome, "label" | "className"> =
-      direction < 0
-        ? { label: "Tienda devuelve", className: "text-destructive" }
-        : direction > 0
-          ? { label: "Cliente paga", className: "text-success" }
-          : { label: "Sin movimiento en caja", className: "text-foreground" };
+    const usd = getCasheaCashDelta(receivableUsd, record.credit_usd, replacementUsd);
+    const ves = getCasheaCashDelta(convertUsdToVes(receivableUsd, rate), record.credit_ves, replacementVes);
+    const { cashActionLabel, cashActionLabelVes } = getCasheaCashActions(usd, ves);
 
     return {
-      ...presentation,
+      label: cashActionLabel,
+      ...(cashActionLabelVes && {
+        vesAction: { label: cashActionLabelVes, className: cashColors[cashActionLabelVes] },
+      }),
       usd: Math.abs(usd),
-      ves: direction < 0 && ves !== 0 ? -ves : ves,
+      ves: Math.abs(ves),
+      className: cashColors[cashActionLabel],
     };
   }
 
@@ -95,9 +133,13 @@ export function getCasheaReturnCredit(record: Pick<ReturnWithRelations, "return_
 }
 
 export function getReturnMovementTotals(record: ReturnMovementSource) {
+  const exitTransactions = record.replacement_sale?.transactions?.length
+    ? record.replacement_sale.transactions
+    : record.transactions;
+
   return {
     entries: record.return_items.reduce((total, item) => total + item.quantity, 0),
-    exits: record.transactions.reduce((total, transaction) => total + transaction.quantity, 0),
+    exits: exitTransactions.reduce((total, transaction) => total + transaction.quantity, 0),
   };
 }
 

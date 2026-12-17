@@ -1,9 +1,7 @@
 import { formatDateForBackend, isCalendarDate } from "@/utils/formatters";
 import type { ProductHistoryRange } from "@/types";
 
-export const productHistoryPeriods = ["last-30-days", "last-90-days", "all", "custom"] as const;
-
-export type ProductHistoryPeriod = (typeof productHistoryPeriods)[number];
+export type ProductHistoryPeriod = "last-30-days" | "last-90-days" | "all" | "custom";
 
 export const productHistoryPeriodLabels: Record<ProductHistoryPeriod, string> = {
   "last-30-days": "Últimos 30 días",

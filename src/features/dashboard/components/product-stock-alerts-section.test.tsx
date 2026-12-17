@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useDashboardProductStockAlerts } from "../hooks/useDashboardMetrics";
+import { useDashboardProductStockAlerts } from "../hooks/use-dashboard-metrics";
 import { ProductStockAlertsSection } from "./product-stock-alerts-section";
 
 const navigate = vi.fn();
@@ -11,7 +11,7 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/ui/overflow-tooltip", () => ({
   OverflowTooltip: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
-vi.mock("../hooks/useDashboardMetrics", () => ({
+vi.mock("../hooks/use-dashboard-metrics", () => ({
   useDashboardProductStockAlerts: vi.fn(),
 }));
 

@@ -5,49 +5,37 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import pluginQuery from "@tanstack/eslint-plugin-query";
 import { defineConfig, globalIgnores } from "eslint/config";
-import eslintPluginPrettierRecommended from "eslint-plugin-prettier/recommended";
+import eslintConfigPrettier from "eslint-config-prettier/flat";
+import repoPlugin from "./scripts/eslint-plugin-repo.mjs";
 
-const MANUAL_MEMO_APIS = new Set(["useMemo", "useCallback", "memo"]);
-
-const reactCompilerHintsPlugin = {
-  rules: {
-    "no-manual-memoization": {
-      meta: {
-        type: "suggestion",
-        docs: {
-          description: "Discourage manual React memoization APIs when React Compiler is enabled.",
-        },
-        messages: {
-          unnecessary:
-            "React Compiler is enabled in this project; avoid manual memoization with `{{name}}` unless profiling shows a specific need.",
-        },
-      },
-      create(context) {
-        return {
-          CallExpression(node) {
-            const { callee } = node;
-            const directName = callee.type === "Identifier" ? callee.name : null;
-            const memberName =
-              callee.type === "MemberExpression" &&
-              callee.object.type === "Identifier" &&
-              callee.object.name === "React" &&
-              callee.property.type === "Identifier"
-                ? callee.property.name
-                : null;
-            const name = directName ?? memberName;
-
-            if (name && MANUAL_MEMO_APIS.has(name)) {
-              context.report({ node, messageId: "unnecessary", data: { name } });
-            }
-          },
-        };
-      },
-    },
-  },
-};
+const UI_VARIANT_EXPORTS = [
+  "badgeVariants",
+  "buttonGroupVariants",
+  "buttonVariants",
+  "dataTableFooterVariants",
+  "toggleVariants",
+];
 
 export default defineConfig([
-  globalIgnores(["dist", "supabase/functions", "supabase/.temp", ".claude", ".agents"]),
+  globalIgnores([
+    "dist",
+    "supabase/functions",
+    "supabase/.temp",
+    ".claude",
+    ".agents",
+    ".agent",
+    ".codex",
+    ".impeccable",
+    ".tanstack",
+    "backups",
+    "src/routeTree.gen.ts",
+    "src/types/supabase.ts",
+  ]),
+  {
+    linterOptions: {
+      reportUnusedDisableDirectives: "error",
+    },
+  },
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
@@ -58,19 +46,45 @@ export default defineConfig([
     ],
     plugins: {
       "@tanstack/query": pluginQuery,
-      "react-compiler": reactCompilerHintsPlugin,
+      repo: repoPlugin,
     },
     rules: {
       ...pluginQuery.configs.recommended.rules,
-      "react-compiler/no-manual-memoization": "warn",
+      "repo/no-manual-memoization": "error",
+      "repo/require-suppression-reason": "error",
+      "repo/no-low-value-comments": "error",
+      "repo/no-sparkles-icon": "error",
     },
     languageOptions: {
-      ecmaVersion: 2020,
+      ecmaVersion: 2022,
       globals: globals.browser,
     },
   },
   {
-    files: ["src/features/**/*.{ts,tsx}", "src/components/modals/**/*.{ts,tsx}"],
+    files: ["scripts/**/*.mjs"],
+    extends: [js.configs.recommended],
+    plugins: {
+      repo: repoPlugin,
+    },
+    rules: {
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }],
+      "repo/require-suppression-reason": "error",
+      "repo/no-low-value-comments": "error",
+    },
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.node,
+    },
+  },
+  {
+    files: ["scripts/benchmark-inventory.mjs"],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/services/**/*.{ts,tsx}", "src/lib/**/*.{ts,tsx}", "src/test-setup.ts"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -86,11 +100,43 @@ export default defineConfig([
             {
               regex: "(?:^|/)lib/supabase(?:\\.[jt]s)?$|^@supabase/supabase-js(?:/|$)",
               allowTypeImports: true,
-              message: "Access the database through src/services.",
+              message: "Access Supabase through src/services.",
             },
           ],
         },
       ],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/ui/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/components/ui/*", "../components/ui/*", "./ui/*"],
+              importNames: UI_VARIANT_EXPORTS,
+              message: "Compose the component from src/components/ui instead of borrowing its CVA variants helper.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/ui/**/*.{ts,tsx}", "src/**/*.test.{ts,tsx}"],
+    rules: {
+      "repo/no-raw-colors": "error",
+    },
+  },
+  {
+    files: ["src/**/*.test.{ts,tsx}"],
+    rules: {
+      "repo/no-real-time-wait-in-tests": "error",
+      "repo/no-test-timeout-or-unreasoned-skip": "error",
     },
   },
   {
@@ -113,11 +159,12 @@ export default defineConfig([
   {
     files: ["src/components/ui/**/*.{ts,tsx}"],
     rules: {
-      "react-compiler/no-manual-memoization": "off",
+      "repo/no-manual-memoization": "off",
+      "repo/no-low-value-comments": "off",
     },
   },
   {
-    files: ["src/components/ui/**/*.{ts,tsx}", "src/features/**/columns.tsx"],
+    files: ["src/components/ui/**/*.{ts,tsx}", "src/features/**/*columns.tsx"],
     rules: {
       "react-refresh/only-export-components": "off",
     },
@@ -128,5 +175,5 @@ export default defineConfig([
       "react-hooks/incompatible-library": "off",
     },
   },
-  eslintPluginPrettierRecommended,
+  eslintConfigPrettier,
 ]);

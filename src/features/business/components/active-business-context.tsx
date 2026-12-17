@@ -1,4 +1,4 @@
-import { useActiveBusiness, useBusinesses } from "@/features/business/hooks/useBusinessQueries";
+import { useActiveBusiness, useBusinesses } from "@/features/business/hooks/use-business-queries";
 import { getBusinessDotStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { cn } from "@/lib/utils";

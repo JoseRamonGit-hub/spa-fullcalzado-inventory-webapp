@@ -1,8 +1,8 @@
-import { useProducts } from "@/features/inventory/hooks/useProductQueries";
+import { useProducts } from "@/features/inventory";
 import { toSearchResult } from "@/components/product-search/utils";
 
 export const MINIMUM_PRODUCT_QUANTITY = 1;
-export const PRODUCT_SELECTION_REQUIRED_ERROR = "Selecciona un producto";
+const PRODUCT_SELECTION_REQUIRED_ERROR = "Selecciona un producto";
 
 const REQUIRED_FIELD_ERROR = "Requerido";
 const MINIMUM_QUANTITY_ERROR = "Mín. 1";

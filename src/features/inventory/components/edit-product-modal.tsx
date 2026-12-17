@@ -9,7 +9,7 @@ import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { ConfirmDialogSummarySection } from "@/components/modals/shared/modal-ui";
 import { ConfirmationModal, ConfirmationProductIdentity } from "@/components/modals/shared/confirmation-modal";
 import { useAppForm } from "@/hooks/form";
-import { useUpdateProductCatalog } from "@/features/inventory/hooks/useProductMutations";
+import { useUpdateProductCatalog } from "@/features/inventory/hooks/use-product-mutations";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { Product } from "@/types";
 

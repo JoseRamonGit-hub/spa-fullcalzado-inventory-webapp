@@ -6,11 +6,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { parseExchangeRateInput, toExchangeRateInput } from "@/features/exchange-rates/exchange-rate-input";
-import { useUpdateExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateMutations";
-import { useExchangeRate, useExchangeRateHistory } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
+import {
+  parseExchangeRateInput,
+  toExchangeRateInput,
+  useUpdateExchangeRate,
+  useExchangeRate,
+  useExchangeRateHistory,
+} from "@/features/exchange-rates";
 import { useAppForm } from "@/hooks/form";
 import { cn } from "@/lib/utils";
 import { formatCurrencyVES, formatDateTime } from "@/utils/formatters";

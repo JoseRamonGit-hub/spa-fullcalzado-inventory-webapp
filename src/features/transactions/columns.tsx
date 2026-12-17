@@ -5,12 +5,17 @@ import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { narrowActionsColumn } from "@/components/ui/data-table-actions-column";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
-import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend, formatDateTime } from "@/utils/formatters";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { formatCurrencyUSD, formatCurrencyVES, formatDateTime } from "@/utils/formatters";
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, IterationCcw } from "lucide-react";
-import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
+import { CasheaLogoIcon, CasheaOrderLinkBadge } from "@/features/cashea";
 import { Button } from "@/components/ui/button";
-import { getActiveCasheaOrder, type SaleTableRow } from "./sales-display";
+import {
+  getDisplayCasheaOrder,
+  getLinkedSaleReturn,
+  type LinkedSaleReturnBadge,
+  type SaleTableRow,
+} from "./sales-display";
 
 const columnHelper = createColumnHelper<DataTableFeatures, SaleTableRow>();
 
@@ -62,10 +67,8 @@ export const columns = columnHelper.columns([
     enableSorting: true,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Código" />,
     cell: ({ getValue, row }) => {
-      const isExchange = !!row.original.return_id;
-      const exchangeDate = formatDateForBackend(row.original.created_at);
-      const returnId = row.original.return_id;
-      const casheaOrder = row.depth ? null : getActiveCasheaOrder(row.original);
+      const linkedReturn = row.depth ? null : getLinkedSaleReturn(row.original);
+      const casheaOrder = row.depth ? null : getDisplayCasheaOrder(row.original);
 
       return (
         <span className="relative flex items-center gap-1.5">
@@ -75,8 +78,15 @@ export const columns = columnHelper.columns([
           ) : (
             <OverflowTooltip className="product-code max-w-36 uppercase">{getValue() || "—"}</OverflowTooltip>
           )}
-          {isExchange && returnId && <ExchangeBadge date={exchangeDate} returnId={returnId} />}
-          {casheaOrder && <CasheaOrderLink orderId={casheaOrder.id} orderNumber={casheaOrder.order_number} />}
+          {linkedReturn && <LinkedReturnBadge linkedReturn={linkedReturn} />}
+          {casheaOrder && (
+            <CasheaOrderLinkBadge
+              orderId={casheaOrder.id}
+              orderNumber={casheaOrder.order_number}
+              status={casheaOrder.status}
+              voidReason={casheaOrder.void_reason}
+            />
+          )}
         </span>
       );
     },
@@ -148,41 +158,42 @@ export const columns = columnHelper.columns([
   }),
 ]);
 
-// ── Internal component: navigable exchange badge ────────────
-function ExchangeBadge({ date, returnId }: { date: string; returnId: string }) {
+function LinkedReturnBadge({ linkedReturn }: { linkedReturn: LinkedSaleReturnBadge }) {
   const navigate = useNavigate();
+  const isOriginReturn = linkedReturn.kind === "origin";
+  const label = isOriginReturn ? "Devuelta" : "Devolución";
+  const ariaLabel =
+    linkedReturn.kind === "replacement"
+      ? "Ver devolución de reemplazo"
+      : isOriginReturn
+        ? "Ver devolución registrada"
+        : "Ver devolución vinculada";
 
   return (
-    <Badge asChild variant="exchange" className="px-1.5 py-0 text-[11px] transition-opacity hover:opacity-80">
+    <Badge
+      asChild
+      variant={isOriginReturn ? "refund" : "exchange"}
+      className="px-1.5 py-0 text-[11px] transition-opacity hover:opacity-80"
+    >
       <button
         type="button"
         onClick={(event) => {
           event.stopPropagation();
-          navigate({ to: "/returns", search: { from: date, to: date, returnId } });
+          navigate({
+            to: "/returns",
+            search: { from: linkedReturn.date, to: linkedReturn.date, returnId: linkedReturn.id },
+          });
         }}
-        aria-label="Ver devolución vinculada"
-        title={`Ver devolución vinculada del ${date}`}
+        aria-label={ariaLabel}
+        title={`${ariaLabel} del ${linkedReturn.date}`}
       >
         <IterationCcw aria-hidden="true" />
-        Devolución
+        {label}
       </button>
     </Badge>
   );
 }
 
-function CasheaOrderLink({ orderId, orderNumber }: { orderId: string; orderNumber: string }) {
-  const label = `Ver orden Cashea ${orderNumber}`;
-  return (
-    <Badge asChild variant="outline" className="px-1.5 py-0 text-[11px]">
-      <Link to="/receivables/cashea" search={{ orderId, onlyOrder: true }} title={label} aria-label={label}>
-        <CasheaLogoIcon className="size-3 rounded-[3px]" />
-        Cashea
-      </Link>
-    </Badge>
-  );
-}
-
-// ── Internal component: «Asociar orden Cashea» action ───────
 function AttachCasheaOrderButton({ onClick }: { onClick: () => void }) {
   return (
     <Button

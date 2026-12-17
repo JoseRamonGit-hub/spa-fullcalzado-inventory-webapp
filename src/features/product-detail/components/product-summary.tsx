@@ -2,7 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { useExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
+import type { useExchangeRate } from "@/features/exchange-rates";
 import { cn } from "@/lib/utils";
 import type { ProductDetail } from "@/types";
 import {

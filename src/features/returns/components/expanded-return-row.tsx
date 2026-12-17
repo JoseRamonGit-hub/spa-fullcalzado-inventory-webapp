@@ -7,12 +7,13 @@ import type { ReturnWithRelations } from "@/types";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { ScrollShadow } from "@/components/ui/scroll-shadow";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ReturnMovementBadge } from "@/components/modals/return-modal/components/return-movement-badge";
-import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
-import { CasheaOrderNumber } from "@/features/cashea/components/cashea-order-primitives";
+import { ReturnMovementBadge } from "@/features/returns/components/return-movement-badge";
+import { CasheaLogoIcon, CasheaOrderNumber } from "@/features/cashea";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { convertUsdToVes } from "@/utils/money";
 import { getCasheaReturnCredit, getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
+import { SplitReturnOutcome } from "./split-return-outcome";
 
 const RELATED_LINK_CLASS_NAME =
   "text-primary inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline";
@@ -48,10 +49,15 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
   const outcome = getReturnOutcome(data);
   const order = data.origin_cashea_order;
   const sale = data.replacement_sale;
+  const originSale = data.origin_sale;
+  const liveCasheaOrder = !order ? (originSale?.cashea_order ?? null) : null;
+  const newCasheaOrder = sale?.cashea_order ?? null;
+  const effectiveRate = order?.void_exchange_rate ?? data.exchange_rate;
   const casheaCredit = order ? getCasheaReturnCredit(data) : null;
   const credit = casheaCredit?.items ?? { usd: data.credit_usd, ves: data.credit_ves };
   const adjustment = casheaCredit?.adjustment;
   const purchase = sale ? { usd: sale.total_usd, ves: sale.total_ves } : getReturnPurchaseTotals(data);
+  const exitTransactions = sale?.transactions?.length ? sale.transactions : data.transactions;
   const movements = [
     ...data.return_items.map((item) => ({
       id: item.id,
@@ -61,7 +67,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
       totalUsd: item.price_usd * item.quantity,
       totalVes: item.price_ves * item.quantity,
     })),
-    ...data.transactions.map((transaction) => ({
+    ...exitTransactions.map((transaction) => ({
       id: transaction.id,
       kind: "exit" as const,
       product: transaction.products,
@@ -70,6 +76,8 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
       totalVes: transaction.total_ves ?? 0,
     })),
   ];
+  const hasCasheaBreakdown = Boolean(order || newCasheaOrder);
+  const hasLinkedNav = Boolean(order || newCasheaOrder || sale || originSale);
 
   return (
     <div className="bg-muted/25 border-t px-3 py-3 md:px-4">
@@ -136,8 +144,14 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                 </SummaryCell>
 
                 <SummaryCell label="Resultado">
-                  <p className="text-foreground mt-1 text-xs font-medium">{outcome.label}</p>
-                  <CurrencyPair usd={outcome.usd} ves={outcome.ves} className={outcome.className} />
+                  {outcome.vesAction ? (
+                    <SplitReturnOutcome outcome={outcome} />
+                  ) : (
+                    <>
+                      <p className="text-foreground mt-1 text-xs font-medium">{outcome.label}</p>
+                      <CurrencyPair usd={outcome.usd} ves={outcome.ves} className={outcome.className} />
+                    </>
+                  )}
                 </SummaryCell>
 
                 <SummaryCell label="Tasa aplicada">
@@ -146,6 +160,32 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                   </p>
                 </SummaryCell>
               </div>
+
+              {hasCasheaBreakdown && (
+                <div className="bg-muted/15 grid auto-cols-fr grid-flow-col divide-x border-t">
+                  {order && (
+                    <SummaryCell label="Monto financiado anulado">
+                      <CurrencyPair usd={order.financed_usd} ves={convertUsdToVes(order.financed_usd, effectiveRate)} />
+                    </SummaryCell>
+                  )}
+                  {order && order.initial_coupon_usd > 0 && (
+                    <SummaryCell label="Cupón de cuota inicial">
+                      <CurrencyPair
+                        usd={order.initial_coupon_usd}
+                        ves={convertUsdToVes(order.initial_coupon_usd, effectiveRate)}
+                      />
+                    </SummaryCell>
+                  )}
+                  {newCasheaOrder && (
+                    <SummaryCell label="Inicial nueva orden Cashea">
+                      <CurrencyPair
+                        usd={newCasheaOrder.original_paid_today_usd}
+                        ves={convertUsdToVes(newCasheaOrder.original_paid_today_usd, newCasheaOrder.exchange_rate)}
+                      />
+                    </SummaryCell>
+                  )}
+                </div>
+              )}
 
               {adjustment && (
                 <div className="bg-muted/15 grid grid-cols-2 divide-x border-t">
@@ -167,7 +207,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
             </footer>
           </div>
         </ScrollShadow>
-        {(order || sale) && (
+        {hasLinkedNav && (
           <nav
             aria-label="Operaciones vinculadas"
             className="bg-muted/20 flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-3 py-2 text-xs"
@@ -182,6 +222,43 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                 <span>
                   Orden Cashea anulada <CasheaOrderNumber value={order.order_number} />
                 </span>
+                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
+            {liveCasheaOrder && (
+              <Link
+                to="/receivables/cashea"
+                search={{ orderId: liveCasheaOrder.id, onlyOrder: true }}
+                className={RELATED_LINK_CLASS_NAME}
+              >
+                <CasheaLogoIcon className="size-3.5 rounded-[3px]" />
+                <span>
+                  Orden Cashea vigente <CasheaOrderNumber value={liveCasheaOrder.order_number} />
+                </span>
+                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
+            {newCasheaOrder && (
+              <Link
+                to="/receivables/cashea"
+                search={{ orderId: newCasheaOrder.id, onlyOrder: true }}
+                className={RELATED_LINK_CLASS_NAME}
+              >
+                <CasheaLogoIcon className="size-3.5 rounded-[3px]" />
+                <span>
+                  Nueva orden Cashea <CasheaOrderNumber value={newCasheaOrder.order_number} />
+                </span>
+                <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
+            {originSale && (
+              <Link
+                to="/transactions"
+                search={{ from: originSale.date, to: originSale.date, saleId: originSale.id }}
+                className={RELATED_LINK_CLASS_NAME}
+              >
+                <ReceiptText className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
+                <span>Venta original</span>
                 <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
               </Link>
             )}

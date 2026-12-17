@@ -1,10 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ProductDetailPage } from "@/features/product-detail/page";
-import { productDetailQueryOptions } from "@/features/inventory/hooks/useProductQueries";
-import { productHistoryQueryOptions } from "@/features/product-detail/hooks/useProductHistory";
-import { getProductHistoryRange } from "@/features/product-detail/product-history-filter";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { queryClient } from "@/lib/queryClient";
+import { productDetailQueryOptions } from "@/features/inventory";
+import { productHistoryQueryOptions, getProductHistoryRange } from "@/features/product-detail";
+import { useBusinessStore } from "@/features/business";
+import { queryClient } from "@/lib/query-client";
 
 export const Route = createFileRoute("/_app/inventory_/$productId")({
   loader: ({ params: { productId } }) => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ProductDetailPage } from "./page";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import type { InventoryMovement, Product, ProductDetail, ProductHistoryEvent } from "@/types";
 
 const navigate = vi.fn();
@@ -19,6 +19,11 @@ let userRole: "admin" | "employee";
 let isMobile: boolean;
 
 vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, ...props }: React.ComponentProps<"a"> & { to?: string }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
   useNavigate: () => navigate,
   useRouter: () => ({ history: { back: goBack, canGoBack } }),
 }));
@@ -27,7 +32,8 @@ vi.mock("@/routes/_app/inventory_.$productId", () => ({
   Route: { useParams: () => ({ productId: "product-1" }) },
 }));
 
-vi.mock("@/features/business/components/business-module-title", () => ({
+vi.mock("@/features/business", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/business")>()),
   BusinessModuleTitle: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
 
@@ -44,38 +50,32 @@ vi.mock("./components/product-stock-chart", () => ({
     isLoading ? null : points.length < 2 ? <div>Sin movimientos de stock en el período.</div> : null,
 }));
 
-vi.mock("@/features/inventory/hooks/useProductQueries", () => ({
+vi.mock("@/features/inventory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/inventory")>()),
   useProductDetail: () => ({
     data: detail,
     isPending: false,
     isError: queryState === "error",
     refetch,
   }),
-}));
-
-vi.mock("@/features/exchange-rates/hooks/useExchangeRateQueries", () => ({
-  useExchangeRate: () => ({ data: exchangeRate, isPending: false, isError: false, refetch: vi.fn() }),
-}));
-
-vi.mock("@/features/auth/permissions", () => ({
-  useCan: (permission: string) => permission === "products.manage" && userRole === "admin",
-}));
-
-vi.mock("@/features/inventory/components/edit-product-modal", () => ({
   EditProductModal: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Editar producto" /> : null),
-}));
-
-vi.mock("@/features/inventory/components/adjust-product-stock-modal", () => ({
   AdjustProductStockModal: ({ open }: { open: boolean }) =>
     open ? <div role="dialog" aria-label="Ajustar existencias" /> : null,
-}));
-
-vi.mock("@/features/inventory/components/toggle-status-modal", () => ({
   ToggleStatusModal: ({ open, product }: { open: boolean; product: Product }) =>
     open ? <div role="dialog" aria-label={product.active ? "Desactivar producto" : "Reactivar producto"} /> : null,
 }));
 
-vi.mock("@/features/product-detail/hooks/useProductHistory", () => ({
+vi.mock("@/features/exchange-rates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/exchange-rates")>()),
+  useExchangeRate: () => ({ data: exchangeRate, isPending: false, isError: false, refetch: vi.fn() }),
+}));
+
+vi.mock("@/features/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/auth")>()),
+  useCan: (permission: string) => permission === "products.manage" && userRole === "admin",
+}));
+
+vi.mock("@/features/product-detail/hooks/use-product-history", () => ({
   useProductHistory: (...args: unknown[]) => {
     useProductHistoryMock(...args);
     return {
@@ -370,6 +370,61 @@ describe("ProductDetailPage", () => {
     act(() => useBusinessStore.setState({ activeBusinessId: "business-2" }));
 
     expect(navigate).toHaveBeenCalledWith({ to: "/", replace: true });
+  });
+
+  it("shows Cashea badges and replacement context in product movement history", () => {
+    history = [
+      {
+        ...historyEvent,
+        id: "movement-cashea-sale",
+        type: "exit",
+        quantity: 1,
+        stock_before: 10,
+        return_id: null,
+        sale_id: "sale-cashea-1",
+        is_replacement_exit: false,
+        cashea_order_id: "order-1",
+        cashea_order_number: "6400801",
+        cashea_order_status: "pending",
+        cashea_order_void_reason: null,
+      },
+      {
+        ...historyEvent,
+        id: "movement-cashea-return",
+        type: "return",
+        quantity: 1,
+        stock_before: 9,
+        return_id: "return-cashea-1",
+        sale_id: null,
+        is_replacement_exit: false,
+        cashea_order_id: "order-1",
+        cashea_order_number: "6400801",
+        cashea_order_status: "voided",
+        cashea_order_void_reason: "customer_return",
+      },
+      {
+        ...historyEvent,
+        id: "movement-cashea-replacement",
+        type: "exit",
+        quantity: 1,
+        stock_before: 10,
+        return_id: null,
+        sale_id: "sale-cashea-2",
+        is_replacement_exit: true,
+        cashea_order_id: "order-2",
+        cashea_order_number: "6400802",
+        cashea_order_status: "pending",
+        cashea_order_void_reason: null,
+      },
+    ];
+
+    render(<ProductDetailPage />);
+
+    expect(screen.getByRole("link", { name: "Ver orden Cashea 6400801" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver orden Cashea 6400801 (Anulada por devolución)" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver orden Cashea 6400802" })).toBeInTheDocument();
+    expect(screen.getByTitle("Salida por cambio")).toBeInTheDocument();
+    expect(screen.getByText("Cambio")).toBeInTheDocument();
   });
 
   it("redirects without rendering data when the scoped product does not exist", () => {

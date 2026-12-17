@@ -1,7 +1,11 @@
 import { useNavigate } from "@tanstack/react-router";
-import { formatCasheaAgeDays, getCasheaOrderAgeDays } from "@/features/cashea/cashea-filters";
-import { CasheaHorizontalLogo, CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
-import { useCasheaReceivableSummary } from "@/features/cashea/hooks/useCasheaQueries";
+import {
+  formatCasheaAgeDays,
+  getCasheaOrderAgeDays,
+  CasheaHorizontalLogo,
+  CasheaLogoIcon,
+  useCasheaReceivableSummary,
+} from "@/features/cashea";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 import { DashboardMetricCard, DashboardMetricCardSkeleton } from "./dashboard-metric-card";
 

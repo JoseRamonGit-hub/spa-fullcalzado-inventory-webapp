@@ -4,8 +4,7 @@ import {
   getCashCloseDayState,
   getCashCloseFigures,
   getCasheaBreakdown,
-  getExchangeBreakdown,
-  getLedgerLines,
+  buildCashCloseLedger,
   type CashCloseFigures,
 } from "./cash-close-ledger";
 
@@ -14,6 +13,7 @@ const money = (usd: number) => ({ usd, ves: usd * 80 });
 describe("renglones del cuadre", () => {
   it("agrupa iniciales y financiamiento bajo el resultado de Cashea usando los montos de la orden", () => {
     const figures: CashCloseFigures = {
+      hasExactOperationCount: true,
       billedOperations: 4,
       units: 4,
       returnsCount: 1,
@@ -31,8 +31,24 @@ describe("renglones del cuadre", () => {
       exchange_rate: 87.5,
       sale: { transactions: [{ quantity: 1, total_usd: 89, total_ves: 7787.5 }] },
     };
-    const cashea = getCasheaBreakdown(figures.casheaReceivable, [order]);
-    const lines = getLedgerLines(figures, { count: 1, units: 1, delivered: money(86), credit: money(57) }, cashea);
+    const { lines } = buildCashCloseLedger(
+      figures,
+      "2026-11-19",
+      [
+        {
+          type: "exchange",
+          credit_usd: 57,
+          credit_ves: 4560,
+          transactions: [{ quantity: 1, total_usd: 86, total_ves: 6880 }],
+        },
+      ],
+      [
+        { ...order, sale_date: "2026-11-19" },
+        { ...order, sale_id: "prior-sale", sale_date: "2026-11-18" },
+      ],
+    );
+    expect(lines[0].sales).toEqual({ count: 2, units: 2 });
+    expect(lines.find(({ id }) => id === "cashea")?.movement?.count).toBe(2);
     expect(lines.map(({ id, amount }) => [id, amount.usd])).toEqual([
       ["sales", 60],
       ["exchanges", 29],
@@ -70,6 +86,7 @@ describe("renglones del cuadre", () => {
 
   it.each([30, 20, 10])("separa un reemplazo de $%i de las ventas y devoluciones sin cambio", (replacement) => {
     const figures: CashCloseFigures = {
+      hasExactOperationCount: true,
       billedOperations: 2,
       units: 2,
       returnsCount: 2,
@@ -79,7 +96,7 @@ describe("renglones del cuadre", () => {
       casheaVoidedReturn: money(3),
       produced: money(66 + replacement),
     };
-    const exchanges = getExchangeBreakdown(figures, [
+    const { lines } = buildCashCloseLedger(figures, "2026-11-19", [
       {
         type: "exchange",
         credit_usd: 20,
@@ -88,15 +105,19 @@ describe("renglones del cuadre", () => {
       },
       { type: "refund", credit_usd: 5, credit_ves: 400, transactions: [] },
     ]);
-    expect(exchanges).toEqual({ count: 1, units: 1, delivered: money(replacement), credit: money(20) });
-    const lines = getLedgerLines(figures, exchanges);
+    expect(lines[0].sales).toEqual({ count: 1, units: 1 });
     expect(lines.map((line) => line.amount)).toEqual([100, replacement - 20, -5, -9].map(money));
     expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
       { label: "Monto financiado", amount: money(-12) },
       { label: "Cashea anulado por devolución", amount: money(3) },
     ]);
     expect(lines.reduce((sum, line) => sum + line.amount.usd, 0)).toBe(figures.produced.usd);
-    expect(getExchangeBreakdown(figures, [])).toBeUndefined();
+    const combined = buildCashCloseLedger(figures, "2026-11-19", []);
+    expect(combined.lines[0]).toMatchObject({
+      id: "sales-and-exchanges",
+      sales: { count: 2, units: 2 },
+      amount: figures.billed,
+    });
   });
 });
 
@@ -165,18 +186,12 @@ it("reconcilia el desglose Cashea en devolución del mismo día con cambio de ta
     exchange_rate: 40,
     sale: { transactions: [{ quantity: 1, total_usd: 100, total_ves: 4000 }] },
   };
-  const cashea = getCasheaBreakdown(figures.casheaReceivable, [sameDayVoidedOrder]);
-  expect(cashea).toEqual({
-    count: 1,
-    units: 1,
-    billed: { usd: 100, ves: 4000 },
-    initial: { usd: 36, ves: 1440 },
-  });
-
-  const exchanges = getExchangeBreakdown(figures, [
-    { type: "refund", credit_usd: 100, credit_ves: 5000, transactions: [] },
-  ]);
-  const lines = getLedgerLines(figures, exchanges, cashea);
+  const { lines } = buildCashCloseLedger(
+    figures,
+    savedClose.date,
+    [{ type: "refund", credit_usd: 100, credit_ves: 5000, transactions: [] }],
+    [{ ...sameDayVoidedOrder, sale_date: savedClose.date }],
+  );
 
   expect(lines.map(({ id, amount }) => [id, amount])).toEqual([
     ["sales", { usd: 0, ves: 0 }],
@@ -247,6 +262,7 @@ describe("detección de cierre desactualizado y actividad en días pasados sin c
 
   it("clasifica la actividad de días pasados sin cierre distinguiendo ventas, devoluciones, Cashea y sin actividad", () => {
     const empty: CashCloseFigures = {
+      hasExactOperationCount: true,
       billedOperations: 0,
       units: 0,
       returnsCount: 0,

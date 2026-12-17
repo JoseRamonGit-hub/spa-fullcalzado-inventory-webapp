@@ -5,20 +5,39 @@ import type { ReturnWithRelations } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
+import { CasheaOrderLinkBadge } from "@/features/cashea";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateTime } from "@/utils/formatters";
-import { getReturnMovementTotals, getReturnOutcome } from "./return-display";
+import { SplitReturnOutcome } from "./components/split-return-outcome";
+import {
+  getReturnCasheaBadgeOrder,
+  getReturnMovementTotals,
+  getReturnOutcome,
+  isReturnExchange,
+} from "./return-display";
 
 const columnHelper = createColumnHelper<DataTableFeatures, ReturnWithRelations>();
 
-function ReturnTypeBadge({ type }: Pick<ReturnWithRelations, "type">) {
-  const isExchange = type === "exchange";
+function ReturnTypeCell({ record }: { record: ReturnWithRelations }) {
+  const isExchange = isReturnExchange(record);
+  const casheaOrder = getReturnCasheaBadgeOrder(record);
 
   return (
-    <Badge variant={isExchange ? "exchange" : "refund"} title={isExchange ? "Cambio de artículo" : "Devolución"}>
-      <IterationCcw aria-hidden="true" />
-      {isExchange ? "Cambio" : "Devolución"}
-    </Badge>
+    <span className="flex items-center gap-1.5">
+      <Badge variant={isExchange ? "exchange" : "refund"} title={isExchange ? "Cambio de artículo" : "Devolución"}>
+        <IterationCcw aria-hidden="true" />
+        {isExchange ? "Cambio" : "Devolución"}
+      </Badge>
+      {casheaOrder && (
+        <CasheaOrderLinkBadge
+          orderId={casheaOrder.id}
+          orderNumber={casheaOrder.order_number}
+          status={casheaOrder.status}
+          voidReason={casheaOrder.void_reason}
+          stopPropagation
+        />
+      )}
+    </span>
   );
 }
 
@@ -40,6 +59,7 @@ function MovementTotals({ record }: { record: ReturnWithRelations }) {
 
 function Outcome({ record }: { record: ReturnWithRelations }) {
   const outcome = getReturnOutcome(record);
+  if (outcome.vesAction) return <SplitReturnOutcome outcome={outcome} />;
 
   return (
     <div className="flex items-center gap-x-2">
@@ -74,7 +94,7 @@ export const columns = columnHelper.columns([
   }),
   columnHelper.accessor("type", {
     header: "Tipo",
-    cell: ({ getValue }) => <ReturnTypeBadge type={getValue()} />,
+    cell: ({ row }) => <ReturnTypeCell record={row.original} />,
   }),
   columnHelper.display({
     id: "movements",

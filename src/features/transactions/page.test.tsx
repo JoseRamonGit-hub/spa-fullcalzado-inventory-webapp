@@ -1,4 +1,4 @@
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useAuthStore } from "@/features/auth";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -10,9 +10,9 @@ import {
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import { Route as TransactionsRoute } from "@/routes/_app/transactions";
-import { transactionsService } from "@/services/transactionsService";
+import { transactionsService } from "@/services/transactions-service";
 import type { SalesSummaryMetrics, TransactionWithRelations } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 import { TransactionsPage } from "./page";
@@ -20,7 +20,7 @@ import { TransactionsPage } from "./page";
 vi.unmock("@tanstack/react-router");
 vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: {
     getAll: vi.fn(),
     getSummary: vi.fn(),
@@ -207,5 +207,28 @@ describe("TransactionsPage", () => {
     expect(errorRow).not.toBeNull();
     expect(within(returnRow!).queryByRole("button", { name: "Asociar orden Cashea" })).not.toBeInTheDocument();
     expect(within(errorRow!).getByRole("button", { name: "Asociar orden Cashea" })).toBeInTheDocument();
+  });
+
+  it("ofrece desglose de Total producido cuando existen montos financiados Cashea o devoluciones", async () => {
+    vi.mocked(transactionsService.getAll).mockResolvedValue([makeTransaction()]);
+    vi.mocked(transactionsService.getSummary).mockResolvedValue({
+      salesCount: 1,
+      totalUsd: 100,
+      totalVes: 9_000,
+      returnsCreditUsd: 0,
+      returnsCreditVes: 0,
+      casheaReceivableUsd: 60,
+      casheaReceivableVes: 5_400,
+      casheaVoidedReturnUsd: 0,
+      casheaVoidedReturnVes: 0,
+      netUsd: 40,
+      netVes: 3_600,
+    });
+
+    await renderTransactionsPage();
+
+    const summary = await screen.findByRole("region", { name: "Resumen de ventas" });
+    expect(within(summary).getByRole("button", { name: "Desglose del total producido en USD" })).toBeInTheDocument();
+    expect(within(summary).getByRole("button", { name: "Desglose del total producido en Bs." })).toBeInTheDocument();
   });
 });

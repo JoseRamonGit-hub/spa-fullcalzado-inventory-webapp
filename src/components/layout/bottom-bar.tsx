@@ -3,7 +3,7 @@ import { Menu, Plus, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { MobileQuickActionsDrawer } from "@/components/layout/mobile-quick-actions-drawer";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import { MobileMenuSheet } from "./mobile-menu-sheet";
 import { MOBILE_PRIMARY_NAV as MOBILE_NAV_ITEMS } from "./navigation";
 

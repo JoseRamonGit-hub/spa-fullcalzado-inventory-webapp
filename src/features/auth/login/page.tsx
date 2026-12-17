@@ -1,6 +1,6 @@
 import { useSearch } from "@tanstack/react-router";
 import { Card, CardContent } from "@/components/ui/card";
-import { useLogin } from "./hooks/useLogin";
+import { useLogin } from "./hooks/use-login";
 import { LoginForm } from "./components/login-form";
 import { LoginPanel } from "./components/login-panel";
 import { LoginFooter } from "./components/login-footer";

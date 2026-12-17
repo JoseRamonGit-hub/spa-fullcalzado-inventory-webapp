@@ -10,10 +10,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/ui/data-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import { CasheaPage } from "@/features/cashea/page";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
-import { casheaService } from "@/services/casheaService";
+import { casheaService } from "@/services/cashea-service";
 import type { CasheaOrder, TransactionWithRelations } from "@/types";
 import { columns } from "./columns";
 import { groupSaleRows } from "./sales-display";
@@ -21,7 +21,7 @@ import { groupSaleRows } from "./sales-display";
 vi.unmock("@tanstack/react-router");
 vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
-vi.mock("@/services/casheaService", () => ({
+vi.mock("@/services/cashea-service", () => ({
   casheaService: {
     getOrder: vi.fn(),
     getOrders: vi.fn().mockResolvedValue([]),
@@ -42,7 +42,7 @@ vi.mock("@/services/casheaService", () => ({
   },
 }));
 
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: { getSaleLines: vi.fn().mockResolvedValue([]) },
 }));
 
@@ -293,5 +293,38 @@ describe("columnas de Ventas", () => {
     for (const row of rows) {
       expect(within(row).queryByText("Cashea")).not.toBeInTheDocument();
     }
+  });
+
+  it("muestra Cashea anulada por devolución y enlaces bidireccionales a devoluciones vinculadas", async () => {
+    const { rows } = await renderRows([
+      makeTransaction({
+        id: "line-origin",
+        sale_id: "sale-origin",
+        products: { code: "FC-ORIG", description: "Original" },
+        sales: {
+          cashea_orders: [
+            { id: voidedOrderId, order_number: "6400701", status: "voided", void_reason: "customer_return" },
+          ],
+          origin_returns: [{ id: "return-1", date: "2026-11-12" }],
+        },
+      }),
+      makeTransaction({
+        id: "line-replacement",
+        sale_id: "sale-replacement",
+        products: { code: "FC-REPL", description: "Reemplazo" },
+        sales: {
+          cashea_orders: [{ id: activeOrderId, order_number: "6400702", status: "pending", void_reason: null }],
+          replacement_returns: [{ id: "return-1", date: "2026-11-12" }],
+        },
+      }),
+    ]);
+
+    expect(
+      within(rows[0]).getByRole("link", { name: "Ver orden Cashea 6400701 (Anulada por devolución)" }),
+    ).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("button", { name: "Ver devolución registrada" })).toBeInTheDocument();
+
+    expect(within(rows[1]).getByRole("link", { name: "Ver orden Cashea 6400702" })).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Ver devolución de reemplazo" })).toBeInTheDocument();
   });
 });

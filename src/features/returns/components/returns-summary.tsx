@@ -5,11 +5,13 @@ import { formatCalendarDateString } from "@/utils/formatters";
 import { getReturnsSummary } from "../return-display";
 
 type ReturnsSummaryProps = CalendarDateRange & {
-  returns: readonly ReturnWithRelations[];
+  returns?: readonly ReturnWithRelations[] | null;
+  isError?: boolean;
 };
 
-export function ReturnsSummary({ from, to, returns }: ReturnsSummaryProps) {
-  const summary = getReturnsSummary(returns);
+export function ReturnsSummary({ from, to, returns, isError }: ReturnsSummaryProps) {
+  const resolvedReturns = isError ? null : (returns ?? null);
+  const summary = resolvedReturns ? getReturnsSummary(resolvedReturns) : null;
   const label =
     from && to && from !== to
       ? `Resumen del ${formatCalendarDateString(from)} al ${formatCalendarDateString(to)}`
@@ -17,13 +19,21 @@ export function ReturnsSummary({ from, to, returns }: ReturnsSummaryProps) {
         ? `Resumen del ${formatCalendarDateString(from ?? to)}`
         : "Resumen de los últimos 30 días";
   const metrics: ReadonlyArray<{ label: string; value: string; tone?: "refund" | "exchange" }> = [
-    { label: "Operaciones", value: String(summary.operations) },
-    { label: "Entradas", value: `${summary.entries} ${summary.entries === 1 ? "unidad" : "unidades"}`, tone: "refund" },
-    { label: "Salidas", value: `${summary.exits} ${summary.exits === 1 ? "unidad" : "unidades"}`, tone: "exchange" },
+    { label: "Operaciones", value: summary ? String(summary.operations) : "—" },
+    {
+      label: "Entradas",
+      value: summary ? `${summary.entries} ${summary.entries === 1 ? "unidad" : "unidades"}` : "—",
+      tone: summary ? "refund" : undefined,
+    },
+    {
+      label: "Salidas",
+      value: summary ? `${summary.exits} ${summary.exits === 1 ? "unidad" : "unidades"}` : "—",
+      tone: summary ? "exchange" : undefined,
+    },
   ];
 
   return (
-    <section className="shrink-0 border-b px-3 py-2.5 md:px-4" aria-label={label}>
+    <section className="bg-card shrink-0 border-b px-3 py-2.5 md:px-4" aria-label={label}>
       <div className="grid grid-cols-2 md:grid-cols-4">
         {metrics.map((metric, index) => (
           <div
@@ -49,7 +59,11 @@ export function ReturnsSummary({ from, to, returns }: ReturnsSummaryProps) {
 
         <div className="min-w-0 border-l pt-2 pl-3 md:pt-0 md:pl-4">
           <p className="text-muted-foreground text-[10px] font-semibold uppercase">Crédito generado</p>
-          <CurrencyStack usd={summary.creditUsd} ves={summary.creditVes} />
+          {summary ? (
+            <CurrencyStack usd={summary.creditUsd} ves={summary.creditVes} />
+          ) : (
+            <p className="mt-1 text-sm leading-tight font-semibold tabular-nums">—</p>
+          )}
         </div>
       </div>
     </section>

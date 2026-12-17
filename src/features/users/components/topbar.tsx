@@ -1,7 +1,7 @@
 import { Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
+import { BusinessModuleTitle } from "@/features/business";
 
 type TopbarProps = {
   search: string;

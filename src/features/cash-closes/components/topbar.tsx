@@ -1,5 +1,5 @@
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
+import { BusinessModuleTitle } from "@/features/business";
 import type { CalendarDateRange } from "@/types";
 
 type TopbarProps = CalendarDateRange & {

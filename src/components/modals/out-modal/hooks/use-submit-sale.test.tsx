@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { useSubmitSale } from "./use-submit-sale";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
 import type { PendingSaleLine } from "../types";
 import type { ReactNode } from "react";
 import type { CasheaOrderInput, User } from "@/types";
@@ -14,11 +14,11 @@ vi.mock("sonner", () => ({
   toast: { promise: vi.fn() },
 }));
 
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: { createSale: vi.fn() },
 }));
 
-const { transactionsService } = await import("@/services/transactionsService");
+const { transactionsService } = await import("@/services/transactions-service");
 const mockCreateSale = vi.mocked(transactionsService.createSale);
 
 const BUSINESS_ID = "business-1";

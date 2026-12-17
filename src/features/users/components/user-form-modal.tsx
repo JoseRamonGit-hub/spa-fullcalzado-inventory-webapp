@@ -42,15 +42,24 @@ type FormSectionProps = {
   children: React.ReactNode;
 };
 
-function getInitialValues(user?: ManagedUser | null): UserFormValues {
+function getInitialValues(user: ManagedUser | null | undefined, businesses: Business[]): UserFormValues {
+  const assignableIds = new Set(
+    businesses.filter((business) => business.is_active !== false).map((business) => business.id),
+  );
+  const business_ids = (user?.business_ids ?? []).filter((id) => assignableIds.has(id));
+  const default_business_id =
+    user?.default_business_id && assignableIds.has(user.default_business_id)
+      ? user.default_business_id
+      : (business_ids[0] ?? "");
+
   return {
     fullname: user?.fullname ?? "",
     email: user?.email ?? "",
     password: "",
     role: user?.role ?? "employee",
     is_active: user?.is_active ?? true,
-    business_ids: user?.business_ids ?? [],
-    default_business_id: user?.default_business_id ?? "",
+    business_ids,
+    default_business_id,
   };
 }
 
@@ -93,7 +102,7 @@ export function UserFormModal({
   const isEditing = !!user;
   const [shouldRenderBusinessAccess, setShouldRenderBusinessAccess] = useState(false);
   const form = useAppForm({
-    defaultValues: getInitialValues(user),
+    defaultValues: getInitialValues(user, businesses),
     validators: {
       onSubmit: isEditing ? $updateUserFormSchema : $createUserFormSchema,
     },

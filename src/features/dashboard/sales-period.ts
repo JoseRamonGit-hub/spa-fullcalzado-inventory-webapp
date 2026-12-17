@@ -1,5 +1,5 @@
 import type { DashboardSalesPeriodPreset } from "@/types";
-import { formatInteger } from "@/utils/formatters";
+import { formatCalendarDateString, formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 
 export const DEFAULT_SALES_PERIOD: DashboardSalesPeriodPreset = "week";
 
@@ -127,4 +127,16 @@ export function getBillingComparison(currentTotal: number, previousTotal: number
     label: `${percentage > 0 ? "+" : "−"}${formatInteger(Math.abs(percentage))}%`,
     direction: percentage > 0 ? "positive" : "negative",
   };
+}
+
+export function formatSignedCurrency(value: number) {
+  if (value === 0) return "Sin variación";
+  return `${value > 0 ? "+" : "−"}${formatCurrencyUSD(Math.abs(value))}`;
+}
+
+export function formatPeriodRange(startDate: string, endDate: string) {
+  const start = formatCalendarDateString(startDate);
+  if (startDate === endDate) return start;
+
+  return `${start} al ${formatCalendarDateString(endDate)}`;
 }

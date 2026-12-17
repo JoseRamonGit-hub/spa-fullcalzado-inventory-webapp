@@ -1,15 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DashboardPage } from "@/features/dashboard/page";
-import { DEFAULT_SALES_PERIOD } from "@/features/dashboard/sales-period";
 import {
+  DEFAULT_SALES_PERIOD,
   dashboardMetricsQueryOptions,
   dashboardProductStockAlertsQueryOptions,
   dashboardSalesPeriodQueryOptions,
   dashboardTopProductsQueryOptions,
-} from "@/features/dashboard/hooks/useDashboardMetrics";
-import { casheaReceivableSummaryQueryOptions } from "@/features/cashea/hooks/useCasheaQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { queryClient } from "@/lib/queryClient";
+} from "@/features/dashboard";
+import { casheaReceivableSummaryQueryOptions } from "@/features/cashea";
+import { useBusinessStore } from "@/features/business";
+import { queryClient } from "@/lib/query-client";
 
 export const Route = createFileRoute("/_app/dashboard")({
   loader: () => {

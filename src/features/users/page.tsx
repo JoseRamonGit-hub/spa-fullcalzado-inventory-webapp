@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { DataTable } from "@/components/ui/data-table";
-import { useCan } from "@/features/auth/permissions";
-import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
+import { useCan } from "@/features/auth";
+import { useBusinesses } from "@/features/business";
 import type { Business, ManagedUser } from "@/types";
 import { columns } from "./columns";
 import { Topbar } from "./components/topbar";
 import { UserFormModal } from "./components/user-form-modal";
-import { useCreateUser, useUpdateUser } from "./hooks/useUserMutations";
-import { useManagedUsers } from "./hooks/useUserQueries";
+import { useCreateUser, useUpdateUser } from "./hooks/use-user-mutations";
+import { useManagedUsers } from "./hooks/use-user-queries";
 import { getUserRoleLabel, hasGlobalBusinessScope } from "./utils/user-labels";
 
 function getBusinessNames(user: ManagedUser, businesses: Business[]) {

@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { ActiveBusinessContext } from "@/features/business/components/active-business-context";
+import { ActiveBusinessContext } from "@/features/business";
 
 import { cn } from "@/lib/utils";
 

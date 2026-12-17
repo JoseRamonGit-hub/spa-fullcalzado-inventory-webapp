@@ -1,10 +1,9 @@
-import { can } from "@/features/auth/permissions";
+import { can, useAuthStore } from "@/features/auth";
 import { createFileRoute } from "@tanstack/react-router";
 import { SettingsPage } from "@/features/settings/page";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { casheaSettingsQueryOptions } from "@/features/cashea/hooks/useCasheaQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { queryClient } from "@/lib/queryClient";
+import { casheaSettingsQueryOptions } from "@/features/cashea";
+import { useBusinessStore } from "@/features/business";
+import { queryClient } from "@/lib/query-client";
 
 export const Route = createFileRoute("/_app/settings")({
   loader: () => {

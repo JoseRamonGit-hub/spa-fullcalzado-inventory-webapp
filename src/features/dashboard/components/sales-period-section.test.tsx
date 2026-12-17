@@ -1,8 +1,8 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DashboardServiceError } from "@/services/dashboardService";
-import { useDashboardSalesPeriod, useDashboardTopProducts } from "../hooks/useDashboardMetrics";
+import { DashboardServiceError } from "@/services/dashboard-service";
+import { useDashboardSalesPeriod, useDashboardTopProducts } from "../hooks/use-dashboard-metrics";
 import type { DashboardSalesPeriodSelection } from "../sales-period";
 import { SalesPeriodSection } from "./sales-period-section";
 
@@ -29,7 +29,7 @@ vi.mock("@/components/ui/drawer", () => ({
   DrawerFooter: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
   DrawerClose: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
-vi.mock("../hooks/useDashboardMetrics", () => ({
+vi.mock("../hooks/use-dashboard-metrics", () => ({
   useDashboardSalesPeriod: vi.fn(),
   useDashboardTopProducts: vi.fn(),
 }));

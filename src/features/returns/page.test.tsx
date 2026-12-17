@@ -9,14 +9,14 @@ import {
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import { CasheaPage } from "@/features/cashea/page";
 import { TransactionsPage } from "@/features/transactions/page";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { Route as ReturnsRoute } from "@/routes/_app/returns";
 import { Route as TransactionsRoute } from "@/routes/_app/transactions";
-import { casheaService } from "@/services/casheaService";
-import { transactionsService } from "@/services/transactionsService";
+import { casheaService } from "@/services/cashea-service";
+import { transactionsService } from "@/services/transactions-service";
 import type { CasheaOrder, ReturnWithRelations, TransactionWithRelations } from "@/types";
 import { ReturnsPage } from "./page";
 
@@ -32,10 +32,10 @@ vi.mock("@/lib/supabase", async () => {
     }),
   };
 });
-vi.mock("@/services/casheaService", () => ({
+vi.mock("@/services/cashea-service", () => ({
   casheaService: { getOrder: vi.fn(), getOrderCounts: vi.fn(), getReceivableSummary: vi.fn() },
 }));
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: { getAll: vi.fn(), getSummary: vi.fn(), getSaleLines: vi.fn() },
 }));
 
@@ -145,14 +145,25 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci�
     Response.json([
       {
         ...record,
+        origin_sale: { id: "original-sale", date: DATE, cashea_orders: [] },
         replacement_sale: {
           id: SALE_ID,
           date: DATE,
-          transactions: [{ total_usd: 60, total_ves: 6000 }],
+          transactions: [
+            {
+              id: "replacement-line",
+              quantity: 1,
+              total_usd: 60,
+              total_ves: 6000,
+              products: { code: "FC-02", description: "Zapato nuevo" },
+            },
+          ],
           cashea_orders: [
             {
               id: "replacement-order",
               order_number: "6400686",
+              status: "pending",
+              void_reason: null,
               paid_today_usd: 45,
               exchange_rate: 100,
               cashea_order_adjustments: [{ previous_paid_today_usd: 30 }],
@@ -216,34 +227,45 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci�
     );
   });
 
-  const row = await screen.findByRole("row", { name: /Expandir detalles de Devolución/ });
+  const row = await screen.findByRole("row", { name: /Expandir detalles de Cambio/ });
   const [request] = fetchReturns.mock.calls[0];
   const params = new URL(String(request)).searchParams;
   expect(params.get("business_id")).toBe(`eq.${BUSINESS_ID}`);
   expect(params.get("replacement_sale.cashea_orders.attached_at")).toBe("is.null");
   expect(params.get("replacement_sale.cashea_orders.cashea_order_adjustments.order")).toBe("created_at.asc");
   expect(params.get("replacement_sale.cashea_orders.cashea_order_adjustments.limit")).toBe("1");
+  expect(within(row).getByText("Cambio")).toBeVisible();
+  expect(within(row).getByRole("link", { name: "Ver orden Cashea 6400685 (Anulada por devolución)" })).toBeVisible();
+  expect(within(row).getByText("2")).toBeVisible();
+  expect(within(row).getByText("1")).toBeVisible();
   expect(within(row).getByText("Cliente paga")).toBeVisible();
   expect(within(row).getByText("$10.00")).toBeVisible();
   expect(within(row).getByText("1.000,00 Bs.")).toBeVisible();
   fireEvent.click(row);
 
   const detail = screen.getByRole("region", { name: "Movimientos y resumen de la devolución" });
+  expect(within(detail).getByText("FC-02")).toBeVisible();
   expect(within(detail).getByText("Valor de lo devuelto")).toBeVisible();
   expect(within(detail).getAllByText("$45.00")).toHaveLength(2);
+  expect(within(detail).getByText("Monto financiado anulado")).toBeVisible();
+  expect(within(detail).getByText("$25.00")).toBeVisible();
+  expect(within(detail).getByText("Cupón de cuota inicial")).toBeVisible();
+  expect(within(detail).getByText("Inicial nueva orden Cashea")).toBeVisible();
+  expect(within(detail).getByText("$30.00")).toBeVisible();
   expect(within(detail).getByText("Resultado")).toBeVisible();
   expect(within(detail).getByText("$10.00")).toBeVisible();
   expect(within(detail).getByText("Ajuste al total de la orden")).toBeVisible();
-  expect(within(detail).getByText("$5.00")).toBeVisible();
   expect(within(detail).getByText("Crédito registrado")).toBeVisible();
   expect(within(detail).getByText("$50.00")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Nueva orden Cashea #6400686" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Venta original" })).toBeVisible();
   await act(async () => fireEvent.click(screen.getByRole("link", { name: "Orden Cashea anulada #6400685" })));
   const orderSheet = await screen.findByRole("dialog", { name: /6400685/ });
   expect(within(orderSheet).getByText("Anulada")).toBeVisible();
   expect(casheaService.getOrder).toHaveBeenCalledWith(BUSINESS_ID, ORDER_ID, expect.any(AbortSignal));
 
   act(() => router.history.back());
-  fireEvent.click(await screen.findByRole("row", { name: /Expandir detalles de Devolución/ }));
+  fireEvent.click(await screen.findByRole("row", { name: /Expandir detalles de Cambio/ }));
 
   await act(async () => fireEvent.click(screen.getByRole("link", { name: "Venta de reemplazo" })));
   expect(router.state.location.pathname).toBe("/transactions");

@@ -108,13 +108,6 @@ export function formatCalendarDateForBackend(date?: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function formatCalendarDate(date?: Date): string {
-  const dateString = formatCalendarDateForBackend(date);
-  if (!dateString) return "";
-
-  return calendarDateDisplayFormatter.format(new Date(`${dateString}T00:00:00Z`));
-}
-
 const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_IN_MS = 86_400_000;
 

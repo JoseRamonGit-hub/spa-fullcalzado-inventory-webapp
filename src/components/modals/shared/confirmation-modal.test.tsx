@@ -6,7 +6,8 @@ const viewport = vi.hoisted(() => ({ isMobile: false }));
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.isMobile }));
 
-vi.mock("@/features/business/components/active-business-context", () => ({
+vi.mock("@/features/business", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/business")>()),
   ActiveBusinessContext: () => <p>Negocio activo</p>,
 }));
 

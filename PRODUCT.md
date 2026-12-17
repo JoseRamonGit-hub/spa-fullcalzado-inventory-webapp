@@ -56,7 +56,7 @@ Una misma operación integrada para varias zapaterías, con el negocio activo co
 
 - Aplicación funcional y pruebas del producto en `src/` y `supabase/tests/`.
 - Modelo y vocabulario del dominio en `GLOSSARY.md`.
-- Decisiones de arquitectura y operación multi-negocio en `spec/` y `docs/adr/`.
+- Decisiones de arquitectura y operación multi-negocio en `docs/adr/` y `docs/rbac.md`.
 - Fotografía de calzado utilizada en el acceso en `src/assets/calzado.jpg`.
 - Iconos y manifiesto de aplicación web en `public/`.
 - No hay testimonios, estudios de caso, cifras comerciales, clientes externos ni reconocimientos públicos confirmados; futuras piezas no deben inventarlos.

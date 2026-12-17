@@ -7,7 +7,8 @@ import { createColumnHelper } from "@tanstack/react-table";
 import { IterationCcw, Pencil } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
-import { getMovementTypeInfo } from "./movement-presentation";
+import { CasheaOrderLinkBadge } from "@/features/cashea";
+import { getMovementCasheaOrder, getMovementTypeInfo } from "./movement-presentation";
 import { MovementStockChange } from "./components/movement-stock-change";
 
 const columnHelper = createColumnHelper<DataTableFeatures, InventoryMovementWithRelations>();
@@ -37,7 +38,23 @@ export const columns = columnHelper.columns([
   }),
   columnHelper.accessor("products.code", {
     header: "Código",
-    cell: ({ getValue }) => <span className="product-code uppercase">{getValue() || "—"}</span>,
+    cell: ({ getValue, row }) => {
+      const casheaOrder = getMovementCasheaOrder(row.original);
+
+      return (
+        <span className="flex items-center gap-1.5">
+          <span className="product-code uppercase">{getValue() || "—"}</span>
+          {casheaOrder && (
+            <CasheaOrderLinkBadge
+              orderId={casheaOrder.id}
+              orderNumber={casheaOrder.order_number}
+              status={casheaOrder.status}
+              voidReason={casheaOrder.void_reason}
+            />
+          )}
+        </span>
+      );
+    },
   }),
   columnHelper.accessor("products.description", {
     header: "Descripción",

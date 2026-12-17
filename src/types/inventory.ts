@@ -1,0 +1,70 @@
+import type { User } from "./core";
+import type { Database, Tables, TablesInsert, TablesUpdate } from "./supabase";
+
+export type Product = Tables<"products">;
+export type InventoryProduct = Product & {
+  stagnantSince: string | null;
+  stagnantDays: number | null;
+};
+export type InventoryMovement = Tables<"inventory_movements">;
+
+export type ProductInsert = TablesInsert<"products">;
+export type InventoryMovementInsert = TablesInsert<"inventory_movements">;
+
+export type ProductCreateInput = Omit<ProductInsert, "business_id">;
+export type InventoryMovementCreateInput = Omit<InventoryMovementInsert, "business_id">;
+
+export type ProductUpdate = TablesUpdate<"products">;
+export type InventoryMovementUpdate = TablesUpdate<"inventory_movements">;
+
+type MovementCasheaOrder = Pick<Tables<"cashea_orders">, "id" | "order_number" | "status" | "void_reason">;
+
+export type InventoryMovementWithRelations = InventoryMovement & {
+  products: Pick<Product, "code" | "description">;
+  users: Pick<User, "fullname">;
+  sales?: {
+    cashea_orders: MovementCasheaOrder[];
+    replacement_returns: { id: string }[];
+  } | null;
+  returns?: {
+    origin_cashea_order: MovementCasheaOrder | null;
+    origin_sale: { cashea_orders: MovementCasheaOrder[] } | null;
+  } | null;
+};
+
+export type ProductDetail = {
+  product: Product;
+  lastActivity: InventoryMovement | null;
+  lastSale: InventoryMovement | null;
+  stagnantSince: string | null;
+  stagnantDays: number | null;
+};
+
+export type ProductHistoryEvent = InventoryMovement & {
+  user_fullname: string;
+  is_replacement_exit: boolean;
+  cashea_order_id: string | null;
+  cashea_order_number: string | null;
+  cashea_order_status: Database["public"]["Enums"]["cashea_order_status"] | null;
+  cashea_order_void_reason: Database["public"]["Enums"]["cashea_void_reason"] | null;
+};
+
+export type ProductHistoryRange = {
+  startDate?: string;
+  endDate?: string;
+  showAll: boolean;
+};
+
+export type UpdateProductCatalogPayload = {
+  p_product_id: string;
+  p_code: string;
+  p_description: string;
+  p_price_usd: number;
+};
+
+export type AdjustProductStockPayload = {
+  p_product_id: string;
+  p_expected_stock: number;
+  p_new_stock: number;
+  p_reason: string;
+};

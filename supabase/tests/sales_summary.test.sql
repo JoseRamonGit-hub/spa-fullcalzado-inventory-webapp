@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(10);
+SELECT plan(11);
 
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
 SELECT set_config('app.suppress_log_entry', 'true', true);
@@ -198,6 +198,21 @@ SELECT throws_ok(
   $$ SELECT * FROM public.get_sales_summary('4f000000-0000-0000-0000-000000000003') $$,
   NULL,
   'rechaza un negocio inactivo'
+);
+
+SELECT results_eq(
+  $$
+    SELECT sales_count, total_usd, total_ves, total_returns_usd, total_returns_ves,
+           cashea_receivable_usd, cashea_receivable_ves, cashea_voided_return_usd, cashea_voided_return_ves,
+           net_usd, net_ves
+    FROM public.get_sales_summary(
+      '4f000000-0000-0000-0000-000000000001',
+      current_setting('test.today')::date - 2,
+      current_setting('test.today')::date - 1
+    )
+  $$,
+  $$ VALUES (1::integer, 100::numeric, 8000::numeric, 100::numeric, 8000::numeric, 60::numeric, 4800::numeric, 60::numeric, 4800::numeric, 0::numeric, 0::numeric) $$,
+  'get_sales_summary expone el desglose de facturado, devoluciones y Cashea'
 );
 
 SELECT * FROM finish();

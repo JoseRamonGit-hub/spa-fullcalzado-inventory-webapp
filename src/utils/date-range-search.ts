@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { CalendarDateRange } from "@/types";
 import { isCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 
-export const calendarDateSearchField = z.string().refine(isCalendarDate).optional().catch(undefined);
+const calendarDateSearchField = z.string().refine(isCalendarDate).optional().catch(undefined);
 
 export const calendarDateRangeSearchFields = {
   from: calendarDateSearchField,

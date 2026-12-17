@@ -19,7 +19,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { ActiveBusinessContext } from "@/features/business/components/active-business-context";
+import { ActiveBusinessContext } from "@/features/business";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 

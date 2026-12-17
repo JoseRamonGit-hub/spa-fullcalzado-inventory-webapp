@@ -2,7 +2,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Search } from "lucide-react";
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import { filterControlTextClassName, filterStateClassName } from "@/components/ui/filter-control";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
+import { BusinessModuleTitle } from "@/features/business";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { CalendarDateRange, ProductStockAlertType } from "@/types";
 import { cn } from "@/lib/utils";

@@ -1,8 +1,7 @@
-import { can } from "@/features/auth/permissions";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { managedUsersQueryOptions } from "@/features/users/hooks/useUserQueries";
+import { can, useAuthStore } from "@/features/auth";
+import { managedUsersQueryOptions } from "@/features/users";
 import { UsersPage } from "@/features/users/page";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient } from "@/lib/query-client";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_app/users")({

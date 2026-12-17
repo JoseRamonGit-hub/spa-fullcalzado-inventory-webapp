@@ -1,0 +1,33 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Exported types are part of feature and domain contracts even before all consumers exist.
+  "rules": {
+    "types": "off",
+    "nsTypes": "off"
+  },
+  "entry": [
+    "src/main.tsx!",
+    "src/routes/**/*.{ts,tsx}!",
+    "scripts/*.mjs"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx}",
+    "scripts/**/*.mjs"
+  ],
+  "ignore": [
+    "src/routeTree.gen.ts",
+    "src/types/supabase.ts",
+    "supabase/functions/**"
+  ],
+  "ignoreDependencies": [
+    // Imported via CSS @import in src/styles.css.
+    "tailwindcss",
+    "tw-animate-css",
+    // Invoked on demand via `npm exec --no -- intent list` (AGENTS.md).
+    "@tanstack/intent"
+  ],
+  "ignoreIssues": {
+    // shadcn/ui modules ship cohesive subcomponents as sets; whole-file dead checks still apply.
+    "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"]
+  }
+}

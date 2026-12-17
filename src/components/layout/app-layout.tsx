@@ -7,14 +7,16 @@ import { BottomBar } from "@/components/layout/bottom-bar";
 import { OfflineBanner } from "@/components/layout/offline-banner";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { BusinessTransitionOverlay } from "@/features/business/components/business-transition-overlay";
-import { useBusinessDocumentTitle } from "@/features/business/hooks/useBusinessDocumentTitle";
-import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { useModalStore } from "@/components/modals/store/useModalStore";
+import { useAuthStore } from "@/features/auth";
+import {
+  BusinessTransitionOverlay,
+  useBusinessDocumentTitle,
+  useBusinesses,
+  useBusinessStore,
+} from "@/features/business";
+import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
-import { useSidebarStore } from "@/components/layout/store/useSidebarStore";
+import { useSidebarStore } from "@/components/layout/store/use-sidebar-store";
 
 const InModal = lazy(() => preloadInModal().then((module) => ({ default: module.InModal })));
 const OutModal = lazy(() => preloadOutModal().then((module) => ({ default: module.OutModal })));
@@ -27,17 +29,7 @@ function MountOnFirstOpen({ open, children }: { open: boolean; children: ReactNo
 }
 
 function MissingBusinessFallback() {
-  const user = useAuthStore((state) => state.user);
   const businessesQuery = useBusinesses();
-
-  useEffect(() => {
-    if (user && businessesQuery.data && businessesQuery.data.length > 0) {
-      useBusinessStore.getState().syncBusinessContext(
-        user,
-        businessesQuery.data.map((business) => business.id),
-      );
-    }
-  }, [businessesQuery.data, user]);
 
   if (businessesQuery.isPending) {
     return (
@@ -99,6 +91,8 @@ export function AppLayout() {
 }
 
 function AuthorizedLayout() {
+  const user = useAuthStore((state) => state.user);
+  const businessesQuery = useBusinesses();
   const isInModalOpen = useModalStore((state) => state.isInModalOpen);
   const isOutModalOpen = useModalStore((state) => state.isOutModalOpen);
   const isReturnModalOpen = useModalStore((state) => state.isReturnModalOpen);
@@ -108,6 +102,15 @@ function AuthorizedLayout() {
   const sidebarOpen = useSidebarStore((state) => state.open);
   const setSidebarOpen = useSidebarStore((state) => state.setOpen);
   const hasActiveBusiness = useBusinessStore((state) => !!state.activeBusinessId);
+
+  useEffect(() => {
+    if (user && businessesQuery.data) {
+      useBusinessStore.getState().syncBusinessContext(
+        user,
+        businessesQuery.data.map((business) => business.id),
+      );
+    }
+  }, [businessesQuery.data, user]);
 
   useBusinessDocumentTitle();
 

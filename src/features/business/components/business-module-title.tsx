@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { BusinessSwitcher } from "@/features/business/components/business-switcher";
-import { useActiveBusiness } from "@/features/business/hooks/useBusinessQueries";
+import { useActiveBusiness } from "@/features/business/hooks/use-business-queries";
 import { getBusinessDotStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 import { cn } from "@/lib/utils";
 

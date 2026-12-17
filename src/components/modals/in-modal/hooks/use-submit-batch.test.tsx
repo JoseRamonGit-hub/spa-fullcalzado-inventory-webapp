@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { useSubmitBatch } from "./use-submit-batch";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
 import type { ReactNode } from "react";
 import type { User } from "@/types";
@@ -12,16 +12,16 @@ vi.mock("sonner", () => ({
   toast: { promise: vi.fn() },
 }));
 
-vi.mock("@/services/productsService", () => ({
+vi.mock("@/services/products-service", () => ({
   productsService: { createMany: vi.fn() },
 }));
 
-vi.mock("@/services/inventoryMovementsService", () => ({
+vi.mock("@/services/inventory-movements-service", () => ({
   inventoryMovementsService: { createMany: vi.fn() },
 }));
 
-const { productsService } = await import("@/services/productsService");
-const { inventoryMovementsService } = await import("@/services/inventoryMovementsService");
+const { productsService } = await import("@/services/products-service");
+const { inventoryMovementsService } = await import("@/services/inventory-movements-service");
 
 const mockCreateManyProducts = vi.mocked(productsService.createMany);
 const mockCreateManyMovements = vi.mocked(inventoryMovementsService.createMany);

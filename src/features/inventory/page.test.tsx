@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render as renderWithProviders, screen, within } from "@testing-library/react";
 import { InventoryPage } from "./page";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useAuthStore } from "@/features/auth";
 import type { InventoryProduct, User } from "@/types";
 
 const navigate = vi.fn();
@@ -35,7 +35,7 @@ vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => isMobile,
 }));
 
-vi.mock("./hooks/useProductQueries", () => ({
+vi.mock("./hooks/use-product-queries", () => ({
   useProducts: () => ({
     data: productsQueryLoading || (productsQueryError && !productsQueryHasStaleData) ? undefined : [product],
     isLoading: productsQueryLoading,
@@ -45,11 +45,13 @@ vi.mock("./hooks/useProductQueries", () => ({
   }),
 }));
 
-vi.mock("@/features/exchange-rates/hooks/useExchangeRateQueries", () => ({
+vi.mock("@/features/exchange-rates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/exchange-rates")>()),
   useExchangeRate: () => ({ data: { rate: 90 }, isLoading: false }),
 }));
 
-vi.mock("@/features/business/components/business-module-title", () => ({
+vi.mock("@/features/business", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/business")>()),
   BusinessModuleTitle: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
 

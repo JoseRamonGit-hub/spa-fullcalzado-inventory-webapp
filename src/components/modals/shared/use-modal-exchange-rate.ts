@@ -1,4 +1,4 @@
-import { useExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
+import { useExchangeRate } from "@/features/exchange-rates";
 import { formatCurrencyVES } from "@/utils/formatters";
 
 const MISSING_EXCHANGE_RATE_MESSAGE = "No hay una tasa de cambio vigente. Actualizala en Ajustes para continuar.";

@@ -1,6 +1,6 @@
 import { toast } from "sonner";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useCreateReturn } from "@/features/returns/hooks/useReturnMutations";
+import { useAuthStore } from "@/features/auth";
+import { useCreateReturn } from "@/features/returns";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
 import { MODAL_SUBMISSION_ERROR_MESSAGES } from "@/components/modals/shared/submission-messages";
 

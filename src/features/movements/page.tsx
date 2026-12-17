@@ -1,4 +1,4 @@
-import { useMovements } from "./hooks/useMovementQueries";
+import { useMovements } from "./hooks/use-movement-queries";
 import { DataTable } from "@/components/ui/data-table";
 import { columns } from "./columns";
 import { Topbar } from "./components/topbar";

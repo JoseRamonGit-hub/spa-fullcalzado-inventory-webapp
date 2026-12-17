@@ -1,12 +1,10 @@
-import { can } from "@/features/auth/permissions";
+import { can, useAuthStore, useLogout } from "@/features/auth";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useLogout } from "@/features/auth/login/hooks/useLogout";
 import { useTheme } from "next-themes";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, Moon, Sun, LogOut } from "lucide-react";
-import { BusinessSwitcher } from "@/features/business/components/business-switcher";
+import { BusinessSwitcher } from "@/features/business";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { cn } from "@/lib/utils";
 import {

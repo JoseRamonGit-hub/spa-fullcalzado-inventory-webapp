@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import type { DashboardProductStockAlert, ProductStockAlertType } from "@/types";
-import { formatProductStagnantDays } from "@/features/inventory/product-stagnation";
+import { formatProductStagnantDays } from "@/features/inventory";
 import { cn } from "@/lib/utils";
 
 const columnHelper = createColumnHelper<DataTableFeatures, DashboardProductStockAlert>();

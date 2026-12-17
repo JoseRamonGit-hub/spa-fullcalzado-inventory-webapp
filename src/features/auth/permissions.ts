@@ -1,5 +1,5 @@
 import type { Permission, SessionUser } from "@/types";
-import { useAuthStore } from "./store/useAuthStore";
+import { useAuthStore } from "./store/use-auth-store";
 
 export function can(user: SessionUser | null, permission: Permission): boolean {
   return user?.is_active === true && user.permissions.includes(permission);

@@ -9,11 +9,11 @@ import {
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
 import { Route as CashClosesRoute } from "@/routes/_app/cash-closes";
-import { cashClosesService } from "@/services/cashClosesService";
-import { casheaService } from "@/services/casheaService";
+import { cashClosesService } from "@/services/cash-closes-service";
+import { casheaService } from "@/services/cashea-service";
 import type { CashCloseSummary, CashCloseWithRelations, CasheaCashCloseOrder, UnclosedCashCloseDay } from "@/types";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend } from "@/utils/formatters";
 import { CashClosesPage } from "./page";
@@ -62,7 +62,7 @@ const summary = {
   casheaVoidedReturnVes: 0,
 } satisfies CashCloseSummary;
 
-vi.mock("@/services/cashClosesService", () => ({
+vi.mock("@/services/cash-closes-service", () => ({
   cashClosesService: {
     getAll: vi.fn(),
     getSummary: vi.fn(),
@@ -72,7 +72,7 @@ vi.mock("@/services/cashClosesService", () => ({
   },
 }));
 
-vi.mock("@/services/casheaService", () => ({
+vi.mock("@/services/cashea-service", () => ({
   casheaService: {
     getCollectionStatus: vi.fn(),
     getOrdersForCashClose: vi.fn(),
@@ -355,4 +355,22 @@ it("muestra estado y mensaje precisos en un día pasado sin cierre con solo anul
   const panel = await screen.findByRole("region", { name: /^Cuadre del día:/ });
   expect(within(panel).getByText("Tuvo anulaciones Cashea y no se cerró.")).toBeInTheDocument();
   expect(within(panel).queryByText("Sin ventas ni cierre.")).not.toBeInTheDocument();
+});
+
+it("muestra el cierre guardado en el panel superior para un día pasado ya cerrado aunque Cashea haya cambiado después", async () => {
+  vi.mocked(cashClosesService.getSummary).mockResolvedValue({
+    ...summary,
+    netUsd: 20,
+    netVes: 700,
+    casheaReceivableUsd: 30,
+    casheaReceivableVes: 1050,
+  });
+
+  await renderCashCloses(`/cash-closes?from=${date}&to=${date}`);
+
+  const panel = await screen.findByRole("region", { name: /^Cuadre del día:/ });
+  const producedRow = within(panel).getByRole("row", { name: /^Total producido/ });
+  expect(producedRow).toHaveTextContent(formatCurrencyUSD(50));
+  expect(producedRow).toHaveTextContent(formatCurrencyVES(1750));
+  expect(producedRow).not.toHaveTextContent(formatCurrencyUSD(20));
 });

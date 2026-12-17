@@ -1,4 +1,6 @@
+import { getRelevantCasheaOrder } from "@/features/cashea";
 import type { CashCloseSummary, ReturnWithRelations, TransactionWithRelations } from "@/types";
+import { formatDateForBackend } from "@/utils/formatters";
 
 export type SaleTableRow = TransactionWithRelations & { lines?: TransactionWithRelations[] };
 
@@ -52,8 +54,35 @@ export function groupSaleRows(transactions: readonly TransactionWithRelations[])
   });
 }
 
-export function getActiveCasheaOrder(transaction: Pick<TransactionWithRelations, "sales">) {
-  return transaction.sales?.cashea_orders.find((order) => order.status !== "voided") ?? null;
+export function getDisplayCasheaOrder(transaction: Pick<TransactionWithRelations, "sales">) {
+  return getRelevantCasheaOrder(transaction.sales?.cashea_orders);
+}
+
+export type LinkedSaleReturnBadge = {
+  id: string;
+  date: string;
+  kind: "exchange" | "replacement" | "origin";
+};
+
+export function getLinkedSaleReturn(
+  transaction: Pick<TransactionWithRelations, "return_id" | "created_at" | "sales">,
+): LinkedSaleReturnBadge | null {
+  if (transaction.return_id) {
+    return {
+      id: transaction.return_id,
+      date: formatDateForBackend(transaction.created_at),
+      kind: "exchange",
+    };
+  }
+  const replacementReturn = transaction.sales?.replacement_returns?.[0];
+  if (replacementReturn) {
+    return { id: replacementReturn.id, date: replacementReturn.date, kind: "replacement" };
+  }
+  const originReturn = transaction.sales?.origin_returns?.[0];
+  if (originReturn) {
+    return { id: originReturn.id, date: originReturn.date, kind: "origin" };
+  }
+  return null;
 }
 
 type AttachCasheaOrderSource = Pick<TransactionWithRelations, "sale_id" | "return_id" | "date" | "sales">;

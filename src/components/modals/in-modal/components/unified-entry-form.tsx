@@ -8,7 +8,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { ProductSearchResult } from "@/components/product-search/types";
 import { useProductLookup } from "@/components/modals/shared/product-selection";
-import { useCan } from "@/features/auth/permissions";
+import { useCan } from "@/features/auth";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
 
 const REQUIRED = "Requerido";

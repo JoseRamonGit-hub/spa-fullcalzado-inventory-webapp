@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialogSummarySection } from "@/components/modals/shared/modal-ui";
 import { ConfirmationModal, ConfirmationProductIdentity } from "@/components/modals/shared/confirmation-modal";
-import { useToggleProductActive } from "@/features/inventory/hooks/useProductMutations";
+import { useToggleProductActive } from "@/features/inventory/hooks/use-product-mutations";
 import type { Product } from "@/types";
 
 type ToggleStatusModalProps = {

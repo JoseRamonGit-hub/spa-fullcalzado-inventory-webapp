@@ -1,7 +1,7 @@
 import { IterationCcw, PackagePlus, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
-import { useModalStore } from "@/components/modals/store/useModalStore";
+import { useModalStore } from "@/components/modals/store/use-modal-store";
 
 type MobileQuickActionsDrawerProps = {
   open: boolean;

@@ -2,7 +2,7 @@ begin;
 
 set local search_path = public, extensions;
 
-select plan(9);
+select plan(17);
 select set_config('app.suppress_log_entry', 'true', true);
 
 insert into public.products (id, business_id, code, description, stock, price_usd)
@@ -116,6 +116,180 @@ select is(
   (select count(*)::integer from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000001')),
   0,
   'An authenticated user cannot read a business they cannot access'
+);
+
+-- Cashea indirect product history cases (sale_id, voided-by-return, replacement exit, live return, registration_error, same-timestamp tie-breaker, historical price)
+reset role;
+select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+
+insert into public.products (id, business_id, code, description, stock, price_usd)
+values
+  ('34000000-0000-0000-0000-000000000004', '10000000-0000-0000-0000-000000000001', 'HIST-CASHEA-01', 'Producto Cashea Historial', 10, 50);
+
+set local role authenticated;
+
+do $$
+declare
+  v_sale_return_id uuid;
+  v_order_return_id uuid;
+  v_sale_error_id uuid;
+  v_order_error_id uuid;
+  v_sale_live_id uuid;
+begin
+  -- 1. Active Cashea sale -> edit product price -> process_cashea_return (replace_cashea with SAME product)
+  v_sale_return_id := public.create_cashea_sale(
+    '10000000-0000-0000-0000-000000000001',
+    '[{"product_id":"34000000-0000-0000-0000-000000000004","quantity":1,"price_usd":50,"price_ves":4500}]'::jsonb,
+    90,
+    '{"order_number":"HIST-C-001","invoice_number":"F-101","total_usd":50,"paid_today_usd":20,"financed_usd":30}'::jsonb
+  );
+  select id into v_order_return_id
+  from public.cashea_orders
+  where business_id = '10000000-0000-0000-0000-000000000001' and sale_id = v_sale_return_id;
+
+  -- Catalog price increases to 65 before return; return movement should record historical 50.00
+  perform public.edit_product(
+    '10000000-0000-0000-0000-000000000001',
+    '34000000-0000-0000-0000-000000000004',
+    null, null, 65, null
+  );
+
+  perform public.process_cashea_return(
+    '10000000-0000-0000-0000-000000000001',
+    v_order_return_id,
+    'replace_cashea',
+    '[{"product_id":"34000000-0000-0000-0000-000000000004","quantity":1}]'::jsonb,
+    90,
+    'Cambio de talla',
+    '[{"product_id":"34000000-0000-0000-0000-000000000004","quantity":1,"price_usd":65,"price_ves":5850}]'::jsonb,
+    '{"order_number":"HIST-C-002","invoice_number":"F-102","total_usd":65,"paid_today_usd":25,"financed_usd":40}'::jsonb,
+    false
+  );
+
+  -- 2. Cashea sale voided as registration_error -> must NOT surface Cashea on history
+  v_sale_error_id := public.create_cashea_sale(
+    '10000000-0000-0000-0000-000000000001',
+    '[{"product_id":"34000000-0000-0000-0000-000000000004","quantity":1,"price_usd":65,"price_ves":5850}]'::jsonb,
+    90,
+    '{"order_number":"HIST-C-ERR","invoice_number":"F-103","total_usd":65,"paid_today_usd":25,"financed_usd":40}'::jsonb
+  );
+  select id into v_order_error_id
+  from public.cashea_orders
+  where business_id = '10000000-0000-0000-0000-000000000001' and sale_id = v_sale_error_id;
+
+  perform public.void_cashea_order(
+    '10000000-0000-0000-0000-000000000001',
+    v_order_error_id,
+    'registration_error',
+    'No era Cashea'
+  );
+
+  -- 3. Live Cashea sale + live-order exchange (origin_sale_id set, origin_cashea_order_id null)
+  v_sale_live_id := public.create_cashea_sale(
+    '10000000-0000-0000-0000-000000000001',
+    '[{"product_id":"34000000-0000-0000-0000-000000000004","quantity":1,"price_usd":65,"price_ves":5850}]'::jsonb,
+    90,
+    '{"order_number":"HIST-C-LIVE","invoice_number":"F-104","total_usd":65,"paid_today_usd":25,"financed_usd":40}'::jsonb
+  );
+
+  perform public.process_return(
+    '10000000-0000-0000-0000-000000000001',
+    'exchange',
+    '[{"product_id":"34000000-0000-0000-0000-000000000004","quantity":1,"price_usd":65,"price_ves":5850}]'::jsonb,
+    '[{"product_id":"34000000-0000-0000-0000-000000000004","quantity":1,"price_usd":65,"price_ves":5850}]'::jsonb,
+    90,
+    'Cambio en orden vigente',
+    v_sale_live_id,
+    null
+  );
+
+  perform set_config('test.sale_return_id', v_sale_return_id::text, true);
+  perform set_config('test.sale_error_id', v_sale_error_id::text, true);
+  perform set_config('test.sale_live_id', v_sale_live_id::text, true);
+end;
+$$;
+
+select is(
+  (select count(*)::integer
+   from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004')
+   where sale_id = current_setting('test.sale_return_id')::uuid
+     and cashea_order_number = 'HIST-C-001'
+     and cashea_order_status = 'voided'
+     and cashea_order_void_reason = 'customer_return'
+     and not is_replacement_exit),
+  1,
+  'Original Cashea sale exit retains sale_id and voided customer_return Cashea order metadata'
+);
+
+select is(
+  (select count(*)::integer
+   from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004')
+   where type = 'return'
+     and cashea_order_number = 'HIST-C-001'
+     and cashea_order_status = 'voided'
+     and cashea_order_void_reason = 'customer_return'),
+  1,
+  'Cashea return movement exposes the voided origin Cashea order'
+);
+
+select is(
+  (select price_usd
+   from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004')
+   where type = 'return'
+     and cashea_order_number = 'HIST-C-001'),
+  50.00::numeric,
+  'Cashea return movement records historical unit price instead of updated catalog price'
+);
+
+select is(
+  (select count(*)::integer
+   from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004')
+   where type = 'exit'
+     and is_replacement_exit
+     and cashea_order_number = 'HIST-C-002'
+     and cashea_order_status = 'pending'),
+  1,
+  'Cashea replacement exit is flagged as replacement exit and linked to its new Cashea order'
+);
+
+select is(
+  (select cashea_order_id is null
+   from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004')
+   where sale_id = current_setting('test.sale_error_id')::uuid),
+  true,
+  'Sale whose Cashea order was voided as registration_error hides Cashea metadata'
+);
+
+select is(
+  (select count(*)::integer
+   from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004')
+   where return_id is not null
+     and cashea_order_number = 'HIST-C-LIVE'
+     and cashea_order_status = 'pending'),
+  2,
+  'Live Cashea exchange return and exit both surface the active origin Cashea order'
+);
+
+select is(
+  (select array_agg(type::text)
+   from (
+     select type
+     from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004')
+     where cashea_order_number = 'HIST-C-LIVE'
+       and return_id is not null
+   ) ordered),
+  array['exit', 'return'],
+  'Same-timestamp return and exit pair orders exit before return in newest-first history'
+);
+
+select is(
+  (select count(*)::integer
+   from public.inventory_movements
+   where business_id = '10000000-0000-0000-0000-000000000001'
+     and product_id = '34000000-0000-0000-0000-000000000004'
+     and sale_id is not null),
+  4,
+  'Every sale exit movement persists its sale_id'
 );
 
 select * from finish();

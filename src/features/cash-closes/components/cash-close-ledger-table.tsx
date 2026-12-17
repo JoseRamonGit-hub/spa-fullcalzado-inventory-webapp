@@ -4,26 +4,21 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
-import { useCasheaOrdersForCashClose } from "@/features/cashea/hooks/useCasheaQueries";
-import { returnTypeLabels } from "@/features/returns/return-display";
+import { CasheaLogoIcon, useCasheaOrdersForCashClose } from "@/features/cashea";
+import { returnTypeLabels } from "@/features/returns";
 import { cn } from "@/lib/utils";
-import type { Return } from "@/types";
 import { formatCurrencyUSD, formatCurrencyVES, formatInteger } from "@/utils/formatters";
 import {
   formatLedgerAmount,
-  getCasheaBreakdown,
-  getExchangeBreakdown,
-  getLedgerLines,
+  buildCashCloseLedger,
   isLedgerAmountZero,
   type CashCloseFigures,
-  type CasheaBreakdown,
-  type ExchangeBreakdown,
+  type LedgerMovement,
   type LedgerLine,
   type LedgerLineId,
   type Money,
 } from "../cash-close-ledger";
-import { useLedgerReturns } from "../hooks/useCashCloseQueries";
+import { useLedgerReturns } from "../hooks/use-cash-close-queries";
 
 const MISSING_VALUE = "—";
 // En operativo estrecho (<34rem) la columna de detalle se colapsa a 0px sin usar `hidden`
@@ -37,45 +32,16 @@ function countLabel(count: number, singular: string, plural: string) {
   return `${formatInteger(count)} ${count === 1 ? singular : plural}`;
 }
 
-function getSalesDetail(
-  line: LedgerLine,
-  figures: CashCloseFigures,
-  showUnits: boolean,
-  exchanges?: ExchangeBreakdown,
-  cashea?: CasheaBreakdown,
-) {
-  if (line.id !== "sales" && line.id !== "sales-and-exchanges") return undefined;
-
-  const excludedExchanges = line.id === "sales" ? exchanges : undefined;
-  const operations = figures.billedOperations - (cashea?.count ?? 0) - (excludedExchanges?.count ?? 0);
-  if (operations <= 0) return undefined;
-
+function getSalesDetail(line: LedgerLine, showUnits: boolean) {
+  if (!line.sales) return undefined;
+  const { count: operations, units } = line.sales;
   const count =
     line.id === "sales"
       ? countLabel(operations, "venta", "ventas")
       : countLabel(operations, "operación", "operaciones");
   if (!showUnits) return count;
 
-  const units = figures.units - (cashea?.units ?? 0) - (excludedExchanges?.units ?? 0);
   return `${count} · ${countLabel(units, "unidad", "unidades")}`;
-}
-
-type LedgerMovement = { kind: "cashea"; count: number } | { kind: "returns"; count: number; type?: Return["type"] };
-
-function getLedgerMovement(
-  id: LedgerLineId,
-  casheaCount: number,
-  returnsCount: number,
-  exchanges?: ExchangeBreakdown,
-): LedgerMovement | undefined {
-  switch (id) {
-    case "cashea":
-      return { kind: "cashea", count: casheaCount };
-    case "exchanges":
-      return { kind: "returns", count: exchanges?.count ?? 0, type: "exchange" };
-    case "returns":
-      return { kind: "returns", count: returnsCount - (exchanges?.count ?? 0), type: exchanges && "refund" };
-  }
 }
 
 function LedgerCountLink({
@@ -147,31 +113,23 @@ type CashCloseLedgerTableProps = {
   /** Rótulo de la primera columna de la cabecera: el día, o «Cuadre» cuando el día ya está dicho arriba. */
   title: string;
   density: "operational" | "compact";
-  hasExactOperationCount?: boolean;
 };
 
 /**
  * El cuadre de un día como una cuenta: cada renglón con su signo y en las dos monedas, y el Total producido como
  * resultado. USD y Bs. son el mismo dinero, así que van en columnas y no como cifras separadas.
  */
-export function CashCloseLedgerTable({
-  figures,
-  date,
-  closedAt,
-  title,
-  density,
-  hasExactOperationCount = true,
-}: CashCloseLedgerTableProps) {
+export function CashCloseLedgerTable({ figures, date, closedAt, title, density }: CashCloseLedgerTableProps) {
   const returnsQuery = useLedgerReturns(date, figures, closedAt);
   const [dayLabel, dayDate] = title.split(" · ");
   const hasCashea = !isLedgerAmountZero(figures.casheaReceivable) || !isLedgerAmountZero(figures.casheaVoidedReturn);
   const casheaQuery = useCasheaOrdersForCashClose(hasCashea ? date : undefined, closedAt);
-  const exchanges = getExchangeBreakdown(figures, returnsQuery.data);
-  const cashea = getCasheaBreakdown(
-    figures.casheaReceivable,
-    casheaQuery.data?.filter((order) => order.sale_date === date),
+  const { lines, hasCasheaBreakdown, hasExchangeBreakdown } = buildCashCloseLedger(
+    figures,
+    date,
+    returnsQuery.data,
+    casheaQuery.data,
   );
-  const lines = getLedgerLines(figures, exchanges, cashea);
   const [expandedLines, setExpandedLines] = useState<Partial<Record<LedgerLineId, boolean>>>({});
   const isOperational = density === "operational";
   const salesDestination = { to: "/transactions", search: { from: date, to: date } } as const;
@@ -185,8 +143,8 @@ export function CashCloseLedgerTable({
   function renderLine(line: LedgerLine) {
     const canExpand = Boolean(line.details?.length);
     const expanded = expandedLines[line.id] ?? false;
-    const detail = hasExactOperationCount ? getSalesDetail(line, figures, isOperational, exchanges, cashea) : undefined;
-    const movement = getLedgerMovement(line.id, casheaQuery.data?.length ?? 0, figures.returnsCount, exchanges);
+    const detail = getSalesDetail(line, isOperational);
+    const { movement } = line;
     const movementDetail = movement && movement.count > 0 && (
       <LedgerCountLink movement={movement} date={date} closedAt={closedAt} />
     );
@@ -305,7 +263,7 @@ export function CashCloseLedgerTable({
                   {label}
                 </span>
               )}
-              {line.id === "sales" && cashea && (
+              {line.id === "sales" && hasCasheaBreakdown && (
                 <LedgerHelp label="Qué incluye Ventas">
                   Las ventas con Cashea, los cambios y las devoluciones se muestran por separado.
                 </LedgerHelp>
@@ -338,7 +296,7 @@ export function CashCloseLedgerTable({
         </TableRow>
         {expanded && canExpand && (
           <>
-            {isCashea && !cashea && (
+            {isCashea && !hasCasheaBreakdown && (
               <LedgerDetailRow reference>
                 {casheaQuery.isLoading ? "Cargando iniciales…" : "Desglose de iniciales no disponible"}
                 {casheaQuery.isError && (
@@ -384,7 +342,7 @@ export function CashCloseLedgerTable({
             : "[&_:is(th,td)]:px-1 [&_:is(th,td)]:py-0 @min-[360px]/ledger:[&_:is(th,td)]:px-1.5 @min-[448px]/ledger:[&_:is(th,td)]:px-3 [&_:is(thead,tbody)_tr]:h-8 [&_tfoot_tr]:h-9 [&_tr>:first-child]:ps-2 @min-[360px]/ledger:[&_tr>:first-child]:ps-3 @min-[448px]/ledger:[&_tr>:first-child]:ps-6 [&_tr>:last-child]:pe-2 @min-[360px]/ledger:[&_tr>:last-child]:pe-3 @min-[448px]/ledger:[&_tr>:last-child]:pe-6",
         )}
       >
-        {!exchanges && !returnsQuery.isLoading && (
+        {!hasExchangeBreakdown && !returnsQuery.isLoading && (
           <caption className="text-muted-foreground px-3 py-1.5 text-left text-xs">
             Desglose de cambios no disponible.
             {returnsQuery.isError && (

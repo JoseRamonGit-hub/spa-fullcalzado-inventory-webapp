@@ -5,9 +5,8 @@ import type { ReactNode } from "react";
 import type { Business, CasheaOrderInput, User } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
-import { businessKeys } from "@/features/business/hooks/useBusinessQueries";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { businessKeys, useBusinessStore } from "@/features/business";
+import { useAuthStore } from "@/features/auth";
 import { ConfirmSaleDialog } from "./confirm-sale-dialog";
 import type { PendingSaleLine } from "../types";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -150,25 +149,36 @@ describe("ConfirmSaleDialog", () => {
       return row;
     }
 
-    it("muestra inicial y por cobrar a Cashea y permite registrar sin confirmación extra cuando cuadra", () => {
+    it("muestra inicial y monto financiado y permite registrar sin confirmación extra cuando cuadra", () => {
       renderCasheaDialog();
 
       expect(within(getAmountRow("Inicial")).getByText(formatCurrencyUSD(25))).toBeInTheDocument();
-      expect(within(getAmountRow("Por cobrar a Cashea")).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
+      expect(within(getAmountRow("Monto financiado")).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
       expect(screen.getByText("#6400685")).toBeInTheDocument();
-      expect(screen.getByText("551-000738")).toBeInTheDocument();
+      expect(screen.getByText("Factura 551-000738")).toBeInTheDocument();
+      expect(screen.queryByText("Cupón de cuota inicial")).not.toBeInTheDocument();
       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Registrar venta" })).toBeEnabled();
     });
 
-    it("agrupa en por cobrar a Cashea la parte del cupón en inicial y muestra la insignia del cupón en el total", () => {
-      renderCasheaDialog({ order: { ...casheaOrder, coupon_usd: 10, initial_coupon_usd: 4, financed_usd: 46 } });
+    it("desglosa el cupón de cuota inicial cuando es mayor que cero y muestra la insignia del cupón en el total", () => {
+      renderCasheaDialog({
+        order: {
+          ...casheaOrder,
+          invoice_number: "Sin factura",
+          coupon_usd: 10,
+          initial_coupon_usd: 4,
+          financed_usd: 46,
+        },
+      });
 
-      expect(within(getAmountRow("Por cobrar a Cashea")).getByText(formatCurrencyUSD(50))).toBeInTheDocument();
+      expect(within(getAmountRow("Monto financiado")).getByText(formatCurrencyUSD(46))).toBeInTheDocument();
+      expect(within(getAmountRow("Cupón de cuota inicial")).getByText(formatCurrencyUSD(4))).toBeInTheDocument();
       expect(
         within(getAmountRow("Total de la orden")).getByText(`Cupón ${formatCurrencyUSD(-10)}`),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/Cupón en inicial/i)).not.toBeInTheDocument();
+      expect(screen.getByText("Sin factura")).toBeInTheDocument();
+      expect(screen.queryByText("Factura Sin factura")).not.toBeInTheDocument();
     });
 
     it("exige confirmar la advertencia cuando el total de la orden difiere del total de la venta", () => {

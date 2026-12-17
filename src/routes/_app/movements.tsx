@@ -1,7 +1,7 @@
 import { MovementsPage } from "@/features/movements/page";
-import { movementsListQueryOptions } from "@/features/movements/hooks/useMovementQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { queryClient } from "@/lib/queryClient";
+import { movementsListQueryOptions } from "@/features/movements";
+import { useBusinessStore } from "@/features/business";
+import { queryClient } from "@/lib/query-client";
 import { calendarDateRangeSearchSchema } from "@/utils/date-range-search";
 import { createFileRoute } from "@tanstack/react-router";
 

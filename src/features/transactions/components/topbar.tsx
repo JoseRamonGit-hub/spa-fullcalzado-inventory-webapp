@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import { filterStateClassName, filterTriggerClassName } from "@/components/ui/filter-control";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
+import { BusinessModuleTitle } from "@/features/business";
 import { cn } from "@/lib/utils";
 import type { CalendarDateRange } from "@/types";
 
