@@ -64,6 +64,7 @@ Read the matching guide before changing code in that area:
 | Area | Read first |
 | --- | --- |
 | Database schema & migrations | `docs/agents/database.md` — read `supabase/schema.sql` & `src/types/supabase.ts` (never scan `supabase/migrations/`); run `npm run db:sync` after migration changes |
+| Cashea & cross-module impacts (sales, returns, movements, product history, cash closes, dashboard) | `docs/agents/cashea.md` — cross-cutting Cashea invariants, SQL joins, and cache coupling; read `docs/adr/0002–0004` for domain rationale |
 | Permissions & multi-business RBAC | `docs/rbac.md` |
 | UI design system & layout principles | `DESIGN.md`, `docs/design-inspiration.md` |
 | Product context & domain model | `PRODUCT.md`, `GLOSSARY.md`, `docs/adr/` (`docs/agents/domain.md`) |
