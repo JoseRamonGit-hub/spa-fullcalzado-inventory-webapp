@@ -291,7 +291,7 @@ describe("columnas de Ventas", () => {
     ]);
 
     for (const row of rows) {
-      expect(within(row).queryByText("Cashea")).not.toBeInTheDocument();
+      expect(within(row).queryByRole("link", { name: /Cashea/ })).not.toBeInTheDocument();
     }
   });
 

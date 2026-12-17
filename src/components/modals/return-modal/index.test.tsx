@@ -71,17 +71,18 @@ async function renderReturnModal(role: "admin" | "employee", onOpenChange = vi.f
 
 describe("ReturnModal", () => {
   it.each(["employee", "admin"] as const)(
-    "guía al flujo atómico de Cashea para órdenes pendientes y permite navegar directamente para %s",
+    "muestra el acceso compacto a Cashea con ayuda bajo demanda y navegación directa para %s",
     async (role) => {
       const { onOpenChange } = await renderReturnModal(role);
 
       const dialog = screen.getByRole("dialog", { name: "Devolución" });
       const guide = within(dialog).getByRole("note", { name: "Guía para compras con Cashea" });
 
-      expect(guide).toHaveTextContent(/Orden pendiente/i);
-      expect(guide).toHaveTextContent(/Cuentas por cobrar → Cashea/i);
-      expect(guide).toHaveTextContent(/Inicial/i);
-      expect(guide).toHaveTextContent(/Orden cobrada/i);
+      expect(guide).toHaveTextContent("¿Compra con Cashea?");
+      expect(guide).not.toHaveTextContent(/Orden pendiente/i);
+      expect(
+        within(guide).getByRole("button", { name: "Ver cómo registrar devoluciones con Cashea" }),
+      ).toBeInTheDocument();
 
       fireEvent.click(within(guide).getByRole("button", { name: "Ir a Cashea" }));
 

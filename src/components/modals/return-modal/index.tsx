@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Info } from "lucide-react";
 import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { useModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { CasheaLogoIcon } from "@/features/cashea";
 import { usePendingReturn } from "./hooks/use-pending-return";
@@ -198,22 +199,33 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
           <aside
             role="note"
             aria-label="Guía para compras con Cashea"
-            className="bg-muted/40 -mx-2 flex flex-wrap items-start justify-between gap-2.5 rounded-md border px-3 py-2 text-xs leading-snug"
+            className="bg-muted/40 -mx-2 flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-xs"
           >
-            <div className="flex min-w-0 flex-1 items-start gap-2.5">
-              <CasheaLogoIcon className="mt-0.5 size-4 shrink-0 rounded-[4px]" />
-              <div className="text-muted-foreground min-w-0 space-y-0.5">
-                <p className="text-foreground font-medium">¿Compra con Cashea?</p>
-                <p>
-                  <strong className="text-foreground font-medium">Orden pendiente:</strong> regístrala desde{" "}
-                  <strong className="text-foreground font-medium">Cuentas por cobrar → Cashea</strong> para conservar
-                  precios históricos, vincular o anular la orden y calcular la Inicial en caja.
-                </p>
-                <p>
-                  <strong className="text-foreground font-medium">Orden cobrada:</strong> registra aquí únicamente un
-                  cambio sin alterar la Orden Cashea.
-                </p>
-              </div>
+            <div className="flex min-w-0 items-center gap-2">
+              <CasheaLogoIcon className="size-4 shrink-0 rounded-[4px]" />
+              <span className="text-foreground truncate font-medium">¿Compra con Cashea?</span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="text-muted-foreground shrink-0"
+                    aria-label="Ver cómo registrar devoluciones con Cashea"
+                  >
+                    <Info aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="max-w-72 space-y-1.5 py-2 leading-relaxed">
+                  <p>
+                    <strong>Orden pendiente:</strong> regístrala desde Cuentas por cobrar → Cashea para conservar
+                    precios históricos, vincular o anular la orden y calcular la Inicial en caja.
+                  </p>
+                  <p>
+                    <strong>Orden cobrada:</strong> registra aquí únicamente un cambio sin alterar la Orden Cashea.
+                  </p>
+                </TooltipContent>
+              </Tooltip>
             </div>
             <Button
               type="button"
