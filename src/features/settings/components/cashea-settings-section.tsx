@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import type { CasheaSettings, CasheaSettingsUpdate } from "@/types";
 import { formatPercent } from "@/utils/formatters";
 import { validateOnBlur } from "@/utils/form-validators";
-import { fromCents, parseDecimalAmount } from "@/utils/money";
+import { hasAtMostDecimals } from "@/utils/money";
 import { SettingsGroup, SettingsGroupFooter, SettingsRow } from "./settings-group";
 
 const SAVE_ERROR_MESSAGE = "No se pudo guardar las tasas de Cashea. Revisa la conexión e intenta de nuevo.";
@@ -38,43 +38,47 @@ const PCT_INPUT_PROPS = {
   hideErrorMessage: true,
   compact: true,
   rightAddon: "%",
-  inputMode: "decimal",
-  autoComplete: "off",
-  className: "font-medium tabular-nums",
+  decimalScale: 2,
+  className: "font-medium",
 } as const;
 
-function parseFeePct(value: string): { pct: number } | { error: string } {
-  const parsed = parseDecimalAmount(value, { invalid: "Porcentaje inválido" });
-  if ("error" in parsed) return parsed;
-  if (parsed.cents < 0 || parsed.cents > 10000) return { error: "Debe estar entre 0 y 100" };
-  return { pct: fromCents(parsed.cents) };
+function validateFeePct(value: number | null): string | undefined {
+  if (value === null) return "Campo obligatorio";
+  if (!Number.isFinite(value)) return "Porcentaje inválido";
+  if (!hasAtMostDecimals(value, 2)) return "Máximo dos decimales";
+  if (value < 0 || value > 100) return "Debe estar entre 0 y 100";
+  return undefined;
 }
 
-type CasheaSettingsDraft = Record<keyof CasheaSettings, string> & {
+type CasheaSettingsDraft = Record<keyof CasheaSettings, number | null> & {
   applyToPending: boolean;
 };
 
 function toSettingsUpdate({ serviceFeePct, advanceFeePct, ivaPct, islrPct, applyToPending }: CasheaSettingsDraft) {
-  const service = parseFeePct(serviceFeePct);
-  const advance = parseFeePct(advanceFeePct);
-  const iva = parseFeePct(ivaPct);
-  const islr = parseFeePct(islrPct);
-  if ("error" in service || "error" in advance || "error" in iva || "error" in islr) return null;
+  if (
+    serviceFeePct === null ||
+    advanceFeePct === null ||
+    ivaPct === null ||
+    islrPct === null ||
+    validateFeePct(serviceFeePct) ||
+    validateFeePct(advanceFeePct) ||
+    validateFeePct(ivaPct) ||
+    validateFeePct(islrPct)
+  ) {
+    return null;
+  }
   return {
-    serviceFeePct: service.pct,
-    advanceFeePct: advance.pct,
-    ivaPct: iva.pct,
-    islrPct: islr.pct,
+    serviceFeePct,
+    advanceFeePct,
+    ivaPct,
+    islrPct,
     applyToPending,
   } satisfies CasheaSettingsUpdate;
 }
 
 const feePctFieldOptions = {
   validators: {
-    onChange: ({ value }: { value: string }) => {
-      const parsed = parseFeePct(value);
-      return "error" in parsed ? parsed.error : undefined;
-    },
+    onChange: ({ value }: { value: number | null }) => validateFeePct(value),
   },
   listeners: { onBlur: validateOnBlur },
 };
@@ -123,10 +127,10 @@ function CasheaSettingsForm({ settings }: { settings: CasheaSettings }) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const updateSettings = useUpdateCasheaSettings();
   const defaultValues: CasheaSettingsDraft = {
-    serviceFeePct: String(settings.serviceFeePct),
-    advanceFeePct: String(settings.advanceFeePct),
-    ivaPct: String(settings.ivaPct),
-    islrPct: String(settings.islrPct),
+    serviceFeePct: settings.serviceFeePct,
+    advanceFeePct: settings.advanceFeePct,
+    ivaPct: settings.ivaPct,
+    islrPct: settings.islrPct,
     applyToPending: false,
   };
   const form = useAppForm({
@@ -220,7 +224,7 @@ function CasheaSettingsForm({ settings }: { settings: CasheaSettings }) {
                 <div className="w-28">
                   <form.AppField name={name} {...feePctFieldOptions}>
                     {(field) => (
-                      <field.TextFieldGroup label={label} autoFocus={name === "serviceFeePct"} {...PCT_INPUT_PROPS} />
+                      <field.NumberField label={label} autoFocus={name === "serviceFeePct"} {...PCT_INPUT_PROPS} />
                     )}
                   </form.AppField>
                 </div>

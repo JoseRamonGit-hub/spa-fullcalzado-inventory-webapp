@@ -20,7 +20,7 @@ it("bloquea IVA e ISLR y guarda los porcentajes editados al abrir el candado", a
   expect(screen.getByText("2 %")).toBeVisible();
   expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Desbloquear para editar" }));
-  fireEvent.change(screen.getByLabelText("IVA sobre servicios prestados"), { target: { value: "12,5" } });
+  fireEvent.change(screen.getByLabelText("IVA sobre servicios prestados"), { target: { value: "12.5" } });
   fireEvent.change(screen.getByLabelText("ISLR retenido por el aliado"), { target: { value: "3" } });
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Guardar" }));

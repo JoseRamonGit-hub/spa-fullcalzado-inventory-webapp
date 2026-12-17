@@ -31,13 +31,17 @@ type PendingChanges = {
   priceUsd: number;
 };
 
+type EditProductDraft = Omit<PendingChanges, "priceUsd"> & {
+  priceUsd: number | null;
+};
+
 type ChangedField = {
   label: string;
   from: string;
   to: string;
 };
 
-function getChangedFields(product: Product, values: PendingChanges): ChangedField[] {
+function getChangedFields(product: Product, values: EditProductDraft): ChangedField[] {
   const changes: ChangedField[] = [];
   const nextCode = values.code.trim();
   const nextDescription = values.description.trim();
@@ -48,7 +52,7 @@ function getChangedFields(product: Product, values: PendingChanges): ChangedFiel
   if (nextDescription !== product.description) {
     changes.push({ label: "Descripción", from: product.description, to: nextDescription });
   }
-  if (values.priceUsd !== product.price_usd) {
+  if (values.priceUsd !== null && values.priceUsd !== product.price_usd) {
     changes.push({
       label: "Precio USD",
       from: formatCurrencyUSD(product.price_usd),
@@ -65,8 +69,8 @@ function validateRequiredText(value: string, maxLength: number) {
   return undefined;
 }
 
-function validatePrice(value: number) {
-  if (!Number.isFinite(value)) return "Ingresa un precio válido";
+function validatePrice(value: number | null) {
+  if (value === null || !Number.isFinite(value)) return "Ingresa un precio válido";
   if (value < MIN_PRICE) return "El precio debe ser igual o mayor que $0.00";
   if (value > MAX_PRICE) return `El precio no puede superar ${formatCurrencyUSD(MAX_PRICE)}`;
   return undefined;
@@ -86,19 +90,22 @@ export function EditProductModal({ open, onOpenChange, product }: EditProductMod
   const [pendingValues, setPendingValues] = useState<PendingChanges | null>(null);
   const submissionGuard = useRef(false);
 
+  const defaultValues: EditProductDraft = {
+    code: product.code,
+    description: product.description,
+    priceUsd: product.price_usd,
+  };
+
   const form = useAppForm({
-    defaultValues: {
-      code: product.code,
-      description: product.description,
-      priceUsd: product.price_usd,
-    },
+    defaultValues,
     onSubmit: async ({ value }) => {
+      if (value.priceUsd === null) return;
       if (getChangedFields(product, value).length === 0) {
         toast.info("No hay cambios por revisar.");
         return;
       }
 
-      setPendingValues(value);
+      setPendingValues({ code: value.code, description: value.description, priceUsd: value.priceUsd });
       setConfirmOpen(true);
     },
   });
@@ -265,11 +272,10 @@ export function EditProductModal({ open, onOpenChange, product }: EditProductMod
                 <field.NumberField
                   label="Precio USD"
                   compact
-                  step="0.01"
-                  min={String(MIN_PRICE)}
-                  max={String(MAX_PRICE)}
+                  decimalScale={2}
+                  placeholder="0.00"
                   required
-                  className="h-9 text-sm tabular-nums"
+                  className="h-9 text-sm"
                 />
               )}
             </form.AppField>

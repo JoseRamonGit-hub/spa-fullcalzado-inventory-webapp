@@ -1,14 +1,14 @@
 import type { CasheaOrderInput } from "@/types";
-import { fromCents, parseDecimalAmount, toCents, type ParsedDecimalAmount } from "@/utils/money";
+import { fromCents, hasAtMostDecimals, toCents } from "@/utils/money";
 
 export type CasheaOrderDraft = {
   orderNumber: string;
   invoiceNumber: string;
-  totalUsd: string;
-  paidTodayUsd: string;
-  financedUsd: string;
-  couponUsd: string;
-  initialCouponUsd: string;
+  totalUsd: number | null;
+  paidTodayUsd: number | null;
+  financedUsd: number | null;
+  couponUsd: number | null;
+  initialCouponUsd: number | null;
 };
 
 export type CasheaOrderDraftField = keyof CasheaOrderDraft;
@@ -16,24 +16,22 @@ export type CasheaOrderDraftField = keyof CasheaOrderDraft;
 export const EMPTY_CASHEA_ORDER_DRAFT: CasheaOrderDraft = {
   orderNumber: "",
   invoiceNumber: "",
-  totalUsd: "",
-  paidTodayUsd: "",
-  financedUsd: "",
-  couponUsd: "",
-  initialCouponUsd: "",
+  totalUsd: null,
+  paidTodayUsd: null,
+  financedUsd: null,
+  couponUsd: null,
+  initialCouponUsd: null,
 };
-
-export const formatDraftAmount = (usd: number) => usd.toFixed(2);
 
 export function toCasheaOrderDraft(order: CasheaOrderInput): CasheaOrderDraft {
   return {
     orderNumber: order.order_number,
     invoiceNumber: order.invoice_number,
-    totalUsd: formatDraftAmount(order.total_usd),
-    paidTodayUsd: formatDraftAmount(order.paid_today_usd),
-    financedUsd: formatDraftAmount(order.financed_usd),
-    couponUsd: order.coupon_usd ? formatDraftAmount(order.coupon_usd) : "",
-    initialCouponUsd: order.coupon_usd ? formatDraftAmount(order.initial_coupon_usd ?? 0) : "",
+    totalUsd: order.total_usd,
+    paidTodayUsd: order.paid_today_usd,
+    financedUsd: order.financed_usd,
+    couponUsd: order.coupon_usd ? order.coupon_usd : null,
+    initialCouponUsd: order.coupon_usd ? (order.initial_coupon_usd ?? 0) : null,
   };
 }
 
@@ -78,15 +76,11 @@ export const DRAFT_MESSAGES = {
   sumWithCouponMismatch: "Inicial + Cupón de cuota inicial + Monto financiado no cuadra con el total",
 } as const;
 
-export function parseAmount(
-  rawValue: string,
-  invalidMessage: string = DRAFT_MESSAGES.invalidAmount,
-): ParsedDecimalAmount {
-  return parseDecimalAmount(rawValue, {
-    required: DRAFT_MESSAGES.required,
-    invalid: invalidMessage,
-    tooManyDecimals: DRAFT_MESSAGES.tooManyDecimals,
-  });
+export function parseAmountCents(value: number | null): { cents: number } | { error: string } {
+  if (value === null) return { error: DRAFT_MESSAGES.required };
+  if (!Number.isFinite(value)) return { error: DRAFT_MESSAGES.invalidAmount };
+  if (!hasAtMostDecimals(value, 2)) return { error: DRAFT_MESSAGES.tooManyDecimals };
+  return { cents: toCents(value) };
 }
 
 function validateText(rawValue: string): string | null {
@@ -114,9 +108,9 @@ export function calculateInitialCouponFromDraft({
   paidTodayUsd,
   totalUsd,
 }: CasheaOrderDraft): number | null {
-  const coupon = parseAmount(couponUsd);
-  const paid = parseAmount(paidTodayUsd);
-  const total = parseAmount(totalUsd);
+  const coupon = parseAmountCents(couponUsd);
+  const paid = parseAmountCents(paidTodayUsd);
+  const total = parseAmountCents(totalUsd);
   if (!("cents" in coupon) || !("cents" in paid) || !("cents" in total)) return null;
 
   return calculateInitialCouponUsd(
@@ -139,22 +133,25 @@ export function calculateRemainingFinancedUsd(
   return financedCents >= minimumCents ? fromCents(financedCents) : null;
 }
 
-export function calculateFinancedUsd(totalUsd: string, paidTodayUsd: string, initialCouponUsd = ""): string | null {
-  const total = parseAmount(totalUsd);
-  const paidToday = parseAmount(paidTodayUsd);
+export function calculateFinancedUsd(
+  totalUsd: number | null,
+  paidTodayUsd: number | null,
+  initialCouponUsd: number | null = null,
+): number | null {
+  const total = parseAmountCents(totalUsd);
+  const paidToday = parseAmountCents(paidTodayUsd);
   if (!("cents" in total) || !("cents" in paidToday)) return null;
 
   let initialCoupon = 0;
-  if (initialCouponUsd.trim() !== "") {
-    const parsed = parseAmount(initialCouponUsd);
+  if (initialCouponUsd !== null) {
+    const parsed = parseAmountCents(initialCouponUsd);
     if (!("cents" in parsed)) return null;
     initialCoupon = fromCents(parsed.cents);
   }
 
-  const remaining = calculateRemainingFinancedUsd(fromCents(total.cents), fromCents(paidToday.cents), initialCoupon, {
+  return calculateRemainingFinancedUsd(fromCents(total.cents), fromCents(paidToday.cents), initialCoupon, {
     allowZero: true,
   });
-  return remaining === null ? null : formatDraftAmount(remaining);
 }
 
 export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: number | null): CasheaOrderEvaluation {
@@ -166,14 +163,13 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
   const invoiceNumberError = validateText(draft.invoiceNumber);
   if (invoiceNumberError) fieldErrors.invoiceNumber = invoiceNumberError;
 
-  const total = parseAmount(draft.totalUsd);
-  const paidToday = parseAmount(draft.paidTodayUsd);
-  const financed = parseAmount(draft.financedUsd);
-  const rawCoupon = draft.couponUsd.trim();
-  const coupon = rawCoupon === "" ? { cents: 0 } : parseAmount(rawCoupon);
-  const rawInitialCoupon = draft.initialCouponUsd.trim();
+  const total = parseAmountCents(draft.totalUsd);
+  const paidToday = parseAmountCents(draft.paidTodayUsd);
+  const financed = parseAmountCents(draft.financedUsd);
+  const coupon = draft.couponUsd === null ? { cents: 0 } : parseAmountCents(draft.couponUsd);
   const hasCoupon = "cents" in coupon && coupon.cents > 0;
-  const initialCoupon = rawInitialCoupon === "" && !hasCoupon ? { cents: 0 } : parseAmount(rawInitialCoupon);
+  const initialCoupon =
+    draft.initialCouponUsd === null && !hasCoupon ? { cents: 0 } : parseAmountCents(draft.initialCouponUsd);
 
   if ("error" in total) fieldErrors.totalUsd = total.error;
   else if (total.cents <= 0) fieldErrors.totalUsd = DRAFT_MESSAGES.mustBePositive;

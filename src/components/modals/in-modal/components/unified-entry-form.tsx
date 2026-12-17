@@ -22,6 +22,20 @@ type UnifiedEntryFormProps = {
   onAddPendingBatchItem: (item: BatchItem) => void;
 };
 
+type UnifiedEntryDraft = {
+  selectedProductId: string;
+  description: string;
+  priceUsd: number | null;
+  quantityOrInitialStock: number | null;
+};
+
+const EMPTY_ENTRY_DRAFT: UnifiedEntryDraft = {
+  selectedProductId: "",
+  description: "",
+  priceUsd: null,
+  quantityOrInitialStock: null,
+};
+
 export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: UnifiedEntryFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const canEditExistingProduct = useCan("products.manage");
@@ -34,13 +48,10 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
   const isExistingMode = selectedProduct !== null;
 
   const form = useAppForm({
-    defaultValues: {
-      selectedProductId: "",
-      description: "",
-      priceUsd: 0,
-      quantityOrInitialStock: 0,
-    },
+    defaultValues: EMPTY_ENTRY_DRAFT,
     onSubmit: async ({ value }) => {
+      if (value.quantityOrInitialStock === null) return;
+
       if (isExistingMode) {
         const isDuplicate = pendingBatchItems.some(
           (item) => item.kind === "existing" && item.productId === value.selectedProductId,
@@ -56,7 +67,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
         if (!product) return;
 
         const canApplyAttributeEdits = canEditExistingProduct && isUnlocked;
-        const editedPrice = canApplyAttributeEdits ? value.priceUsd : undefined;
+        const editedPrice = canApplyAttributeEdits && value.priceUsd !== null ? value.priceUsd : undefined;
         const hasPriceChange = editedPrice != null && editedPrice !== product.price_usd;
 
         const item: ExistingBatchItem = {
@@ -77,6 +88,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
           toast.error("Ingresa un código de producto.");
           return;
         }
+        if (value.priceUsd === null) return;
 
         const item: NewBatchItem = {
           tempId: crypto.randomUUID(),
@@ -129,7 +141,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
     setSelectedProduct(null);
     setSearchText("");
     form.setFieldValue("description", "");
-    form.setFieldValue("priceUsd", 0);
+    form.setFieldValue("priceUsd", null);
     setIsUnlocked(false);
   };
 
@@ -201,8 +213,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
             validators={{
               onChange: ({ value }) => {
                 if (isFieldLocked) return undefined;
-                const isEmpty = value === undefined || value === null || String(value) === "";
-                if (isEmpty) return REQUIRED;
+                if (value === null) return REQUIRED;
                 if (value < MIN_PRICE) return INVALID;
                 return undefined;
               },
@@ -212,12 +223,11 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
               <field.NumberField
                 label="Precio en USD"
                 compact
-                step="0.01"
-                min={String(MIN_PRICE)}
+                decimalScale={2}
                 placeholder="0.00"
                 required={!isFieldLocked}
                 disabled={isFieldLocked}
-                className="h-8 text-sm tabular-nums"
+                className="h-8 text-sm"
               />
             )}
           </form.AppField>
@@ -228,8 +238,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
             name="quantityOrInitialStock"
             validators={{
               onChange: ({ value }) => {
-                const isEmpty = value === undefined || value === null || String(value) === "";
-                if (isEmpty) return REQUIRED;
+                if (value === null) return REQUIRED;
                 if (value < MIN_QUANTITY) return MIN_1;
                 return undefined;
               },
@@ -240,11 +249,10 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
                 label="Cantidad a ingresar"
                 compact
                 hideErrorMessage
-                min={String(MIN_QUANTITY)}
-                step="1"
+                decimalScale={0}
                 placeholder="0"
                 required
-                className="h-8 text-sm tabular-nums"
+                className="h-8 text-sm"
               />
             )}
           </form.AppField>

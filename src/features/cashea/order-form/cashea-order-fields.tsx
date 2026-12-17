@@ -19,11 +19,10 @@ const TEXT_INPUT_PROPS = { compact: true, autoComplete: "off", className: "h-8 t
 const AMOUNT_INPUT_PROPS = {
   compact: true,
   leftAddon: "$",
-  inputMode: "decimal",
-  autoComplete: "off",
+  decimalScale: 2,
   placeholder: "0.00",
   groupClassName: "h-8",
-  className: "text-sm tabular-nums",
+  className: "text-sm",
 } as const;
 
 export function CasheaOrderFields({ orderForm, disabled = false, editableCoupon = false }: CasheaOrderFieldsProps) {
@@ -81,10 +80,10 @@ export function CasheaOrderFields({ orderForm, disabled = false, editableCoupon 
         <div className={cn("min-w-0 @2xl:col-span-1", !showCouponField && "col-span-2")}>
           <form.AppField {...fieldOptions("totalUsd")}>
             {(field) => (
-              <field.TextFieldGroup
+              <field.NumberField
                 label="Total de la orden"
                 {...AMOUNT_INPUT_PROPS}
-                className="text-sm font-semibold tabular-nums"
+                className="text-sm font-semibold"
                 aria-describedby={showCouponBadge ? couponBadgeId : undefined}
                 rightAddon={
                   showCouponBadge ? (
@@ -119,7 +118,7 @@ export function CasheaOrderFields({ orderForm, disabled = false, editableCoupon 
           <div className="min-w-0">
             <form.AppField {...fieldOptions("couponUsd")}>
               {(field) => (
-                <field.TextFieldGroup
+                <field.NumberField
                   label="Cupón aplicado"
                   {...AMOUNT_INPUT_PROPS}
                   ref={focusWhenMounted("field")}
@@ -145,20 +144,14 @@ export function CasheaOrderFields({ orderForm, disabled = false, editableCoupon 
 
         <div className="min-w-0">
           <form.AppField {...fieldOptions("paidTodayUsd")}>
-            {(field) => (
-              <field.TextFieldGroup
-                label="Inicial"
-                {...AMOUNT_INPUT_PROPS}
-                className="text-sm font-semibold tabular-nums"
-              />
-            )}
+            {(field) => <field.NumberField label="Inicial" {...AMOUNT_INPUT_PROPS} className="text-sm font-semibold" />}
           </form.AppField>
         </div>
 
         <div className="min-w-0">
           <form.AppField {...fieldOptions("financedUsd")}>
             {(field) => (
-              <field.TextFieldGroup
+              <field.NumberField
                 label="Monto financiado"
                 {...AMOUNT_INPUT_PROPS}
                 ref={financedInputRef}

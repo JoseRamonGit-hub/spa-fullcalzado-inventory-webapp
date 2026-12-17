@@ -366,14 +366,14 @@ describe("ReconcileCasheaReportPage", () => {
     expect(await screen.findByText("Órdenes con diferencia menor · 1")).toBeInTheDocument();
     expect(screen.getByText("Diferencia +$0.04")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continuar al depósito" }));
-    fireEvent.change(screen.getByLabelText("Bolívares recibidos"), { target: { value: "5596,80" } });
+    fireEvent.change(screen.getByLabelText("Bolívares recibidos"), { target: { value: "5596.80" } });
     fireEvent.click(screen.getByText(/Tasa aplicada y referencia/));
     fireEvent.change(screen.getByLabelText("Tasa aplicada"), { target: { value: "40" } });
     fireEvent.change(screen.getByLabelText("Referencia"), { target: { value: "DEP-123" } });
     fireEvent.click(screen.getByRole("button", { name: "Volver a conciliación" }));
     expectReportStep("Conciliación", 1);
     fireEvent.click(screen.getByRole("button", { name: "Continuar al depósito" }));
-    expect(screen.getByLabelText("Bolívares recibidos")).toHaveValue("5596,80");
+    expect(screen.getByLabelText("Bolívares recibidos")).toHaveValue("5,596.8");
     expect(screen.getByLabelText("Tasa aplicada")).toHaveValue("40");
     expect(screen.getByLabelText("Referencia")).toHaveValue("DEP-123");
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
@@ -427,7 +427,7 @@ describe("ReconcileCasheaReportPage", () => {
     const submitButton = screen.getByRole("button", { name: "Registrar depósitos" });
     expect(screen.getByText("2.121,60 Bs.")).toBeInTheDocument();
     expect(screen.getByText("3.475,20 Bs.")).toBeInTheDocument();
-    fireEvent.change(receivedInput, { target: { value: "0,01" } });
+    fireEvent.change(receivedInput, { target: { value: "0.01" } });
     expect(submitButton).toBeDisabled();
     expect(screen.getByText(/al menos 0,01 Bs. por negocio/)).toBeInTheDocument();
     fireEvent.change(receivedInput, { target: { value: "5596.80" } });

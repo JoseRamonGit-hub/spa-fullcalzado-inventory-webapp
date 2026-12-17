@@ -1,14 +1,14 @@
 import type { CasheaDepositInput, CasheaOrder } from "@/types";
 import { isCalendarDate } from "@/utils/formatters";
-import { fromCents, toCents } from "@/utils/money";
+import { fromCents, hasAtMostDecimals, toCents } from "@/utils/money";
 import { summarizePendingCasheaOrders, type SummableCasheaOrder } from "../data/cashea-receivables";
-import { DRAFT_MESSAGES, parseAmount } from "../order-form/cashea-order-draft";
+import { DRAFT_MESSAGES, parseAmountCents } from "../order-form/cashea-order-draft";
 
 export type CasheaDepositDraft = {
-  receivedVes: string;
+  receivedVes: number | null;
   depositDate: string;
   reference: string;
-  appliedRate: string;
+  appliedRate: number | null;
 };
 
 export type CasheaDepositPreview = {
@@ -34,22 +34,19 @@ export const CASHEA_DEPOSIT_REGISTER_ERROR_MESSAGE =
 export const CASHEA_VES_INPUT_PROPS = {
   compact: true,
   leftAddon: "Bs.",
-  inputMode: "decimal",
-  autoComplete: "off",
-  className: "text-sm tabular-nums",
+  className: "text-sm",
 } as const;
 
 export function createCasheaDepositDraft(today: string): CasheaDepositDraft {
-  return { receivedVes: "", depositDate: today, reference: "", appliedRate: "" };
+  return { receivedVes: null, depositDate: today, reference: "", appliedRate: null };
 }
 
-function parseRate(rawValue: string): { rate: number } | { error: string } | null {
-  const value = rawValue.trim();
-  if (value === "") return null;
-  if (!/^\d+(?:[.,]\d{1,4})?$/.test(value)) return { error: "Tasa inválida, máximo cuatro decimales" };
-
-  const rate = Number(value.replace(",", "."));
-  return rate > 0 ? { rate } : { error: DRAFT_MESSAGES.mustBePositive };
+function validateRate(value: number | null): { rate: number } | { error: string } | null {
+  if (value === null) return null;
+  if (!Number.isFinite(value) || !hasAtMostDecimals(value, 4)) {
+    return { error: "Tasa inválida, máximo cuatro decimales" };
+  }
+  return value > 0 ? { rate: value } : { error: DRAFT_MESSAGES.mustBePositive };
 }
 
 export function evaluateCasheaDepositDraft(
@@ -60,7 +57,7 @@ export function evaluateCasheaDepositDraft(
 ): CasheaDepositEvaluation {
   const fieldErrors: CasheaDepositEvaluation["fieldErrors"] = {};
 
-  const received = parseAmount(draft.receivedVes);
+  const received = parseAmountCents(draft.receivedVes);
   if ("error" in received) fieldErrors.receivedVes = received.error;
   else if (received.cents <= 0) fieldErrors.receivedVes = DRAFT_MESSAGES.mustBePositive;
 
@@ -68,7 +65,7 @@ export function evaluateCasheaDepositDraft(
   if (!isCalendarDate(depositDate)) fieldErrors.depositDate = "Fecha inválida";
   else if (depositDate > today) fieldErrors.depositDate = "No puede ser una fecha futura";
 
-  const appliedRate = parseRate(draft.appliedRate);
+  const appliedRate = validateRate(draft.appliedRate);
   if (appliedRate && "error" in appliedRate) fieldErrors.appliedRate = appliedRate.error;
 
   const expectedNetUsd = options?.expectedNetUsdOverride ?? summarizePendingCasheaOrders(orders).expected_net_usd;

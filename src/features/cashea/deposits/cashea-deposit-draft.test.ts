@@ -39,7 +39,7 @@ function evaluate(overrides: Partial<CasheaDepositDraft> = {}, orders = ORDERS) 
   return evaluateCasheaDepositDraft(
     {
       ...createCasheaDepositDraft(TODAY),
-      receivedVes: "2427.20",
+      receivedVes: 2427.2,
       ...overrides,
     },
     orders,
@@ -49,7 +49,7 @@ function evaluate(overrides: Partial<CasheaDepositDraft> = {}, orders = ORDERS) 
 
 describe("evaluateCasheaDepositDraft", () => {
   it("calcula neto esperado agrupado por tasas, tasa implícita, equivalente en USD y diferencia", () => {
-    const result = evaluate({ receivedVes: "2427.20", appliedRate: "40", reference: "  REF-100  " });
+    const result = evaluate({ receivedVes: 2427.2, appliedRate: 40, reference: "  REF-100  " });
 
     expect(result.fieldErrors).toEqual({});
     expect(result.preview).toEqual({
@@ -70,22 +70,22 @@ describe("evaluateCasheaDepositDraft", () => {
   });
 
   it("no marca discrepancia con diferencias menores a $0.05 y sí a partir de $0.05 en cualquier sentido", () => {
-    const withinTolerance = evaluate({ receivedVes: "2425.60", appliedRate: "40" });
+    const withinTolerance = evaluate({ receivedVes: 2425.6, appliedRate: 40 });
     expect(withinTolerance.preview.differenceUsd).toBe(0.04);
     expect(withinTolerance.preview.hasDiscrepancy).toBe(false);
 
-    const receivedLess = evaluate({ receivedVes: "2425.20", appliedRate: "40" });
+    const receivedLess = evaluate({ receivedVes: 2425.2, appliedRate: 40 });
     expect(receivedLess.preview.differenceUsd).toBe(0.05);
     expect(receivedLess.preview.hasDiscrepancy).toBe(true);
 
-    const receivedMore = evaluate({ receivedVes: "2429.20", appliedRate: "40" });
+    const receivedMore = evaluate({ receivedVes: 2429.2, appliedRate: 40 });
     expect(receivedMore.preview.differenceUsd).toBe(-0.05);
     expect(receivedMore.preview.hasDiscrepancy).toBe(true);
   });
 
   it("deja tasa implícita en null cuando el neto esperado es cero o negativo y permite registrar el depósito", () => {
     const tinyOrder = makeDepositOrder("order-neg", 100, 1, 0);
-    const result = evaluate({ receivedVes: "40", reference: "   " }, [tinyOrder]);
+    const result = evaluate({ receivedVes: 40, reference: "   " }, [tinyOrder]);
 
     expect(result.fieldErrors).toEqual({});
     expect(result.preview.expectedNetUsd).toBeLessThanOrEqual(0);
@@ -100,11 +100,11 @@ describe("evaluateCasheaDepositDraft", () => {
   });
 
   it("rechaza bolívares vacíos, menores o iguales a cero o con más de dos decimales", () => {
-    expect(evaluate({ receivedVes: "" }).fieldErrors.receivedVes).toBe("Campo obligatorio");
-    expect(evaluate({ receivedVes: "0" }).fieldErrors.receivedVes).toBe("Debe ser mayor a 0");
-    expect(evaluate({ receivedVes: "-10" }).fieldErrors.receivedVes).toBe("Debe ser mayor a 0");
-    expect(evaluate({ receivedVes: "10.123" }).fieldErrors.receivedVes).toBe("Máximo dos decimales");
-    expect(evaluate({ receivedVes: "10.123" }).deposit).toBeNull();
+    expect(evaluate({ receivedVes: null }).fieldErrors.receivedVes).toBe("Campo obligatorio");
+    expect(evaluate({ receivedVes: 0 }).fieldErrors.receivedVes).toBe("Debe ser mayor a 0");
+    expect(evaluate({ receivedVes: -10 }).fieldErrors.receivedVes).toBe("Debe ser mayor a 0");
+    expect(evaluate({ receivedVes: 10.123 }).fieldErrors.receivedVes).toBe("Máximo dos decimales");
+    expect(evaluate({ receivedVes: 10.123 }).deposit).toBeNull();
   });
 
   it("rechaza fechas inválidas o futuras", () => {
@@ -114,12 +114,10 @@ describe("evaluateCasheaDepositDraft", () => {
   });
 
   it("valida la tasa aplicada opcional con hasta cuatro decimales y mayor a cero", () => {
-    expect(evaluate({ appliedRate: "40,1234" }).deposit?.appliedRate).toBe(40.1234);
-    expect(evaluate({ appliedRate: "0" }).fieldErrors.appliedRate).toBe("Debe ser mayor a 0");
-    expect(evaluate({ appliedRate: "40.12345" }).fieldErrors.appliedRate).toBe(
-      "Tasa inválida, máximo cuatro decimales",
-    );
-    expect(evaluate({ appliedRate: "abc" }).deposit).toBeNull();
+    expect(evaluate({ appliedRate: 40.1234 }).deposit?.appliedRate).toBe(40.1234);
+    expect(evaluate({ appliedRate: 0 }).fieldErrors.appliedRate).toBe("Debe ser mayor a 0");
+    expect(evaluate({ appliedRate: 40.12345 }).fieldErrors.appliedRate).toBe("Tasa inválida, máximo cuatro decimales");
+    expect(evaluate({ appliedRate: Number.NaN }).deposit).toBeNull();
   });
 
   it("no construye depósito si no hay órdenes seleccionadas", () => {

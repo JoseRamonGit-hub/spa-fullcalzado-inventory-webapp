@@ -20,17 +20,24 @@ type ProductSaleFormProps = {
   onAddPendingSaleLine: (saleLine: PendingSaleLine) => void;
 };
 
+type ProductSaleDraft = {
+  productId: string;
+  quantity: number | null;
+};
+
+const EMPTY_SALE_DRAFT: ProductSaleDraft = {
+  productId: "",
+  quantity: null,
+};
+
 export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductSaleFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const { getProductById } = useProductLookup();
 
   const saleForm = useAppForm({
-    defaultValues: {
-      productId: "",
-      quantity: 0,
-    },
+    defaultValues: EMPTY_SALE_DRAFT,
     onSubmit: async ({ value }) => {
-      if (!exchangeRate.isReady) return;
+      if (!exchangeRate.isReady || value.quantity === null) return;
 
       const product = getProductById(value.productId);
       if (!product) return;
@@ -61,12 +68,12 @@ export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductS
   };
 
   const handleAfterProductSelection = () => {
-    saleForm.setFieldValue("quantity", 0);
+    saleForm.setFieldValue("quantity", null);
     focusFirstNumberInput(formRef.current);
   };
 
   const handleProductClear = () => {
-    saleForm.setFieldValue("quantity", 0);
+    saleForm.setFieldValue("quantity", null);
   };
 
   return (
@@ -116,13 +123,11 @@ export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductS
                       label="Cantidad"
                       compact
                       hideErrorMessage
-                      min={String(MINIMUM_PRODUCT_QUANTITY)}
-                      max={selectedProduct?.stock}
-                      step="1"
+                      decimalScale={0}
                       placeholder={productId ? "0" : "Selecciona"}
                       disabled={!productId}
                       required
-                      className="h-8 text-sm tabular-nums"
+                      className="h-8 text-sm"
                     />
                   )}
                 </saleForm.AppField>

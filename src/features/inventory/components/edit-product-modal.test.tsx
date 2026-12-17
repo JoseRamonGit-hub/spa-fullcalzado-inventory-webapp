@@ -119,4 +119,19 @@ describe("EditProductModal", () => {
     expect(screen.getByRole("button", { name: "Volver a editar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeInTheDocument();
   });
+
+  it("formats thousands with comma and decimals with dot in Precio USD", async () => {
+    render(<EditProductModal open onOpenChange={vi.fn()} product={product} />);
+
+    const priceInput = screen.getByLabelText("Precio USD");
+    fireEvent.change(priceInput, { target: { value: "10000.81" } });
+    expect(priceInput).toHaveValue("10,000.81");
+
+    const reviewButton = screen.getByRole("button", { name: "Revisar cambios" });
+    await waitFor(() => expect(reviewButton).toBeEnabled());
+    fireEvent.click(reviewButton);
+
+    const confirmation = await screen.findByLabelText("Confirmar cambios del producto");
+    expect(confirmation).toHaveTextContent("$10,000.81");
+  });
 });

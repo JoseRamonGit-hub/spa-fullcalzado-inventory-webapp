@@ -67,9 +67,9 @@ describe("PasteCasheaSummaryButton", () => {
 
     expect(screen.getByLabelText("N° de orden")).toHaveValue("6400685");
     expect(screen.getByLabelText("N° de factura")).toHaveValue("551-000738");
-    expect(screen.getByLabelText("Total de la orden")).toHaveValue("185.60");
-    expect(screen.getByLabelText("Inicial")).toHaveValue("92.80");
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("92.80");
+    expect(screen.getByLabelText("Total de la orden")).toHaveValue("185.6");
+    expect(screen.getByLabelText("Inicial")).toHaveValue("92.8");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("92.8");
   });
 
   it("avisa si los montos pegados no cuadran y recalcula el financiado al editar el total", async () => {
@@ -79,12 +79,12 @@ describe("PasteCasheaSummaryButton", () => {
 
     const financed = screen.getByLabelText("Monto financiado");
     expect(financed).toBeDisabled();
-    expect(financed).toHaveValue("50.00");
+    expect(financed).toHaveValue("50");
     expect(screen.getByRole("alert")).toHaveTextContent("Faltan $10.00");
     expect(screen.queryByText(/menor que la venta/)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "110" } });
-    expect(financed).toHaveValue("70.00");
+    expect(financed).toHaveValue("70");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText(/menor que la venta/)).toBeInTheDocument();
   });
@@ -94,10 +94,10 @@ describe("PasteCasheaSummaryButton", () => {
     await pasteSummary(COUPON_DETAIL);
 
     const total = screen.getByLabelText("Total de la orden");
-    expect(total).toHaveValue("89.00");
+    expect(total).toHaveValue("89");
     expect(total).toHaveAccessibleDescription("Cupón -$10.00");
-    expect(screen.getByLabelText("Inicial")).toHaveValue("31.60");
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByLabelText("Inicial")).toHaveValue("31.6");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.4");
     expect(screen.queryByLabelText(/cupón/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Agregar cupón" })).not.toBeInTheDocument();
     expect(screen.getByTestId("valid-order")).toHaveTextContent('"coupon_usd":10,"initial_coupon_usd":4');
@@ -119,9 +119,9 @@ describe("PasteCasheaSummaryButton", () => {
     render(<PasteSummaryHarness saleTotalUsd={89} editableCoupon />);
     await pasteSummary(COUPON_DETAIL);
 
-    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10.00");
+    expect(screen.getByLabelText("Cupón aplicado")).toHaveValue("10");
     expect(screen.getByLabelText("Total de la orden")).not.toHaveAccessibleDescription();
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.4");
   });
 
   it("combina el cupón y la inicial pegados en fragmentos de la misma orden", async () => {
@@ -131,11 +131,11 @@ describe("PasteCasheaSummaryButton", () => {
       "Detalle de orden #253411102\nPlan de pago de $79.00\nCanal de venta\nBeneficio aplicado\n-$10.00\nDescuento aplicado",
     );
 
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.40");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("53.4");
 
     await pasteSummary("# Orden 253411102 Cobrar hoy $39.50");
 
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("44.50");
+    expect(screen.getByLabelText("Monto financiado")).toHaveValue("44.5");
     expect(screen.getByTestId("valid-order")).toHaveTextContent('"initial_coupon_usd":5');
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -147,7 +147,7 @@ describe("PasteCasheaSummaryButton", () => {
     await pasteSummary("# Orden 6400700 Total $ 120");
     expect(screen.getByLabelText("N° de orden")).toHaveValue("6400700");
     expect(screen.getByLabelText("N° de factura")).toHaveValue("");
-    expect(screen.getByLabelText("Total de la orden")).toHaveValue("120.00");
+    expect(screen.getByLabelText("Total de la orden")).toHaveValue("120");
     expect(screen.getByLabelText("Inicial")).toHaveValue("");
 
     await pasteSummary(DEBE_PAGAR);
