@@ -4,20 +4,21 @@ import { ArrowLeft, PackageSearch, RotateCcw } from "lucide-react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { useExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
-import { useProductDetail } from "@/features/inventory/hooks/useProductQueries";
-import { EditProductModal } from "@/features/inventory/components/edit-product-modal";
-import { AdjustProductStockModal } from "@/features/inventory/components/adjust-product-stock-modal";
-import { ToggleStatusModal } from "@/features/inventory/components/toggle-status-modal";
-import { MobileActionDrawer } from "@/features/inventory/components/mobile-action-drawer";
-import { useCan } from "@/features/auth/permissions";
+import { BusinessModuleTitle, useBusinessStore } from "@/features/business";
+import { useExchangeRate } from "@/features/exchange-rates";
+import {
+  useProductDetail,
+  EditProductModal,
+  AdjustProductStockModal,
+  ToggleStatusModal,
+  MobileActionDrawer,
+} from "@/features/inventory";
+import { useCan } from "@/features/auth";
 import { productHistoryColumns } from "./columns";
 import { ProductDetailActions } from "./components/product-detail-actions";
 import { ProductHistoryPeriodFilter } from "./components/product-history-period-filter";
 import { ProductSummary, ProductSummarySkeleton } from "./components/product-summary";
-import { useProductHistory } from "./hooks/useProductHistory";
+import { useProductHistory } from "./hooks/use-product-history";
 import { buildStockSeries } from "./product-detail-presentation";
 import {
   getProductHistoryRange,

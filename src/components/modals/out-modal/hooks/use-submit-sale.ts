@@ -1,6 +1,6 @@
 import { toast } from "sonner";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useCreateSale } from "@/features/transactions/hooks/useTransactionMutations";
+import { useAuthStore } from "@/features/auth";
+import { useCreateSale } from "@/features/transactions";
 import type { PendingSaleLine } from "../types";
 import type { CasheaOrderInput } from "@/types";
 import { getSaleSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";

@@ -1,7 +1,7 @@
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { IterationCcw } from "lucide-react";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
+import { BusinessModuleTitle } from "@/features/business";
 import type { CalendarDateRange, Return } from "@/types";
 import { Constants } from "@/types/supabase";
 import { returnTypeLabels } from "../return-display";

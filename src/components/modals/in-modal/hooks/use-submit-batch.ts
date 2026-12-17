@@ -1,7 +1,7 @@
 import { toast } from "sonner";
-import { useCreateManyProducts } from "@/features/inventory/hooks/useProductMutations";
-import { useCreateManyMovements } from "@/features/movements/hooks/useMovementMutations";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useCreateManyProducts } from "@/features/inventory";
+import { useCreateManyMovements } from "@/features/movements";
+import { useAuthStore } from "@/features/auth";
 import { isExistingBatchItem, isNewBatchItem, type BatchItem } from "../types";
 import { MODAL_SUBMISSION_ERROR_MESSAGES } from "@/components/modals/shared/submission-messages";
 

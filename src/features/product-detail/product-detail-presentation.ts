@@ -1,8 +1,8 @@
-import { getMovementSignedQuantity } from "@/features/movements/movement-presentation";
+import { getMovementSignedQuantity } from "@/features/movements";
 import type { InventoryMovement } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 
-export const LOW_STOCK_THRESHOLD = 3;
+const LOW_STOCK_THRESHOLD = 3;
 
 export type StockLevel = "out" | "low" | "ok";
 

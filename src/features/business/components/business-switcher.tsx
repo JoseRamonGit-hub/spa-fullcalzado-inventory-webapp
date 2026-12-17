@@ -15,7 +15,7 @@ import {
   BusinessTriggerContent,
   type BusinessSwitcherVariant,
 } from "@/features/business/components/business-switcher-parts";
-import { useBusinessSwitcher } from "@/features/business/hooks/useBusinessSwitcher";
+import { useBusinessSwitcher } from "@/features/business/hooks/use-business-switcher";
 import { getBusinessInitials } from "@/features/business/utils/business-display";
 import { getBusinessAccentStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 import { cn } from "@/lib/utils";

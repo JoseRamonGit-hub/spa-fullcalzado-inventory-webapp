@@ -64,6 +64,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Reject committed scratch or PR assets
+        run: |
+          files="$(git ls-files .github/pr-assets prototypes audit .playwright-cli)"
+          if test -n "$files"; then
+            printf 'Temporary artifacts or PR assets must not be committed:\n%s\n' "$files" >&2
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 24

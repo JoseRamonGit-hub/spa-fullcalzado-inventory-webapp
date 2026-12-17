@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/drawer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
-import { ActiveBusinessContext } from "@/features/business/components/active-business-context";
+import { ActiveBusinessContext } from "@/features/business";
 import type { ReactNode } from "react";
 
 type ResponsiveAlertModalProps = {

@@ -1,17 +1,18 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardPage } from "./page";
-import { useDashboardMetrics } from "./hooks/useDashboardMetrics";
+import { useDashboardMetrics } from "./hooks/use-dashboard-metrics";
 
 const navigate = vi.fn();
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 
-vi.mock("./hooks/useDashboardMetrics", () => ({
+vi.mock("./hooks/use-dashboard-metrics", () => ({
   useDashboardMetrics: vi.fn(),
 }));
 
-vi.mock("@/features/business/components/business-module-title", () => ({
+vi.mock("@/features/business", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/business")>()),
   BusinessModuleTitle: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
 

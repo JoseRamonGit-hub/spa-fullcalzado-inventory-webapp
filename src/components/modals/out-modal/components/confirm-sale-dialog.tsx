@@ -4,10 +4,13 @@ import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import { SaleSummaryCard } from "@/components/modals/shared/sale-summary";
 import { getSaleSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
-import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
-import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
-import { CasheaCouponBadge, CasheaOrderNumber } from "@/features/cashea/components/cashea-order-primitives";
-import { CasheaTotalMismatchNotice } from "@/features/cashea/components/cashea-total-mismatch-notice";
+import {
+  getCasheaReceivableUsd,
+  CasheaLogoIcon,
+  CasheaCouponBadge,
+  CasheaOrderNumber,
+  CasheaTotalMismatchNotice,
+} from "@/features/cashea";
 import { cn } from "@/lib/utils";
 import type { CasheaOrderInput } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";

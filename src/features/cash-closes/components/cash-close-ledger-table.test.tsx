@@ -17,7 +17,7 @@ import { CashCloseLedgerTable } from "./cash-close-ledger-table";
 
 vi.unmock("@tanstack/react-router");
 
-vi.mock("../hooks/useCashCloseQueries", () => ({
+vi.mock("../hooks/use-cash-close-queries", () => ({
   useLedgerReturns: () => ({
     data: [
       {
@@ -31,7 +31,8 @@ vi.mock("../hooks/useCashCloseQueries", () => ({
   }),
 }));
 
-vi.mock("@/features/cashea/hooks/useCasheaQueries", () => ({
+vi.mock("@/features/cashea", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/cashea")>()),
   useCasheaOrdersForCashClose: (date: string | undefined) => ({
     data: [
       {

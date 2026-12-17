@@ -4,9 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
-import { useCasheaOrdersForCashClose } from "@/features/cashea/hooks/useCasheaQueries";
-import { returnTypeLabels } from "@/features/returns/return-display";
+import { CasheaLogoIcon, useCasheaOrdersForCashClose } from "@/features/cashea";
+import { returnTypeLabels } from "@/features/returns";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD, formatCurrencyVES, formatInteger } from "@/utils/formatters";
 import {
@@ -19,7 +18,7 @@ import {
   type LedgerLineId,
   type Money,
 } from "../cash-close-ledger";
-import { useLedgerReturns } from "../hooks/useCashCloseQueries";
+import { useLedgerReturns } from "../hooks/use-cash-close-queries";
 
 const MISSING_VALUE = "—";
 // En operativo estrecho (<34rem) la columna de detalle se colapsa a 0px sin usar `hidden`

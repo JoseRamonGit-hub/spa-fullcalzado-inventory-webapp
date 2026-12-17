@@ -3,7 +3,7 @@ import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { useModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
-import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
+import { CasheaLogoIcon } from "@/features/cashea";
 import { usePendingReturn } from "./hooks/use-pending-return";
 import { useSubmitReturn } from "./hooks/use-submit-return";
 import { ProductReturnForm } from "./components/product-return-form";

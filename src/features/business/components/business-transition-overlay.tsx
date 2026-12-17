@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { SportShoe } from "lucide-react";
 import { toast } from "sonner";
-import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
-import { useBusinessTransitionStore } from "@/features/business/store/useBusinessTransitionStore";
+import { useBusinesses } from "@/features/business/hooks/use-business-queries";
+import { useBusinessTransitionStore } from "@/features/business/store/use-business-transition-store";
 import { getBusinessIconStyle, getBusinessTheme } from "@/features/business/utils/business-theme";
 
 const MINIMUM_VISIBLE_TIME = 1000;

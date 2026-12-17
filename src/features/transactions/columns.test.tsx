@@ -10,10 +10,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/ui/data-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import { CasheaPage } from "@/features/cashea/page";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
-import { casheaService } from "@/services/casheaService";
+import { casheaService } from "@/services/cashea-service";
 import type { CasheaOrder, TransactionWithRelations } from "@/types";
 import { columns } from "./columns";
 import { groupSaleRows } from "./sales-display";
@@ -21,7 +21,7 @@ import { groupSaleRows } from "./sales-display";
 vi.unmock("@tanstack/react-router");
 vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
-vi.mock("@/services/casheaService", () => ({
+vi.mock("@/services/cashea-service", () => ({
   casheaService: {
     getOrder: vi.fn(),
     getOrders: vi.fn().mockResolvedValue([]),
@@ -42,7 +42,7 @@ vi.mock("@/services/casheaService", () => ({
   },
 }));
 
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: { getSaleLines: vi.fn().mockResolvedValue([]) },
 }));
 

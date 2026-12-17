@@ -9,14 +9,14 @@ import {
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import { CasheaPage } from "@/features/cashea/page";
 import { TransactionsPage } from "@/features/transactions/page";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
 import { Route as ReturnsRoute } from "@/routes/_app/returns";
 import { Route as TransactionsRoute } from "@/routes/_app/transactions";
-import { casheaService } from "@/services/casheaService";
-import { transactionsService } from "@/services/transactionsService";
+import { casheaService } from "@/services/cashea-service";
+import { transactionsService } from "@/services/transactions-service";
 import type { CasheaOrder, ReturnWithRelations, TransactionWithRelations } from "@/types";
 import { ReturnsPage } from "./page";
 
@@ -32,10 +32,10 @@ vi.mock("@/lib/supabase", async () => {
     }),
   };
 });
-vi.mock("@/services/casheaService", () => ({
+vi.mock("@/services/cashea-service", () => ({
   casheaService: { getOrder: vi.fn(), getOrderCounts: vi.fn(), getReceivableSummary: vi.fn() },
 }));
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: { getAll: vi.fn(), getSummary: vi.fn(), getSaleLines: vi.fn() },
 }));
 

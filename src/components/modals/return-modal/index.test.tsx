@@ -2,17 +2,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { ReturnModal } from "./index";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
+import { ReturnModal } from "./";
 
-vi.mock("@/services/exchangeRatesService", () => ({
+vi.mock("@/services/exchange-rates-service", () => ({
   exchangeRatesService: {
     getCurrent: vi.fn().mockResolvedValue({ rate: 90 }),
   },
 }));
 
-vi.mock("@/services/productsService", () => ({
+vi.mock("@/services/products-service", () => ({
   productsService: {
     getAll: vi.fn().mockResolvedValue([]),
   },

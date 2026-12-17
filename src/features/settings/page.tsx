@@ -1,8 +1,7 @@
-import { can } from "@/features/auth/permissions";
+import { can, useAuthStore } from "@/features/auth";
 import { Badge } from "@/components/ui/badge";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
-import { getUserRoleLabel } from "@/features/users/utils/user-labels";
+import { BusinessModuleTitle } from "@/features/business";
+import { getUserRoleLabel } from "@/features/users";
 import { CasheaSettingsSection } from "./components/cashea-settings-section";
 import { ExchangeRateSection } from "./components/exchange-rate-section";
 import { SettingsGroup, SettingsRow } from "./components/settings-group";

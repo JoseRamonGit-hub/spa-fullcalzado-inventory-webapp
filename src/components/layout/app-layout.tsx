@@ -7,14 +7,16 @@ import { BottomBar } from "@/components/layout/bottom-bar";
 import { OfflineBanner } from "@/components/layout/offline-banner";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { BusinessTransitionOverlay } from "@/features/business/components/business-transition-overlay";
-import { useBusinessDocumentTitle } from "@/features/business/hooks/useBusinessDocumentTitle";
-import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { useModalStore } from "@/components/modals/store/useModalStore";
+import { useAuthStore } from "@/features/auth";
+import {
+  BusinessTransitionOverlay,
+  useBusinessDocumentTitle,
+  useBusinesses,
+  useBusinessStore,
+} from "@/features/business";
+import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
-import { useSidebarStore } from "@/components/layout/store/useSidebarStore";
+import { useSidebarStore } from "@/components/layout/store/use-sidebar-store";
 
 const InModal = lazy(() => preloadInModal().then((module) => ({ default: module.InModal })));
 const OutModal = lazy(() => preloadOutModal().then((module) => ({ default: module.OutModal })));

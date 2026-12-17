@@ -1,7 +1,7 @@
 import { ReturnsPage } from "@/features/returns/page";
-import { returnsListQueryOptions } from "@/features/returns/hooks/useReturnQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { queryClient } from "@/lib/queryClient";
+import { returnsListQueryOptions } from "@/features/returns";
+import { useBusinessStore } from "@/features/business";
+import { queryClient } from "@/lib/query-client";
 import { Constants } from "@/types/supabase";
 import { calendarDateRangeSearchFields, resolveCalendarDateRangeSearch } from "@/utils/date-range-search";
 import { createFileRoute } from "@tanstack/react-router";

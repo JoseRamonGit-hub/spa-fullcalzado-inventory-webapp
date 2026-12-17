@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Package, X } from "lucide-react";
-import { useProducts } from "@/features/inventory/hooks/useProductQueries";
+import { useProducts } from "@/features/inventory";
 import { cn } from "@/lib/utils";
-import type { Product } from "@/types/index";
+import type { Product } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { Button } from "@/components/ui/button";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";

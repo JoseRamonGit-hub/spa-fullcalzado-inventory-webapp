@@ -1,0 +1,170 @@
+import type { Business, CalendarDateRange } from "./core";
+import type { PricedProductLineInput, Transaction } from "./sales";
+import type { Database, Tables } from "./supabase";
+
+export type CasheaDepositAudit = Partial<
+  Pick<Tables<"cashea_deposits">, "original_net_usd" | "expected_net_usd" | "report_adjustments" | "adjustment_note">
+> & {
+  operator?: Pick<Tables<"users">, "fullname"> | null;
+};
+
+export type CasheaOrder = Tables<"cashea_orders"> & {
+  deposit?:
+    | (CasheaDepositAudit & {
+        orders?: { count: number }[];
+        report_business_id: string | null;
+        report_business: Pick<Business, "name"> | null;
+      })
+    | null;
+};
+
+export type CasheaDeposit = Tables<"cashea_deposits">;
+
+export type CasheaOrderDetail = CasheaOrder & {
+  activity?: {
+    adjustments: Pick<Tables<"cashea_order_adjustments">, "id" | "created_at" | "note">[];
+    depositReversals: (Pick<Tables<"cashea_order_deposit_reversals">, "deposit_id" | "collected_at"> & {
+      deposit: (CasheaDepositAudit & Pick<CasheaDeposit, "reverted_at" | "revert_note">) | null;
+    })[];
+  };
+};
+
+export type CasheaCashCloseOrder = CasheaOrder & {
+  sale: {
+    transactions: Pick<Transaction, "quantity" | "total_usd" | "total_ves">[];
+  } | null;
+};
+
+export type CasheaOrderStatus = Database["public"]["Enums"]["cashea_order_status"];
+export type CasheaStatusFilter = CasheaOrderStatus | "all";
+export type CasheaOrderStatusCounts = Record<CasheaStatusFilter, number>;
+export type CasheaVoidReason = Database["public"]["Enums"]["cashea_void_reason"];
+export type CasheaCollectionStatus = Database["public"]["Functions"]["get_cashea_collection_status"]["Returns"][number];
+
+export type CasheaReceivableSummary = Omit<
+  Database["public"]["Functions"]["get_cashea_receivable_summary"]["Returns"][number],
+  "oldest_sale_date"
+> & {
+  oldest_sale_date: string | null;
+};
+
+export type CasheaOrdersFilter = CalendarDateRange & {
+  status: CasheaOrderStatus | null;
+};
+
+export type CasheaOrderInput = {
+  coupon_usd?: number;
+  initial_coupon_usd?: number;
+  order_number: string;
+  invoice_number: string;
+  total_usd: number;
+  paid_today_usd: number;
+  financed_usd: number;
+};
+
+export type CasheaOrderVoid = {
+  orderId: string;
+  reason: CasheaVoidReason;
+  note: string;
+};
+
+export type CasheaDepositInput = {
+  orderIds: string[];
+  receivedVes: number;
+  depositDate: string;
+  appliedRate: number | null;
+  reference: string | null;
+};
+
+export type CasheaAdjustmentKey =
+  | "iva_withheld"
+  | "prior_cancellations"
+  | "service_refund"
+  | "bank_errors"
+  | "coupon_reversal";
+export type CasheaAdjustments = Partial<Record<CasheaAdjustmentKey, number>>;
+
+export type CasheaDepositBusinessEntry = {
+  originalNetUsd?: number;
+  adjustments?: CasheaAdjustments;
+  businessId: string;
+  orderIds: string[];
+  receivedVes: number;
+};
+
+export type CasheaDepositsAcrossBusinessesInput = {
+  adjustments?: CasheaAdjustments;
+  adjustmentNote?: string;
+  reportBusinessId: string;
+  entries: CasheaDepositBusinessEntry[];
+  totalReceivedVes: number;
+  depositDate: string;
+  appliedRate: number | null;
+  reference: string | null;
+};
+
+export type CasheaDepositAcrossBusinessesResult = {
+  business_id: string;
+  deposit_id: string;
+};
+
+export type CasheaReconciliationOrdersFilter = {
+  orderNumbers: readonly string[];
+  from: string;
+  to: string;
+};
+
+export type CasheaDepositReversal = {
+  depositId: string;
+  note: string;
+};
+
+export type CasheaDepositWithOrders = CasheaDeposit & {
+  cashea_orders: Pick<CasheaOrder, "order_number">[];
+};
+
+export type CasheaOrderAdjustment = {
+  orderId: string;
+  order: CasheaOrderInput;
+  note: string;
+};
+
+export type CasheaReturnMode = "full_refund" | "replace_cash" | "replace_cashea";
+
+export type CasheaReturnedItemInput = {
+  product_id: string;
+  quantity: number;
+};
+
+export type ProcessCasheaReturnPayload = {
+  orderId: string;
+  mode: CasheaReturnMode;
+  returnedItems: CasheaReturnedItemInput[];
+  exchangeRate: number;
+  note: string;
+  newItems?: PricedProductLineInput[] | null;
+  newCashea?: CasheaOrderInput | null;
+  useOrderTotalCredit?: boolean;
+};
+
+export type ProcessCasheaReturnResult = {
+  return_id: string;
+  replacement_sale_id: string | null;
+  credit_usd: number;
+  credit_ves: number;
+  voided_receivable_usd: number;
+  voided_receivable_ves: number;
+  cash_delta_usd: number;
+  cash_delta_ves: number;
+};
+
+export type CasheaSettings = {
+  serviceFeePct: number;
+  advanceFeePct: number;
+  ivaPct: number;
+  islrPct: number;
+};
+
+export type CasheaSettingsUpdate = CasheaSettings & {
+  applyToPending: boolean;
+};

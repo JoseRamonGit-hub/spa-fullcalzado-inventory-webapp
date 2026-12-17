@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { useSubmitReturn } from "./use-submit-return";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
 import type { ReactNode } from "react";
 import type { User } from "@/types";
@@ -12,11 +12,11 @@ vi.mock("sonner", () => ({
   toast: { promise: vi.fn() },
 }));
 
-vi.mock("@/services/returnsService", () => ({
+vi.mock("@/services/returns-service", () => ({
   returnsService: { processReturn: vi.fn() },
 }));
 
-const { returnsService } = await import("@/services/returnsService");
+const { returnsService } = await import("@/services/returns-service");
 const mockProcessReturn = vi.mocked(returnsService.processReturn);
 
 const mockUser = {

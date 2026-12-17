@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import type { ProductStockAlertType } from "@/types";
-import { useDashboardProductStockAlerts } from "../hooks/useDashboardMetrics";
+import { useDashboardProductStockAlerts } from "../hooks/use-dashboard-metrics";
 import { ProductStockAlertsTable } from "./product-stock-alerts-table";
 
 const ALERT_COPY = {

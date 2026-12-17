@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatProductStagnantDays } from "@/features/inventory/product-stagnation";
+import { formatProductStagnantDays } from "@/features/inventory";
 import type { InventoryMovement } from "@/types";
 import {
   buildStockSeries,

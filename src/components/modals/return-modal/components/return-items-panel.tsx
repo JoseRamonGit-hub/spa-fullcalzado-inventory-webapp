@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { sumCurrencyTotals } from "@/components/modals/shared/currency-totals";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
-import { ReturnMovementBadge } from "./return-movement-badge";
+import { ReturnMovementBadge } from "@/features/returns";
 
 type ReturnItemsPanelProps = {
   returnItems: readonly PendingReturnItem[];

@@ -4,12 +4,12 @@ import { Package, ReceiptText, RefreshCw, TriangleAlert } from "lucide-react";
 import { CashStack } from "@/components/icons/cash-stack";
 import { PackageLow } from "@/components/icons/package-low";
 import { Button } from "@/components/ui/button";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
+import { BusinessModuleTitle } from "@/features/business";
 import { DashboardMetricCard, DashboardMetricCardSkeleton } from "./components/dashboard-metric-card";
 import { SalesPeriodSection } from "./components/sales-period-section";
 import { CasheaReceivableCard } from "./components/cashea-receivable-card";
 import { ProductStockAlertsSection } from "./components/product-stock-alerts-section";
-import { useDashboardMetrics } from "./hooks/useDashboardMetrics";
+import { useDashboardMetrics } from "./hooks/use-dashboard-metrics";
 import { DEFAULT_SALES_PERIOD, type DashboardSalesPeriodSelection } from "./sales-period";
 import { formatCurrencyUSD, formatDateTime, formatInteger } from "@/utils/formatters";
 

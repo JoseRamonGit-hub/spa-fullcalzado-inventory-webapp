@@ -9,14 +9,14 @@ import {
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { businessesService } from "@/services/businessesService";
-import { casheaService } from "@/services/casheaService";
-import { transactionsService } from "@/services/transactionsService";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
+import { businessesService } from "@/services/businesses-service";
+import { casheaService } from "@/services/cashea-service";
+import { transactionsService } from "@/services/transactions-service";
 import type { Business, CasheaOrder } from "@/types";
-import { parseCasheaWeeklyReportWorkbook } from "./parse-cashea-weekly-report";
-import * as reportReader from "./read-cashea-weekly-report-file";
+import { parseCasheaWeeklyReportWorkbook } from "./reconciliation/parse-cashea-weekly-report";
+import * as reportReader from "./reconciliation/read-cashea-weekly-report-file";
 import { ReconcileCasheaReportPage } from "./reconcile-cashea-report-page";
 
 vi.unmock("@tanstack/react-router");
@@ -117,13 +117,13 @@ const parsedTwoOrderReport = parseCasheaWeeklyReportWorkbook([
   },
 ]);
 
-vi.mock("@/services/businessesService", () => ({
+vi.mock("@/services/businesses-service", () => ({
   businessesService: {
     getAccessible: vi.fn(),
   },
 }));
 
-vi.mock("@/services/casheaService", () => ({
+vi.mock("@/services/cashea-service", () => ({
   casheaService: {
     getOrdersForReconciliation: vi.fn(),
     getSaleTotalUsd: vi.fn(),
@@ -133,7 +133,7 @@ vi.mock("@/services/casheaService", () => ({
   },
 }));
 
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: {
     getSaleLines: vi.fn().mockResolvedValue([]),
   },

@@ -13,7 +13,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("@/features/inventory/hooks/useProductMutations", () => ({
+vi.mock("@/features/inventory/hooks/use-product-mutations", () => ({
   useAdjustProductStock: () => ({ isPending: false, mutateAsync }),
 }));
 

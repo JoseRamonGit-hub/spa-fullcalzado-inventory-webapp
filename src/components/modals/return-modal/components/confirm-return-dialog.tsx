@@ -12,7 +12,7 @@ import {
   ModalProductIdentity,
 } from "@/components/modals/shared/modal-ui";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
-import { ReturnMovementBadge } from "./return-movement-badge";
+import { ReturnMovementBadge } from "@/features/returns";
 
 type ConfirmReturnDialogProps = {
   isOpen: boolean;

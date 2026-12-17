@@ -1,6 +1,10 @@
 import type { ReturnWithRelations } from "@/types";
-import { type CashActionLabel, getCasheaCashActions, getCasheaCashDelta } from "@/features/cashea/cashea-return-cash";
-import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
+import {
+  type CashActionLabel,
+  getCasheaCashActions,
+  getCasheaCashDelta,
+  getCasheaReceivableUsd,
+} from "@/features/cashea";
 import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
 
 export const returnTypeLabels = {

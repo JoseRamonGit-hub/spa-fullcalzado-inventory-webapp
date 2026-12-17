@@ -5,13 +5,13 @@ import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { useExchangeRate } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
-import { productsListQueryOptions } from "@/features/inventory/hooks/useProductQueries";
-import { useModalStore } from "@/components/modals/store/useModalStore";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
+import { useExchangeRate } from "@/features/exchange-rates";
+import { productsListQueryOptions } from "@/features/inventory";
+import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient } from "@/lib/query-client";
 import { formatCurrencyVES } from "@/utils/formatters";
 
 const ACTION_BUTTON_CLASS =

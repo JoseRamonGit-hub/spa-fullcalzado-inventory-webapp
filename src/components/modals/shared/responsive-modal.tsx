@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { ActiveBusinessContext } from "@/features/business/components/active-business-context";
+import { ActiveBusinessContext } from "@/features/business";
 
 type ResponsiveModalProps = {
   open: boolean;

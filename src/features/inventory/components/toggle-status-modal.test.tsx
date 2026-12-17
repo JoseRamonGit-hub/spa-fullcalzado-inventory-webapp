@@ -5,7 +5,7 @@ import type { Product } from "@/types";
 
 vi.mock("sonner", () => ({ toast: { promise: vi.fn() } }));
 
-vi.mock("@/features/inventory/hooks/useProductMutations", () => ({
+vi.mock("@/features/inventory/hooks/use-product-mutations", () => ({
   useToggleProductActive: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }));
 

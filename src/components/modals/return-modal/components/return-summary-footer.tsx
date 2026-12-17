@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ModalFooterActionRow, ModalShortcutActionButton } from "@/components/modals/shared/modal-ui";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
-import { useCan } from "@/features/auth/permissions";
+import { useCan } from "@/features/auth";
 import { ConfirmationAmounts } from "@/components/modals/shared/confirmation-amounts";
 import type { ReturnSummary } from "../types";
 import { getReturnPresentation } from "../return-presentation";

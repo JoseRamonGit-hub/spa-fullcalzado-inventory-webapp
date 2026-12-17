@@ -1,4 +1,4 @@
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
+import { useAuthStore } from "@/features/auth";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -10,9 +10,9 @@ import {
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useBusinessStore } from "@/features/business";
 import { Route as TransactionsRoute } from "@/routes/_app/transactions";
-import { transactionsService } from "@/services/transactionsService";
+import { transactionsService } from "@/services/transactions-service";
 import type { SalesSummaryMetrics, TransactionWithRelations } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 import { TransactionsPage } from "./page";
@@ -20,7 +20,7 @@ import { TransactionsPage } from "./page";
 vi.unmock("@tanstack/react-router");
 vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 
-vi.mock("@/services/transactionsService", () => ({
+vi.mock("@/services/transactions-service", () => ({
   transactionsService: {
     getAll: vi.fn(),
     getSummary: vi.fn(),

@@ -1,7 +1,7 @@
 import { InventoryPage } from "@/features/inventory/page";
-import { productsListQueryOptions } from "@/features/inventory/hooks/useProductQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { queryClient } from "@/lib/queryClient";
+import { productsListQueryOptions } from "@/features/inventory";
+import { useBusinessStore } from "@/features/business";
+import { queryClient } from "@/lib/query-client";
 import { calendarDateRangeSearchFields, resolveCalendarDateRangeSearch } from "@/utils/date-range-search";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";

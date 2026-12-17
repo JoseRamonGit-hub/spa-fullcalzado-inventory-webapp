@@ -1,4 +1,4 @@
-import { requireActiveBusinessId } from "@/features/business/store/useBusinessStore";
+import { requireActiveBusinessId } from "@/features/business/store/use-business-store";
 
 export function activeBusinessMutationOptions<TVariables, TData>(
   mutationFn: (businessId: string, variables: TVariables) => Promise<TData>,

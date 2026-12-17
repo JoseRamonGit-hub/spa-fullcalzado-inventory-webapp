@@ -25,7 +25,7 @@ _Inspiración: macOS, Vercel._
 
 ### 2. Etiqueta a la izquierda, control a la derecha
 
-Cada ajuste es una fila con la etiqueta y, si hace falta, una descripción corta (de 3 a 6 palabras) a la izquierda. El control o el valor va a la derecha. En móvil, una fila con un control ancho se apila. Para esto existen `SettingsGroup`, `SettingsRow` y `SettingsGroupFooter`.
+Cada ajuste es una fila con la etiqueta y, si hace falta, una descripción corta (de 3 a 6 palabras) a la izquierda. El control o el valor va a la derecha. En móvil, una fila con un control ancho se apila.
 
 _Inspiración: macOS, iOS._
 
@@ -45,7 +45,7 @@ _Inspiración: el candado de Ajustes de macOS y el modo de edición de iOS._
 
 Ningún texto aparece ni desaparece debajo de un control mientras el usuario escribe.
 
-- Un error de validación se muestra solo con el input en rojo (`aria-invalid`, `hideErrorMessage`), sin mensaje escrito.
+- Un error de validación se muestra solo marcando el campo en rojo, sin mensaje escrito debajo.
 - No hay avisos dinámicos del tipo «Cambia −90 %».
 - La confirmación o el fallo de una acción se comunica con un toast, que no empuja el contenido.
 - Los skeletons ocupan el mismo tamaño que el contenido final.
@@ -60,7 +60,7 @@ _Inspiración: Vercel, macOS._
 
 ### 7. Primero la respuesta principal
 
-Si una vista responde una pregunta («¿cuánto me debe Cashea?»), esa respuesta va arriba como una cifra grande, con dos o tres datos de apoyo al lado. Nada de una fila de métricas en mayúsculas que pesan todas igual.
+Si una vista responde una pregunta principal (por ejemplo, un saldo pendiente o un total del día), esa respuesta va arriba como una cifra grande, con dos o tres datos de apoyo al lado. Nada de una fila de métricas en mayúsculas que pesan todas igual.
 
 _Inspiración: Stripe Saldo, Mercury._
 
@@ -89,22 +89,6 @@ _Inspiración: Linear, Gmail._
 - El color primario (bronce) se reserva para la acción principal y el estado activo.
 
 _Inspiración: Linear y las reglas de DESIGN.md._
-
-## Descartado
-
-Son cosas que ya se probaron y no funcionaron en esta app:
-
-- Volver al diseño anterior de Ajustes.
-- Filas planas apiladas sin tarjetas: les faltaba estructura.
-- Un título de sección a la izquierda con el contenido en una columna a la derecha.
-- Un historial siempre visible.
-- Avisos de antigüedad de un dato.
-- Mensajes de error escritos y avisos que aparecen debajo de los inputs.
-
-## Dónde se aplica
-
-- **Ajustes** (`src/features/settings`): aplica los principios 1 a 6 y 11.
-- **Cuentas por cobrar Cashea**: hay un prototipo que propone los principios 7 a 10, sin implementar. Si se lleva a la app, las tablas operativas mantienen la densidad de DESIGN.md (filas compactas). La tarjeta y el aire extra se reservan para Ajustes y para los paneles de detalle.
 
 ## Antes de entregar una vista nueva
 

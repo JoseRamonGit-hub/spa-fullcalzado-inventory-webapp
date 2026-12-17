@@ -11,7 +11,7 @@ export function RootLayout() {
         <Toaster
           toastOptions={{
             classNames: {
-              success: "[&_[data-icon]]:text-green-600",
+              success: "[&_[data-icon]]:text-success",
             },
           }}
         />

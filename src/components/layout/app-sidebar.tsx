@@ -1,4 +1,4 @@
-import { can } from "@/features/auth/permissions";
+import { can, useLogout, useAuthStore } from "@/features/auth";
 import {
   Sidebar,
   SidebarContent,
@@ -18,9 +18,7 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ChevronRight, LogOut } from "lucide-react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { useLogout } from "@/features/auth/login/hooks/useLogout";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { BusinessSwitcher } from "@/features/business/components/business-switcher";
+import { BusinessSwitcher } from "@/features/business";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { cn } from "@/lib/utils";
 import {
@@ -176,7 +174,7 @@ export function AppSidebar() {
               onClick={() => logout()}
               disabled={isLoggingOut}
               tooltip="Cerrar sesión"
-              className="text-sidebar-foreground/60 hover:bg-red-400/10 hover:text-red-400"
+              className="text-sidebar-foreground/60 hover:bg-destructive/10 hover:text-destructive"
             >
               <LogOut className="size-4" />
               <span>Cerrar sesión</span>

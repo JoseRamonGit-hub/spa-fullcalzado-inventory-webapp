@@ -9,11 +9,11 @@ import {
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
 import { Route as CashClosesRoute } from "@/routes/_app/cash-closes";
-import { cashClosesService } from "@/services/cashClosesService";
-import { casheaService } from "@/services/casheaService";
+import { cashClosesService } from "@/services/cash-closes-service";
+import { casheaService } from "@/services/cashea-service";
 import type { CashCloseSummary, CashCloseWithRelations, CasheaCashCloseOrder, UnclosedCashCloseDay } from "@/types";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend } from "@/utils/formatters";
 import { CashClosesPage } from "./page";
@@ -62,7 +62,7 @@ const summary = {
   casheaVoidedReturnVes: 0,
 } satisfies CashCloseSummary;
 
-vi.mock("@/services/cashClosesService", () => ({
+vi.mock("@/services/cash-closes-service", () => ({
   cashClosesService: {
     getAll: vi.fn(),
     getSummary: vi.fn(),
@@ -72,7 +72,7 @@ vi.mock("@/services/cashClosesService", () => ({
   },
 }));
 
-vi.mock("@/services/casheaService", () => ({
+vi.mock("@/services/cashea-service", () => ({
   casheaService: {
     getCollectionStatus: vi.fn(),
     getOrdersForCashClose: vi.fn(),

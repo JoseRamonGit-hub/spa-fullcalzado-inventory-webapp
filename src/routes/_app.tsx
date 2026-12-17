@@ -1,11 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { AppLayout } from "@/components/layout/app-layout";
-import { useAuthStore } from "@/features/auth/store/useAuthStore";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
-import { accessibleBusinessesQueryOptions } from "@/features/business/hooks/useBusinessQueries";
-import { exchangeRateQueryOptions } from "@/features/exchange-rates/hooks/useExchangeRateQueries";
-import { queryClient } from "@/lib/queryClient";
-import { can } from "@/features/auth/permissions";
+import { useAuthStore, can } from "@/features/auth";
+import { useBusinessStore, accessibleBusinessesQueryOptions } from "@/features/business";
+import { exchangeRateQueryOptions } from "@/features/exchange-rates";
+import { queryClient } from "@/lib/query-client";
 
 export const Route = createFileRoute("/_app")({
   beforeLoad: ({ location }) => {

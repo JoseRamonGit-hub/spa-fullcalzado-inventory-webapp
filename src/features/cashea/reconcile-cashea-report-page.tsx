@@ -1,32 +1,30 @@
-import { useCan } from "@/features/auth/permissions";
+import { useCan } from "@/features/auth";
 import { useState } from "react";
 import { hashKey } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MetricsSkeleton } from "@/components/ui/metrics-skeleton";
-import { BusinessModuleTitle } from "@/features/business/components/business-module-title";
-import { useBusinesses } from "@/features/business/hooks/useBusinessQueries";
-import { useBusinessStore } from "@/features/business/store/useBusinessStore";
+import { BusinessModuleTitle, useBusinesses, useBusinessStore } from "@/features/business";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
 import type { CasheaAdjustmentKey } from "@/types";
 import { formatCompactCalendarRange } from "@/utils/formatters";
-import type { PendingIndividualOrder } from "./cashea-order-actions";
-import type { CasheaDepositDraft } from "./cashea-deposit-draft";
-import { AdjustCasheaOrderDialog } from "./components/adjust-cashea-order-dialog";
-import { CasheaDialogError } from "./components/cashea-dialog-summary";
-import { CasheaReportAdjustments } from "./components/cashea-report-adjustments";
-import { CasheaWeeklyReportDepositStep } from "./components/cashea-weekly-report-deposit-step";
-import { CasheaWeeklyReportOrdersTable } from "./components/cashea-weekly-report-orders-table";
-import { CasheaWeeklyReportStep } from "./components/cashea-weekly-report-step";
+import type { PendingIndividualOrder } from "./shared/cashea-order-actions";
+import type { CasheaDepositDraft } from "./deposits/cashea-deposit-draft";
+import { AdjustCasheaOrderDialog } from "./order-form/adjust-cashea-order-dialog";
+import { CasheaDialogError } from "./shared/cashea-dialog-summary";
+import { CasheaReportAdjustments } from "./reconciliation/cashea-report-adjustments-card";
+import { CasheaWeeklyReportDepositStep } from "./reconciliation/cashea-weekly-report-deposit-step";
+import { CasheaWeeklyReportOrdersTable } from "./reconciliation/cashea-weekly-report-orders-table";
+import { CasheaWeeklyReportStep } from "./reconciliation/cashea-weekly-report-step";
 import {
   CasheaWeeklyReportFinancialDetails,
   CasheaWeeklyReportSummary,
-} from "./components/cashea-weekly-report-summary";
-import { CasheaWeeklyReportUploadStep } from "./components/cashea-weekly-report-upload-step";
-import { useCasheaReconciliationOrders } from "./hooks/useCasheaQueries";
-import type { CasheaWeeklyReportOrder, ParsedCasheaWeeklyReport } from "./parse-cashea-weekly-report";
-import { reconcileCasheaWeeklyReport } from "./reconcile-cashea-weekly-report";
+} from "./reconciliation/cashea-weekly-report-summary";
+import { CasheaWeeklyReportUploadStep } from "./reconciliation/cashea-weekly-report-upload-step";
+import { useCasheaReconciliationOrders } from "./data/use-cashea-queries";
+import type { CasheaWeeklyReportOrder, ParsedCasheaWeeklyReport } from "./reconciliation/parse-cashea-weekly-report";
+import { reconcileCasheaWeeklyReport } from "./reconciliation/reconcile-cashea-weekly-report";
 
 type ReportWorkspaceProps = {
   activeBusinessId: string;

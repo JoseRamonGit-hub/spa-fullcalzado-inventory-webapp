@@ -11,7 +11,7 @@ import { ConfirmSaleDialog } from "./components/confirm-sale-dialog";
 import { useModalKeyboardShortcuts } from "@/components/modals/shared/use-modal-keyboard-shortcuts";
 import { PendingSaleLinesPanel } from "./components/pending-sale-lines-panel";
 import { SalesSummaryBlock } from "./components/sales-summary-block";
-import { useCasheaOrderForm } from "@/features/cashea/hooks/useCasheaOrderForm";
+import { useCasheaOrderForm } from "@/features/cashea";
 import { CasheaPaymentSection } from "./components/cashea-payment-section";
 
 type OutModalProps = {

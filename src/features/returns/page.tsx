@@ -1,4 +1,4 @@
-import { useReturns } from "./hooks/useReturnQueries";
+import { useReturns } from "./hooks/use-return-queries";
 import { Topbar } from "./components/topbar";
 import { DataTable } from "@/components/ui/data-table";
 import { columns } from "./columns";

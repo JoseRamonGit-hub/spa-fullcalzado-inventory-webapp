@@ -4,10 +4,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { CasheaSettingsSection } from "./cashea-settings-section";
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
-vi.mock("@/features/cashea/hooks/useCasheaQueries", () => ({
+vi.mock("@/features/cashea", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/cashea")>()),
   useCasheaSettings: () => ({ data: { serviceFeePct: 4, advanceFeePct: 4, ivaPct: 16, islrPct: 2 } }),
-}));
-vi.mock("@/features/cashea/hooks/useCasheaMutations", () => ({
   useUpdateCasheaSettings: () => ({ mutate, isPending: false }),
 }));
 

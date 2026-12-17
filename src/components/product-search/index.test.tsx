@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ProductSearch } from "./index";
+import { ProductSearch } from "./";
 
-vi.mock("@/features/inventory/hooks/useProductQueries", () => ({
+vi.mock("@/features/inventory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/inventory")>()),
   useProducts: () => ({
     data: [
       {

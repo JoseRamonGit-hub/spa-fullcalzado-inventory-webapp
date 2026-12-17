@@ -1,4 +1,4 @@
-import { getCasheaReceivableUsd } from "@/features/cashea/cashea-receivables";
+import { getCasheaReceivableUsd } from "@/features/cashea";
 import type {
   CashClose,
   CashCloseSummary,

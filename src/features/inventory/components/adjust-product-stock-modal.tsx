@@ -10,7 +10,7 @@ import { ConfirmDialogSummarySection } from "@/components/modals/shared/modal-ui
 import { ConfirmationModal, ConfirmationProductIdentity } from "@/components/modals/shared/confirmation-modal";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { COMPACT_FIELD_LABEL_CLASS_NAME } from "@/components/forms/field-wrapper";
-import { useAdjustProductStock } from "@/features/inventory/hooks/useProductMutations";
+import { useAdjustProductStock } from "@/features/inventory/hooks/use-product-mutations";
 import { useAppForm } from "@/hooks/form";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/types";

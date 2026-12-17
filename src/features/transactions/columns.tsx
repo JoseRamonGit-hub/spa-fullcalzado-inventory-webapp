@@ -8,7 +8,7 @@ import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend, formatDateTime } from "@/utils/formatters";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, IterationCcw } from "lucide-react";
-import { CasheaLogoIcon } from "@/features/cashea/components/cashea-logo-icon";
+import { CasheaLogoIcon } from "@/features/cashea";
 import { Button } from "@/components/ui/button";
 import { getActiveCasheaOrder, type SaleTableRow } from "./sales-display";
 
