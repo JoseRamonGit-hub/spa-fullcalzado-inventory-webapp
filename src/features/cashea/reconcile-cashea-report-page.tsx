@@ -121,7 +121,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
         />
       ) : (
         <CasheaWeeklyReportStep
-          step="reconcile"
+          step={reconciliation?.allOrdersCollected ? "collected" : "reconcile"}
           title="Reporte semanal Cashea"
           subtitle={
             <p className="text-muted-foreground tabular-value text-xs">
@@ -166,7 +166,7 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                 isMultiBusinessSearchEnabled={searchOtherBusinesses}
                 onToggleMultiBusinessSearch={toggleBusinessSearch}
               />
-              {staleReview && (
+              {staleReview && !reconciliation.allOrdersCollected && (
                 <p role="alert" className="text-warning-foreground text-sm">
                   Las órdenes cambiaron. Vuelve a revisar los ajustes antes de cobrar.
                 </p>
@@ -181,7 +181,9 @@ function ReconcileCasheaReportWorkspace({ activeBusinessId, report, onClearRepor
                 />
               )}
               <div className="bg-card @container/report divide-y rounded-xl border px-3 py-1 shadow-xs sm:px-5">
-                <CasheaWeeklyReportFinancialDetails report={report} reconciliation={reconciliation} />
+                {!reconciliation.allOrdersCollected && (
+                  <CasheaWeeklyReportFinancialDetails report={report} reconciliation={reconciliation} />
+                )}
                 <CasheaWeeklyReportOrdersTable
                   reconciliation={reconciliation}
                   activeBusinessId={activeBusinessId}

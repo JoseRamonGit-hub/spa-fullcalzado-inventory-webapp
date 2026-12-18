@@ -99,9 +99,9 @@ export function distributeAdjustments(groups: ReconciledBusinessGroup[], adjustm
   }
 }
 
-// A single business can revert its deposit independently. Subtract only complete,
-// matching deposits from the same report origin, once per deposit, never per order.
-export function remainingReportAdjustments(
+// Count each complete deposit once. For a partial collection, verify the report
+// origin and the original amounts before offering any remaining adjustments.
+export function reconcilePreviousDeposits(
   rows: ReconciledReportOrderRow[],
   activeBusinessId: string,
   adjustments: ReportAdjustment[],
@@ -120,19 +120,20 @@ export function remainingReportAdjustments(
     group.push(order);
     collected.set(order.deposit_id, group);
   }
-  if (!pendingBusinesses.size || !collected.size) return null;
+  if (!collected.size) return null;
   const remaining = adjustments.map((item) => ({ ...item }));
   let paidCents = 0;
   for (const orders of collected.values()) {
     const { deposit, business_id } = orders[0];
-    const parts = deposit?.report_adjustments;
+    if (deposit?.orders?.[0]?.count !== orders.length || deposit.expected_net_usd == null) return null;
+    paidCents += toCents(deposit.expected_net_usd);
+    if (!pendingBusinesses.size) continue;
+
+    const parts = deposit.report_adjustments;
     if (
-      !deposit ||
       pendingBusinesses.has(business_id) ||
       (deposit.report_business_id ?? business_id) !== activeBusinessId ||
-      deposit.orders?.[0]?.count !== orders.length ||
       deposit.original_net_usd !== sumCasheaOrders(orders).expectedNetUsd ||
-      deposit.expected_net_usd == null ||
       !parts ||
       typeof parts !== "object" ||
       Array.isArray(parts)
@@ -149,7 +150,6 @@ export function remainingReportAdjustments(
         return null;
       item.amountUsd = fromCents(toCents(item.amountUsd) - toCents(amount));
     }
-    paidCents += toCents(deposit.expected_net_usd);
   }
   return { remaining: remaining.filter((item) => item.amountUsd !== 0), paidUsd: fromCents(paidCents) };
 }
@@ -301,11 +301,7 @@ export function evaluateReconciliationReadiness({
   if (duplicateOrderNumberCount > 0) {
     blockingReasons.push("Revisa los números de orden duplicados antes de cobrar.");
   } else if (collectibleOrdersCount === 0) {
-    blockingReasons.push(
-      report.orders.length > 0 && alreadyCollectedCount === report.orders.length
-        ? "Todas las órdenes del reporte ya están cobradas."
-        : "No hay órdenes de este reporte pendientes de cobro.",
-    );
+    blockingReasons.push("No hay órdenes de este reporte pendientes de cobro.");
   }
 
   if (
