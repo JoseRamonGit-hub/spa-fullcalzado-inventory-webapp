@@ -60,6 +60,7 @@ function makeOrder(overrides: Partial<CasheaOrder>): CasheaOrder {
     advance_discount_usd: overrides.advance_discount_usd ?? 2.4,
     expected_net_usd: overrides.expected_net_usd ?? 53.04,
     status: overrides.status ?? "pending",
+    deposit: overrides.deposit,
     deposit_id: overrides.deposit_id ?? null,
     collected_at: overrides.collected_at ?? null,
     voided_at: overrides.voided_at ?? null,
@@ -201,7 +202,67 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function collectedReportOrders(netUsd = 139.92) {
+  const deposit = {
+    orders: [{ count: 2 }],
+    expected_net_usd: netUsd,
+    report_business_id: null,
+    report_business: null,
+  };
+  return [
+    makeOrder({ status: "collected", deposit_id: "dep-1", deposit }),
+    makeOrder({
+      id: "ord-2",
+      order_number: "252241702",
+      sale_date: "2026-11-24",
+      total_usd: 200,
+      paid_today_usd: 100,
+      financed_usd: 100,
+      expected_net_usd: 86.88,
+      status: "collected",
+      deposit_id: "dep-1",
+      deposit,
+    }),
+  ];
+}
+
 describe("ReconcileCasheaReportPage", () => {
+  it("confirma que el reporte ya está conciliado cuando todas sus órdenes están cobradas", async () => {
+    vi.spyOn(reportReader, "readCasheaWeeklyReportFile").mockResolvedValue(parsedTwoOrderReport);
+    vi.mocked(businessesService.getAccessible).mockResolvedValue([fullCalzado]);
+    vi.mocked(casheaService.getOrdersForReconciliation).mockResolvedValue(collectedReportOrders());
+    renderReconcilePage();
+    await uploadMockReportFile();
+
+    expect(await screen.findByText("Reporte ya conciliado")).toBeInTheDocument();
+    expect(screen.getByText(/Las 2 órdenes ya están cobradas/)).toBeInTheDocument();
+    expect(screen.getByText("Neto del reporte").parentElement).toHaveTextContent("$139.92");
+    expect(screen.queryByText("Desglose financiero")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /al depósito|Revisar depósito/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cambiar reporte" }));
+    expectReportStep("Reporte", 0);
+  });
+
+  it.each([
+    { reason: "falta una orden", orders: collectedReportOrders().slice(0, 1), warning: /Falta 1 orden/ },
+    { reason: "el neto no coincide", orders: collectedReportOrders(140), warning: /El neto de los depósitos/ },
+    {
+      reason: "las fechas difieren",
+      orders: collectedReportOrders().map((order) => ({ ...order, sale_date: "2026-11-24" })),
+      warning: /Revisa las diferencias de fecha o monto/,
+    },
+  ])("evita confirmar la conciliación cuando $reason", async ({ orders, warning }) => {
+    vi.spyOn(reportReader, "readCasheaWeeklyReportFile").mockResolvedValue(parsedTwoOrderReport);
+    vi.mocked(businessesService.getAccessible).mockResolvedValue([fullCalzado]);
+    vi.mocked(casheaService.getOrdersForReconciliation).mockResolvedValue(orders);
+    renderReconcilePage();
+    await uploadMockReportFile();
+
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    expect(screen.queryByText("Reporte ya conciliado")).not.toBeInTheDocument();
+  });
+
   it("permite revisar y aceptar el IVA del Excel antes de registrar el depósito ajustado", async () => {
     vi.spyOn(reportReader, "readCasheaWeeklyReportFile").mockResolvedValue({
       ...parsedTwoOrderReport,

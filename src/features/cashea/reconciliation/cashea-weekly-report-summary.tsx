@@ -7,7 +7,11 @@ import { cn } from "@/lib/utils";
 import type { Business } from "@/types";
 import { formatCurrencyUSD, formatInteger, formatPercent } from "@/utils/formatters";
 import type { ParsedCasheaWeeklyReport } from "./parse-cashea-weekly-report";
-import { isReconciledOrderNeedingAttention, type CasheaReconciliationResult } from "./reconcile-cashea-weekly-report";
+import {
+  hasOrderAmountDifference,
+  isReconciledOrderNeedingAttention,
+  type CasheaReconciliationResult,
+} from "./reconcile-cashea-weekly-report";
 import { CasheaDetails } from "../shared/cashea-details";
 import { CasheaDialogWarning } from "../shared/cashea-dialog-summary";
 import { CasheaBusinessBreakdown, CasheaReportAlly } from "../shared/cashea-order-primitives";
@@ -102,6 +106,57 @@ function getReconciliationDetail(reconciliation: CasheaReconciliationResult, mat
     : `${formatInteger(counts.collectible)} órdenes pendientes de cobro.`;
 }
 
+function getReconciliationSummary(report: ParsedCasheaWeeklyReport, reconciliation: CasheaReconciliationResult) {
+  const { counts, reportOrderRows } = reconciliation;
+  if (reconciliation.allOrdersCollected) {
+    const orderDifferences = reportOrderRows.some(
+      (row) =>
+        row.hasDateDifference ||
+        hasOrderAmountDifference(row.totalDifferenceUsd) ||
+        hasOrderAmountDifference(row.financedDifferenceUsd),
+    );
+    const settled =
+      !orderDifferences && !reconciliation.hasNetDiscrepancy && !report.alerts.hasInternalOrdersTotalMismatch;
+    const collected =
+      counts.totalInReport === 1
+        ? "La orden ya está cobrada."
+        : `Las ${formatInteger(counts.totalInReport)} órdenes ya están cobradas.`;
+    return {
+      success: settled,
+      title: settled ? "Reporte ya conciliado" : "Todas las órdenes están cobradas",
+      detail: orderDifferences
+        ? "Revisa las diferencias de fecha o monto en las órdenes."
+        : reconciliation.hasNetDiscrepancy
+          ? `El neto de los depósitos (${formatCurrencyUSD(reconciliation.previouslyCollectedUsd)}) difiere del reporte.`
+          : settled
+            ? `${collected} No hay depósitos pendientes.`
+            : null,
+      amountLabel: "Neto del reporte",
+      amount: report.summary.totalPayableUsd,
+    };
+  }
+
+  const matchingOrders = reportOrderRows.filter((row) => !isReconciledOrderNeedingAttention(row)).length;
+  const allMatch = matchingOrders === counts.totalInReport && counts.totalInReport > 0;
+  const adjusted = reconciliation.appliedAdjustments.length > 0;
+  return {
+    success:
+      allMatch &&
+      reconciliation.canRegisterDeposit &&
+      !reconciliation.hasAnyFinancialComparisonDiscrepancy &&
+      !reconciliation.requiresExplicitConfirmation,
+    title: allMatch
+      ? counts.totalInReport === 1
+        ? "1 orden coincide"
+        : `${formatInteger(counts.totalInReport)} órdenes coinciden`
+      : `${formatInteger(matchingOrders)} de ${formatInteger(counts.totalInReport)} ${matchingOrders === 1 ? "coincide" : "órdenes coinciden"}`,
+    detail: getReconciliationDetail(reconciliation, matchingOrders),
+    amountLabel:
+      counts.collectible < counts.totalInReport ? "Neto parcial" : adjusted ? "Neto ajustado" : "Neto esperado",
+    amount: reconciliation.depositExpectedNetUsd,
+  };
+}
+
 export function CasheaWeeklyReportSummary({
   report,
   reconciliation,
@@ -112,7 +167,7 @@ export function CasheaWeeklyReportSummary({
   onToggleMultiBusinessSearch,
 }: CasheaWeeklyReportSummaryProps) {
   const alertMessages = getReportAlertMessages(report);
-  const { counts, businessGroups, hasAnyFinancialComparisonDiscrepancy, depositExpectedNetUsd } = reconciliation;
+  const { counts, businessGroups } = reconciliation;
   const activeBusiness = businesses.find((business) => business.id === activeBusinessId);
   const searchReasons: string[] = [];
   if (counts.missingInApp > 0) {
@@ -128,21 +183,8 @@ export function CasheaWeeklyReportSummary({
     );
   const showSearch = businesses.length > 1 && searchReasons.length > 0;
   const showBreakdown = isMultiBusinessSearchEnabled && businessGroups.length > 0;
-  const matchingOrders = reconciliation.reportOrderRows.filter((row) => !isReconciledOrderNeedingAttention(row)).length;
-  const allMatch = matchingOrders === counts.totalInReport && counts.totalInReport > 0;
-  const adjusted = reconciliation.appliedAdjustments.length > 0;
-  const showSuccess =
-    allMatch &&
-    reconciliation.canRegisterDeposit &&
-    !hasAnyFinancialComparisonDiscrepancy &&
-    alertMessages.length === 0 &&
-    !reconciliation.requiresExplicitConfirmation;
-  const countLabel = allMatch
-    ? counts.totalInReport === 1
-      ? "1 orden coincide"
-      : `${formatInteger(counts.totalInReport)} órdenes coinciden`
-    : `${formatInteger(matchingOrders)} de ${formatInteger(counts.totalInReport)} ${matchingOrders === 1 ? "coincide" : "órdenes coinciden"}`;
-  const detail = getReconciliationDetail(reconciliation, matchingOrders);
+  const { success, title, detail, amountLabel, amount } = getReconciliationSummary(report, reconciliation);
+  const showSuccess = success && alertMessages.length === 0;
   const StatusIcon = showSuccess ? CircleCheck : CircleAlert;
   const hasDuplicates = counts.duplicateOrderNumber > 0;
 
@@ -165,7 +207,7 @@ export function CasheaWeeklyReportSummary({
           />
         </span>
         <div role="status" className="min-w-0 flex-1 basis-32">
-          <p className="text-sm font-semibold">{countLabel}</p>
+          <p className="text-sm font-semibold">{title}</p>
           {detail && (
             <p className={cn("text-muted-foreground mt-0.5 text-xs", hasDuplicates && "text-destructive")}>{detail}</p>
           )}
@@ -174,12 +216,8 @@ export function CasheaWeeklyReportSummary({
           )}
         </div>
         <div className="ml-auto text-right @2xl:order-1 @2xl:pl-3">
-          <p className="text-muted-foreground text-xs">
-            {counts.collectible < counts.totalInReport ? "Neto parcial" : adjusted ? "Neto ajustado" : "Neto esperado"}
-          </p>
-          <p className="data-value text-lg font-semibold tracking-tight sm:text-xl">
-            {formatCurrencyUSD(depositExpectedNetUsd)}
-          </p>
+          <p className="text-muted-foreground text-xs">{amountLabel}</p>
+          <p className="data-value text-lg font-semibold tracking-tight sm:text-xl">{formatCurrencyUSD(amount)}</p>
         </div>
         {(showSearch || isMultiBusinessSearchEnabled) && (
           <section

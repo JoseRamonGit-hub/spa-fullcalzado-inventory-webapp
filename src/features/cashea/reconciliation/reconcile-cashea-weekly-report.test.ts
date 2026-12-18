@@ -390,7 +390,9 @@ describe("reconcileCasheaWeeklyReport", () => {
     });
 
     expect(collectedResult.canRegisterDeposit).toBe(false);
-    expect(collectedResult.blockingReasons[0]).toContain("ya están cobradas");
+    expect(collectedResult.allOrdersCollected).toBe(true);
+    expect(collectedResult.blockingReasons).toEqual([]);
+    expect(collectedResult.confirmationReasons).toEqual([]);
 
     const duplicateResult = reconcileCasheaWeeklyReport({
       report,
@@ -416,6 +418,7 @@ describe("reconcileCasheaWeeklyReport", () => {
     });
 
     expect(duplicateResult.counts.duplicateOrderNumber).toBe(1);
+    expect(duplicateResult.allOrdersCollected).toBe(false);
     expect(duplicateResult.canRegisterDeposit).toBe(false);
     expect(duplicateResult.blockingReasons[0]).toContain("números de orden duplicados");
   });

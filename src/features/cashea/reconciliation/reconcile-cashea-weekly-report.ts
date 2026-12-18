@@ -9,7 +9,7 @@ import {
   ORDER_AMOUNT_MATCH_TOLERANCE_CENTS,
   ORDER_AMOUNT_MINOR_DIFFERENCE_MAX_CENTS,
   prorateReceivedVesAcrossBusinesses,
-  remainingReportAdjustments,
+  reconcilePreviousDeposits,
   type ReceivedVesBusinessAllocation,
   type ReceivedVesProrationShare,
 } from "./cashea-reconciliation-settlement";
@@ -102,6 +102,7 @@ export type CasheaReconciliationResult = {
   };
   blockingReasons: string[];
   confirmationReasons: string[];
+  allOrdersCollected: boolean;
   canRegisterDeposit: boolean;
   requiresExplicitConfirmation: boolean;
   isMultiBusiness: boolean;
@@ -339,10 +340,11 @@ export function reconcileCasheaWeeklyReport({
   const originalNetUsd = fromCents(
     businessGroups.reduce((sum, group) => sum + toCents(group.totals.expectedNetUsd), 0),
   );
-  const adjustments = reportAdjustments(report.summary);
+  const allOrdersCollected = report.orders.length > 0 && alreadyCollectedCount === report.orders.length;
+  const adjustments = allOrdersCollected ? [] : reportAdjustments(report.summary);
   const previous =
-    alreadyCollectedCount && adjustments.length
-      ? remainingReportAdjustments(reportOrderRows, activeBusinessId, adjustments)
+    allOrdersCollected || (alreadyCollectedCount && adjustments.length)
+      ? reconcilePreviousDeposits(reportOrderRows, activeBusinessId, adjustments)
       : null;
   const previouslyCollectedUsd = previous?.paidUsd ?? 0;
   const availableAdjustments = previous?.remaining ?? adjustments;
@@ -354,37 +356,43 @@ export function reconcileCasheaWeeklyReport({
   const depositExpectedNetCents = businessGroups.reduce((sum, group) => sum + toCents(group.depositNetUsd), 0);
   const depositExpectedNetUsd = fromCents(depositExpectedNetCents);
 
-  const financialComparisonRows = buildFinancialComparisonRows({
-    report,
-    consolidatedAppTotals,
-    appliedAdjustments,
-    depositExpectedNetCents,
-    previouslyCollectedUsd,
-    hasPreviousPartialDeposits: Boolean(previous),
-  });
+  const financialComparisonRows = allOrdersCollected
+    ? []
+    : buildFinancialComparisonRows({
+        report,
+        consolidatedAppTotals,
+        appliedAdjustments,
+        depositExpectedNetCents,
+        previouslyCollectedUsd,
+        hasPreviousPartialDeposits: Boolean(previous),
+      });
 
   const hasAnyFinancialComparisonDiscrepancy = financialComparisonRows.some((row) => !row.isWithinTolerance);
   const netDifferenceCents =
-    depositExpectedNetCents + toCents(previouslyCollectedUsd) - toCents(report.summary.totalPayableUsd);
+    allOrdersCollected && !previous
+      ? 0
+      : depositExpectedNetCents + toCents(previouslyCollectedUsd) - toCents(report.summary.totalPayableUsd);
   const netDifferenceUsd = fromCents(netDifferenceCents);
   const hasNetDiscrepancy = Math.abs(netDifferenceCents) > CONSOLIDATED_NET_ROUNDING_TOLERANCE_CENTS;
 
-  const { blockingReasons, confirmationReasons } = evaluateReconciliationReadiness({
-    report,
-    collectibleOrdersCount: collectibleOrders.length,
-    businessGroups,
-    availableAdjustments,
-    appliedAdjustments,
-    minorAmountDifferenceCount,
-    majorAmountDifferenceCount,
-    alreadyCollectedCount,
-    voidedInAppCount,
-    missingInAppCount,
-    duplicateOrderNumberCount,
-    netDifferenceCents,
-    netDifferenceUsd,
-    hasNetDiscrepancy,
-  });
+  const { blockingReasons, confirmationReasons } = allOrdersCollected
+    ? { blockingReasons: [], confirmationReasons: [] }
+    : evaluateReconciliationReadiness({
+        report,
+        collectibleOrdersCount: collectibleOrders.length,
+        businessGroups,
+        availableAdjustments,
+        appliedAdjustments,
+        minorAmountDifferenceCount,
+        majorAmountDifferenceCount,
+        alreadyCollectedCount,
+        voidedInAppCount,
+        missingInAppCount,
+        duplicateOrderNumberCount,
+        netDifferenceCents,
+        netDifferenceUsd,
+        hasNetDiscrepancy,
+      });
 
   return {
     reportOrderRows,
@@ -416,7 +424,8 @@ export function reconcileCasheaWeeklyReport({
     },
     blockingReasons,
     confirmationReasons,
-    canRegisterDeposit: blockingReasons.length === 0,
+    allOrdersCollected,
+    canRegisterDeposit: !allOrdersCollected && blockingReasons.length === 0,
     requiresExplicitConfirmation: blockingReasons.length === 0 && confirmationReasons.length > 0,
     isMultiBusiness: businessGroups.length > 1,
   };

@@ -10,7 +10,7 @@ const REPORT_STEPS = [
 ] as const;
 
 type CasheaWeeklyReportStepProps = {
-  step: (typeof REPORT_STEPS)[number]["id"];
+  step: (typeof REPORT_STEPS)[number]["id"] | "collected";
   title: string;
   subtitle?: ReactNode;
   action?: ReactNode;
@@ -26,12 +26,12 @@ export function CasheaWeeklyReportStep({ step, title, subtitle, action, children
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-4 pb-8 md:px-4 md:pt-5">
-      <CasheaStepProgress steps={REPORT_STEPS} current={step} />
+      {step !== "collected" && <CasheaStepProgress steps={REPORT_STEPS} current={step} />}
       <section
         aria-labelledby={headingId}
         className={cn(
           "mx-auto mt-4 flex w-full flex-col gap-4 sm:mt-5",
-          step === "reconcile" ? "max-w-4xl" : "max-w-2xl",
+          step === "reconcile" || step === "collected" ? "max-w-4xl" : "max-w-2xl",
         )}
       >
         <div className="flex items-center gap-2 px-1 sm:gap-3">
