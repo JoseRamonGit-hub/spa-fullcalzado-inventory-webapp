@@ -1,7 +1,7 @@
 import { getRelevantCasheaOrder } from "@/features/cashea";
 import type { InventoryMovement, InventoryMovementWithRelations } from "@/types";
 
-type MovementTypeSource = Pick<InventoryMovement, "type" | "return_id"> & {
+export type MovementTypeSource = Pick<InventoryMovement, "type" | "return_id"> & {
   is_replacement_exit?: boolean;
   sales?: InventoryMovementWithRelations["sales"];
 };
@@ -41,6 +41,7 @@ export function getMovementTypeInfo(movement: MovementTypeSource) {
     return {
       variant: "refund" as const,
       label: "Entrada",
+      reason: "Devolución",
       title: "Entrada por devolución",
       showReturnIcon: true,
     };
@@ -74,6 +75,7 @@ export function getMovementTypeInfo(movement: MovementTypeSource) {
     return {
       variant: "exchange" as const,
       label: "Salida",
+      reason: "Cambio",
       title: "Salida por cambio",
       showReturnIcon: true,
     };
@@ -82,6 +84,7 @@ export function getMovementTypeInfo(movement: MovementTypeSource) {
   return {
     variant: "destructive" as const,
     label: "Salida",
+    reason: "Venta",
     title: "Salida por venta",
   };
 }

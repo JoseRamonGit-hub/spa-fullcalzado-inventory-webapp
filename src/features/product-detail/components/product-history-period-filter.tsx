@@ -33,7 +33,7 @@ export function ProductHistoryPeriodFilter({
   };
 
   return (
-    <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+    <>
       <label className="sr-only" htmlFor="product-history-period">
         Período del historial
       </label>
@@ -53,7 +53,7 @@ export function ProductHistoryPeriodFilter({
       </NativeSelect>
 
       {period === "custom" ? (
-        <div className="flex min-w-0 items-center gap-1">
+        <div className="ml-auto flex min-w-0 items-center gap-1 sm:ml-0">
           <DateRangePicker
             title="Período del historial"
             selected={customRange}
@@ -95,6 +95,6 @@ export function ProductHistoryPeriodFilter({
           ) : null}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

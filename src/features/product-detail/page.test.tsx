@@ -205,7 +205,7 @@ describe("ProductDetailPage", () => {
   });
 
   it("paginates the history in the client without changing the product summary", () => {
-    history = Array.from({ length: 21 }, (_, index) => ({
+    history = Array.from({ length: 101 }, (_, index) => ({
       ...historyEvent,
       id: `movement-${index + 1}`,
       user_fullname: `Usuario ${index + 1}`,
@@ -213,17 +213,31 @@ describe("ProductDetailPage", () => {
     render(<ProductDetailPage />);
 
     expect(screen.getByText("FC-101")).toBeInTheDocument();
-    expect(screen.queryByText("Usuario 21")).not.toBeInTheDocument();
+    const firstPageSize = screen.getAllByText(/^Usuario \d+$/).length;
+    const nextUser = `Usuario ${firstPageSize + 1}`;
+    expect(screen.queryByText(nextUser)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
 
     expect(screen.getByText("FC-101")).toBeInTheDocument();
-    expect(screen.getByText("Usuario 21")).toBeInTheDocument();
+    expect(screen.getByText(nextUser)).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Período del historial" }), { target: { value: "all" } });
 
     expect(screen.getByText("FC-101")).toBeInTheDocument();
-    expect(screen.queryByText("Usuario 21")).not.toBeInTheDocument();
+    expect(screen.queryByText(nextUser)).not.toBeInTheDocument();
+  });
+
+  it("distinguishes an empty period from a product with no history", () => {
+    history = [];
+    render(<ProductDetailPage />);
+
+    expect(screen.getByText("No hay movimientos en el período seleccionado.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ver todo el historial" }));
+
+    expect(screen.getByRole("combobox", { name: "Período del historial" })).toHaveValue("all");
+    expect(screen.getByText("Este producto aún no tiene movimientos registrados.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver todo el historial" })).not.toBeInTheDocument();
   });
 
   it("leaves the product when the active business changes", () => {

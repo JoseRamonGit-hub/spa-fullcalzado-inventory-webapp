@@ -27,14 +27,16 @@ export function DataTablePagination<TData extends RowData>({
   canPreviousPage,
   canNextPage,
   noun,
-  pageSizeOptions = [10, 20, 30, 50, 100],
+  pageSizeOptions = [20, 50, 100],
 }: DataTablePaginationProps<TData>) {
+  if (pageCount <= 1 && totalRows <= Math.min(...pageSizeOptions)) return null;
+
   const sizeLabel = noun ? `${noun.charAt(0).toUpperCase()}${noun.slice(1)} por página` : "Filas por página";
   const from = totalRows === 0 ? 0 : pageIndex * pageSize + 1;
   const to = Math.min((pageIndex + 1) * pageSize, totalRows);
 
   return (
-    <DataTableFooter aria-label="Paginación de la tabla">
+    <DataTableFooter className={pageCount <= 1 ? "hidden sm:flex" : undefined} aria-label="Paginación de la tabla">
       <p className="text-muted-foreground" aria-live="polite">
         <span className="tabular-value">{from}</span>–<span className="tabular-value">{to}</span> de{" "}
         <span className="tabular-value">{totalRows}</span>

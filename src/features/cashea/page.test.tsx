@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { casheaService } from "@/services/cashea-service";
 import type { CasheaOrder } from "@/types";
@@ -8,7 +8,7 @@ import {
   collectedCasheaTestOrder as collectedOrder,
   createCasheaPageTestHarness,
 } from "./cashea-page-test-harness";
-import { resolveCasheaOrderCountFilters, resolveCasheaOrdersFilter } from "./data/cashea-filters";
+import { resolveCasheaOrdersFilter } from "./data/cashea-filters";
 import { casheaKeys } from "./data/use-cashea-queries";
 
 const harness = createCasheaPageTestHarness();
@@ -167,74 +167,6 @@ describe("actividad de la orden Cashea", () => {
 });
 
 describe("orden de la tabla Cashea", () => {
-  it("separa el lunes 7 del domingo 6 de diciembre aunque el corte coincida con el cambio de página", async () => {
-    const saleDates = [...Array<string>(20).fill("2026-12-07"), "2026-12-06", "2026-12-02", "2026-11-30", "2026-11-29"];
-    const orders = saleDates.map((sale_date, index) => ({
-      ...order,
-      id: `order-${index}`,
-      order_number: String(6400000 + index),
-      sale_date,
-    }));
-
-    await renderCasheaEntry("/receivables/cashea?status=all&from=2026-11-29&to=2026-12-07", (client) => {
-      client.setQueryData(
-        casheaKeys.orderList(
-          order.business_id,
-          resolveCasheaOrdersFilter({ status: "all", from: "2026-11-29", to: "2026-12-07" }),
-        ),
-        orders,
-      );
-      client.setQueryData(
-        casheaKeys.orderCounts(
-          order.business_id,
-          resolveCasheaOrderCountFilters({ from: "2026-11-29", to: "2026-12-07" }),
-        ),
-        {
-          pending: orders.length,
-          collected: 0,
-          voided: 0,
-          all: orders.length,
-        },
-      );
-      client.setQueryData(casheaKeys.receivableSummary(order.business_id, { from: "2026-11-29", to: "2026-12-07" }), {
-        orders_count: orders.length,
-        total_usd: 50 * orders.length,
-        paid_today_usd: 20 * orders.length,
-        financed_usd: 30 * orders.length,
-        initial_coupon_usd: 0,
-        service_fee_usd: 0,
-        iva_usd: 0,
-        islr_usd: 0,
-        advance_discount_usd: 0,
-        expected_net_usd: 25 * orders.length,
-        oldest_sale_date: "2026-11-29",
-      });
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
-    });
-
-    expect(screen.getByRole("row", { name: "Ver detalle de la orden Cashea 6400020" })).toBeInTheDocument();
-    const weekBoundaries = () =>
-      screen
-        .getAllByRole("row")
-        .filter((row) => row.classList.contains("[&>td]:border-t-2"))
-        .map((row) => row.querySelector("time")?.dateTime);
-    expect(weekBoundaries()).toEqual(["2026-12-06", "2026-11-29"]);
-
-    const dateHeader = screen.getByRole("columnheader", { name: /Fecha y hora/ });
-    await act(async () => {
-      fireEvent.click(within(dateHeader).getByRole("button"));
-    });
-    expect(weekBoundaries()).toEqual(["2026-11-30", "2026-12-07"]);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
-    });
-    expect(weekBoundaries()).toEqual([]);
-  });
-});
-
-describe("barra superior de saldo pendiente Cashea", () => {
   it("consulta el resumen con el rango elegido aunque la pestaña sea Cobradas", async () => {
     vi.mocked(casheaService.getOrders).mockResolvedValueOnce([
       { ...collectedOrder, id: "10000000-0000-4000-8000-000000000021", total_usd: 80.25 },

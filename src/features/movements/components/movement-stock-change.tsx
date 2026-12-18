@@ -38,7 +38,7 @@ export function MovementStockChange({ movement, fallback = "quantity", showDelta
     <div className="tabular-value flex items-center justify-end gap-1.5">
       <span className="text-muted-foreground">{movement.stock_before}</span>
       <span className="text-muted-foreground">→</span>
-      <span className="text-foreground font-medium">{stockAfter}</span>
+      <span className="text-foreground font-semibold">{stockAfter}</span>
       {showDelta ? (
         <span className={cn("text-[11px]", signedQuantity > 0 ? "text-success" : "text-destructive")}>
           ({signedQuantity > 0 ? "+" : "−"}
