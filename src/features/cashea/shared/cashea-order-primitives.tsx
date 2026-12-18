@@ -106,9 +106,7 @@ export function CasheaOrderLinkBadge({
         className,
       )}
     >
-      <CasheaLogoIcon
-        className={cn("size-3 rounded-[3px]", isVoided ? "opacity-60 grayscale" : "brightness-95 saturate-[0.82]")}
-      />
+      <CasheaLogoIcon className={cn("size-3 rounded-[3px]", isVoided && "opacity-60 grayscale")} />
     </Link>
   );
 }
