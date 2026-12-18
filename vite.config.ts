@@ -130,7 +130,7 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
-          isolate: false,
+          isolate: true,
           setupFiles: ["./src/test-setup-node.ts"],
           include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"],
           exclude: BROWSER_STORAGE_TS_TESTS,
