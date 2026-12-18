@@ -31,11 +31,11 @@ function saleWeekStart(saleDate: string) {
   return date.setUTCDate(date.getUTCDate() - daysSinceMonday);
 }
 
-export function casheaRowClassName(row: Row<DataTableFeatures, CasheaOrder>, index: number) {
+export function casheaRowClassName(row: Row<DataTableFeatures, CasheaOrder>) {
   const { table, original: order } = row;
   const sortBy = table.atoms.sorting.get()[0]?.id;
   const chronological = !sortBy || sortBy === "sale_date" || sortBy === "age";
-  const previous = table.getRowModel().rows[index - 1]?.original;
+  const previous = table.getRowsInDisplayOrder()[row.getDisplayIndex() - 1]?.original;
   const newWeek = chronological && previous && saleWeekStart(previous.sale_date) !== saleWeekStart(order.sale_date);
 
   return cn(

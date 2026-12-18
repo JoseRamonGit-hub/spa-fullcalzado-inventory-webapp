@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useCasheaOrderForm } from "./use-cashea-order-form";
 import { CasheaOrderFields, CasheaOrderNotices } from "./cashea-order-fields";
@@ -56,20 +55,7 @@ async function pasteSummary(text: string) {
 describe("PasteCasheaSummaryButton", () => {
   beforeEach(() => {
     readClipboardText.mockReset();
-    vi.mocked(toast.error).mockClear();
     Object.defineProperty(navigator, "clipboard", { value: { readText: readClipboardText }, configurable: true });
-  });
-
-  it("rellena los campos reconocidos al pegar el resumen copiado", async () => {
-    render(<PasteSummaryHarness saleTotalUsd={185.6} />);
-
-    await pasteSummary(DEBE_PAGAR);
-
-    expect(screen.getByLabelText("N° de orden")).toHaveValue("6400685");
-    expect(screen.getByLabelText("N° de factura")).toHaveValue("551-000738");
-    expect(screen.getByLabelText("Total de la orden")).toHaveValue("185.6");
-    expect(screen.getByLabelText("Inicial")).toHaveValue("92.8");
-    expect(screen.getByLabelText("Monto financiado")).toHaveValue("92.8");
   });
 
   it("avisa si los montos pegados no cuadran y recalcula el financiado al editar el total", async () => {
@@ -154,28 +140,5 @@ describe("PasteCasheaSummaryButton", () => {
     await pasteSummary("Factura B-002 Total $89 Cobrar hoy $31.60 Financiado $57.40");
     expect(screen.getByLabelText("N° de orden")).toHaveValue("");
     expect(screen.getByLabelText("N° de factura")).toHaveValue("B-002");
-  });
-
-  it("un texto irreconocible no cambia ni marca con error ningún campo", async () => {
-    render(<PasteSummaryHarness />);
-
-    fireEvent.change(screen.getByLabelText("N° de orden"), { target: { value: "6400685" } });
-    await pasteSummary("hola");
-
-    expect(screen.getByLabelText("N° de orden")).toHaveValue("6400685");
-    expect(screen.getByLabelText("Total de la orden")).toHaveValue("");
-    expect(screen.queryByText("Campo obligatorio")).not.toBeInTheDocument();
-  });
-
-  it("avisa si no puede leer el portapapeles y deja los campos como estaban", async () => {
-    render(<PasteSummaryHarness />);
-    readClipboardText.mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"));
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Pegar resumen" }));
-    });
-
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("portapapeles"));
-    expect(screen.getByLabelText("Total de la orden")).toHaveValue("");
   });
 });

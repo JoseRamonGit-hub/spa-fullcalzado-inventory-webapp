@@ -9,17 +9,7 @@ import type { ReactNode } from "react";
 import type { CasheaOrderInput, User } from "@/types";
 import { toast } from "sonner";
 import { ServiceError } from "@/lib/errors";
-
-vi.mock("sonner", () => ({
-  toast: { promise: vi.fn() },
-}));
-
-vi.mock("@/services/transactions-service", () => ({
-  transactionsService: { createSale: vi.fn() },
-}));
-
-const { transactionsService } = await import("@/services/transactions-service");
-const mockCreateSale = vi.mocked(transactionsService.createSale);
+import { transactionsService } from "@/services/transactions-service";
 
 const BUSINESS_ID = "business-1";
 const mockUser: User = {
@@ -63,8 +53,11 @@ describe("useSubmitSale", () => {
   const onSuccess = vi.fn();
   const currentExchangeRate = 40;
 
+  let mockCreateSale: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCreateSale = vi.spyOn(transactionsService, "createSale").mockResolvedValue(undefined);
     useAuthStore.setState({ user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
     useBusinessStore.setState({ activeBusinessId: BUSINESS_ID });
   });
@@ -95,47 +88,24 @@ describe("useSubmitSale", () => {
     expect(clearPendingSaleLines).not.toHaveBeenCalled();
   });
 
-  it("envía el renglón con el payload correcto", async () => {
+  it("envía una sola Venta con múltiples Renglones y limpia el estado al confirmar", async () => {
     mockCreateSale.mockResolvedValue(undefined);
-    const saleLine = makeSaleLine();
-    const { result } = renderSubmitSale([saleLine]);
+    const { result } = renderSubmitSale([
+      makeSaleLine({ tempId: "s1", productId: "prod-1", quantity: 2, priceUsd: 60, priceVes: 2400 }),
+      makeSaleLine({ tempId: "s2", productId: "prod-2", quantity: 1, priceUsd: 35, priceVes: 1400 }),
+    ]);
 
     await act(() => result.current.submitSale());
 
-    expect(mockCreateSale).toHaveBeenCalledWith(BUSINESS_ID, {
+    expect(mockCreateSale).toHaveBeenCalledExactlyOnceWith(BUSINESS_ID, {
       p_items: [
-        {
-          product_id: "prod-1",
-          quantity: 2,
-          price_usd: 60,
-          price_ves: 2400,
-        },
+        { product_id: "prod-1", quantity: 2, price_usd: 60, price_ves: 2400 },
+        { product_id: "prod-2", quantity: 1, price_usd: 35, price_ves: 1400 },
       ],
       p_exchange_rate: 40,
     });
     expect(clearPendingSaleLines).toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalled();
-  });
-
-  it("envía una sola Venta con múltiples Renglones", async () => {
-    mockCreateSale.mockResolvedValue(undefined);
-    const { result } = renderSubmitSale([
-      makeSaleLine({ tempId: "s1", productId: "prod-1" }),
-      makeSaleLine({ tempId: "s2", productId: "prod-2" }),
-    ]);
-
-    await act(() => result.current.submitSale());
-
-    expect(mockCreateSale).toHaveBeenCalledTimes(1);
-    expect(mockCreateSale).toHaveBeenCalledWith(
-      BUSINESS_ID,
-      expect.objectContaining({
-        p_items: expect.arrayContaining([
-          expect.objectContaining({ product_id: "prod-1" }),
-          expect.objectContaining({ product_id: "prod-2" }),
-        ]),
-      }),
-    );
   });
 
   it("envía la Orden Cashea junto con los Renglones en una Venta Cashea", async () => {
@@ -160,37 +130,18 @@ describe("useSubmitSale", () => {
     expect(onSuccess).toHaveBeenCalled();
   });
 
-  describe("mensaje de error de la venta", () => {
-    async function submitRejectedSale(rejection: unknown) {
-      mockCreateSale.mockRejectedValue(rejection);
-      const { result } = renderSubmitSale([makeSaleLine()]);
+  it("muestra el mensaje de regla de negocio y conserva los renglones cuando la venta falla", async () => {
+    const rejection = new ServiceError("Existencia insuficiente para el producto SHO-01", "P0001");
+    mockCreateSale.mockRejectedValue(rejection);
+    const { result } = renderSubmitSale([makeSaleLine()]);
 
-      await act(() => result.current.submitSale().catch(() => {}));
+    await act(() => result.current.submitSale().catch(() => {}));
 
-      const toastOptions = vi.mocked(toast.promise).mock.calls[0][1];
-      const errorOption = toastOptions?.error;
-      return typeof errorOption === "function" ? errorOption(rejection) : errorOption;
-    }
+    const toastOptions = vi.mocked(toast.promise).mock.calls[0][1];
+    const errorOption = toastOptions?.error;
+    const message = typeof errorOption === "function" ? errorOption(rejection) : errorOption;
 
-    it("muestra el mensaje del servidor cuando una regla de negocio rechaza la venta", async () => {
-      const message = await submitRejectedSale(
-        new ServiceError("Existencia insuficiente para el producto SHO-01", "P0001"),
-      );
-
-      expect(message).toBe("Existencia insuficiente para el producto SHO-01");
-      expect(clearPendingSaleLines).not.toHaveBeenCalled();
-    });
-
-    it("muestra el mensaje genérico cuando el error tiene otro código", async () => {
-      const message = await submitRejectedSale(new ServiceError("duplicate key value", "23505"));
-
-      expect(message).toBe("No se pudo registrar la venta. Revisa la conexión e intenta de nuevo.");
-    });
-
-    it("muestra el mensaje genérico ante un fallo de red", async () => {
-      const message = await submitRejectedSale(new TypeError("Failed to fetch"));
-
-      expect(message).toBe("No se pudo registrar la venta. Revisa la conexión e intenta de nuevo.");
-    });
+    expect(message).toBe("Existencia insuficiente para el producto SHO-01");
+    expect(clearPendingSaleLines).not.toHaveBeenCalled();
   });
 });

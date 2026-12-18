@@ -137,6 +137,13 @@ export default defineConfig([
     rules: {
       "repo/no-real-time-wait-in-tests": "error",
       "repo/no-test-timeout-or-unreasoned-skip": "error",
+      "repo/no-service-module-mock": "error",
+    },
+  },
+  {
+    files: ["src/**/*.test.tsx"],
+    rules: {
+      "repo/no-vitest-wait-for-in-dom-tests": "error",
     },
   },
   {

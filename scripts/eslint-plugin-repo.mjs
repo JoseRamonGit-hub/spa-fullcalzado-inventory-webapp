@@ -373,6 +373,72 @@ const noTestTimeoutOrUnreasonedSkip = {
   },
 };
 
+const noServiceModuleMock = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Require vi.spyOn on service objects instead of vi.mock on src/services modules.",
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee, arguments: args } = node;
+        if (
+          callee.type !== "MemberExpression" ||
+          callee.object.type !== "Identifier" ||
+          callee.object.name !== "vi" ||
+          callee.property.type !== "Identifier" ||
+          (callee.property.name !== "mock" && callee.property.name !== "doMock")
+        ) {
+          return;
+        }
+        const [firstArg] = args;
+        if (
+          firstArg?.type === "Literal" &&
+          typeof firstArg.value === "string" &&
+          /^@\/services\/|(?:^|\/)services\/[^/]+-service(?:\.[jt]s)?$/u.test(firstArg.value)
+        ) {
+          context.report({
+            node: firstArg,
+            message:
+              'Use `vi.spyOn(<service>, "<method>")` instead of mocking `@/services/*` modules so the real service contract stays intact and DOM tests share workers safely.',
+          });
+        }
+      },
+    };
+  },
+};
+
+const noVitestWaitForInDomTests = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Require @testing-library/react waitFor instead of vi.waitFor in React DOM tests.",
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee } = node;
+        if (
+          callee.type === "MemberExpression" &&
+          callee.object.type === "Identifier" &&
+          callee.object.name === "vi" &&
+          callee.property.type === "Identifier" &&
+          callee.property.name === "waitFor"
+        ) {
+          context.report({
+            node: callee,
+            message:
+              "Use `waitFor` or `findBy*` from `@testing-library/react` instead of `vi.waitFor` so React state updates stay wrapped in `act(...)`.",
+          });
+        }
+      },
+    };
+  },
+};
+
 export default {
   rules: {
     "no-manual-memoization": noManualMemoization,
@@ -382,5 +448,7 @@ export default {
     "no-sparkles-icon": noSparklesIcon,
     "no-real-time-wait-in-tests": noRealTimeWaitInTests,
     "no-test-timeout-or-unreasoned-skip": noTestTimeoutOrUnreasonedSkip,
+    "no-service-module-mock": noServiceModuleMock,
+    "no-vitest-wait-for-in-dom-tests": noVitestWaitForInDomTests,
   },
 };

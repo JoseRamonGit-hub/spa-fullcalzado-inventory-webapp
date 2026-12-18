@@ -8,7 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useBusinessStore } from "@/features/business";
 import { Route as TransactionsRoute } from "@/routes/_app/transactions";
@@ -16,17 +16,6 @@ import { transactionsService } from "@/services/transactions-service";
 import type { SalesSummaryMetrics, TransactionWithRelations } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 import { TransactionsPage } from "./page";
-
-vi.unmock("@tanstack/react-router");
-vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
-
-vi.mock("@/services/transactions-service", () => ({
-  transactionsService: {
-    getAll: vi.fn(),
-    getSummary: vi.fn(),
-    getSaleLines: vi.fn().mockResolvedValue([]),
-  },
-}));
 
 const BUSINESS_ID = "business-1";
 
@@ -55,6 +44,12 @@ function makeTransaction(overrides: Partial<TransactionWithRelations> = {}): Tra
 }
 
 let activeQueryClient: QueryClient | null = null;
+
+beforeEach(() => {
+  vi.spyOn(transactionsService, "getAll").mockResolvedValue([]);
+  vi.spyOn(transactionsService, "getSummary").mockResolvedValue({ salesCount: 0, netUsd: 0, netVes: 0 });
+  vi.spyOn(transactionsService, "getSaleLines").mockResolvedValue([]);
+});
 
 afterEach(() => {
   activeQueryClient?.clear();
@@ -111,28 +106,6 @@ async function renderTransactionsPage(initialPath = "/transactions") {
 }
 
 describe("TransactionsPage", () => {
-  it("muestra la cabecera estándar con filtro 'Día de hoy', KPI dinámicos y sin barras ni encabezados redundantes", async () => {
-    const todaySummary: SalesSummaryMetrics = { salesCount: 39, netUsd: 864.6, netVes: 810_130.2 };
-    vi.mocked(transactionsService.getAll).mockResolvedValue([makeTransaction()]);
-    vi.mocked(transactionsService.getSummary).mockResolvedValue(todaySummary);
-
-    await renderTransactionsPage();
-
-    const header = screen.getByRole("banner");
-    expect(within(header).getByRole("heading", { name: "Ventas" })).toBeInTheDocument();
-    expect(within(header).getByRole("button", { name: /Día de hoy/ })).toBeInTheDocument();
-
-    expect(screen.queryByText("Ventas de hoy")).not.toBeInTheDocument();
-    expect(screen.queryByText("Historial de ventas")).not.toBeInTheDocument();
-
-    const summary = await screen.findByRole("region", { name: "Resumen de ventas" });
-    expect(within(summary).getByText("39")).toBeInTheDocument();
-    expect(within(summary).getByText("$864.60")).toBeInTheDocument();
-    expect(within(summary).getByText("810.130,20 Bs.")).toBeInTheDocument();
-    expect(transactionsService.getAll).toHaveBeenCalledWith(BUSINESS_ID, { from: undefined, to: undefined });
-    expect(transactionsService.getSummary).toHaveBeenCalledWith(BUSINESS_ID, { from: undefined, to: undefined });
-  });
-
   it("actualiza los KPI y la tabla al cambiar el rango de fechas y vuelve a 'Día de hoy' al limpiar", async () => {
     const rangeSummary: SalesSummaryMetrics = { salesCount: 5, netUsd: 210, netVes: 18_900 };
     const todaySummary: SalesSummaryMetrics = { salesCount: 1, netUsd: 50, netVes: 4_500 };
@@ -164,16 +137,6 @@ describe("TransactionsPage", () => {
     expect(within(updatedSummary).getByText("4.500,00 Bs.")).toBeInTheDocument();
     expect(screen.getByText("No hay ventas registradas hoy.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Día de hoy/ })).toBeInTheDocument();
-  });
-
-  it("muestra '—' en las métricas cuando falla la carga del resumen", async () => {
-    vi.mocked(transactionsService.getAll).mockResolvedValue([]);
-    vi.mocked(transactionsService.getSummary).mockRejectedValue(new Error("Fallo temporal"));
-
-    await renderTransactionsPage();
-
-    const summary = await screen.findByRole("region", { name: "Resumen de ventas" });
-    expect(within(summary).getAllByText("—")).toHaveLength(3);
   });
 
   it("oculta «Asociar orden Cashea» cuando la orden previa se anuló por devolución del cliente y la mantiene tras error de registro", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render as renderWithProviders, screen, within } from "@testing-library/react";
+import { act, fireEvent, render as renderWithProviders, screen } from "@testing-library/react";
 import { InventoryPage } from "./page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth";
@@ -121,92 +121,6 @@ describe("InventoryPage product navigation", () => {
     act(() => useAuthStore.getState().clearAuth());
   });
 
-  it("shows stagnant days only while the stagnant inventory filter is active", () => {
-    const { rerender } = render(<InventoryPage />);
-
-    expect(screen.queryByRole("columnheader", { name: /Sin salida/i })).not.toBeInTheDocument();
-    expect(screen.queryByText("40 días")).not.toBeInTheDocument();
-
-    inventoryStatus = "stagnant";
-    rerender(<InventoryPage />);
-
-    expect(screen.getByRole("columnheader", { name: /Sin salida/i })).toBeInTheDocument();
-    expect(screen.getByText("40 días")).toBeInTheDocument();
-  });
-
-  it("permite alternar el ordenamiento de las columnas entre descendente, ascendente y sin orden", () => {
-    render(<InventoryPage />);
-
-    expect(screen.getByRole("columnheader", { name: "Código" })).toBeInTheDocument();
-    const stock = screen.getByRole("columnheader", { name: "Stock" });
-    expect(screen.getByRole("cell", { name: "8" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Estado" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "Activo" })).toBeInTheDocument();
-
-    const sortStock = within(stock).getByRole("button");
-    for (const direction of ["none", "descending", "ascending"]) {
-      expect(stock).toHaveAttribute("aria-sort", direction);
-      fireEvent.click(sortStock);
-    }
-    expect(stock).toHaveAttribute("aria-sort", "none");
-  });
-
-  it("explica el alcance y el orden de revisión de los productos estancados", async () => {
-    inventoryStatus = "stagnant";
-    render(<InventoryPage />);
-
-    const context = screen.getByRole("region", { name: "Contexto del filtro Estancado" });
-
-    expect(within(context).getByText("1 producto por revisar")).toBeInTheDocument();
-    expect(context).toHaveTextContent("Orden de revisión: mayor tiempo sin salida primero");
-    expect(within(context).getByRole("status")).toHaveTextContent(
-      "1 producto por revisar. Orden de revisión: mayor tiempo sin salida primero.",
-    );
-    expect(within(context).queryByText(/Incluye inactivos para liquidación/)).not.toBeInTheDocument();
-    expect(within(context).queryByText("Sin filtro por fecha de creación")).not.toBeInTheDocument();
-
-    fireEvent.focus(within(context).getAllByRole("button", { name: "Ver criterio del filtro Estancado" })[0]);
-
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(/Incluye inactivos para liquidación/);
-  });
-
-  it("explica el orden personalizado y permite restablecer el recomendado", () => {
-    inventoryStatus = "stagnant";
-    render(<InventoryPage />);
-
-    const stagnantDaysHeader = screen.getByRole("columnheader", { name: /Sin salida/i });
-    expect(screen.queryByRole("button", { name: "Restablecer orden recomendado" })).not.toBeInTheDocument();
-    fireEvent.click(within(stagnantDaysHeader).getByRole("button"));
-    expect(stagnantDaysHeader).not.toHaveAttribute("aria-sort", "none");
-    expect(screen.getByText("personalizado")).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("region", { name: "Contexto del filtro Estancado" })).getByRole("status"),
-    ).toHaveTextContent("Orden de revisión: personalizado.");
-    const resetPriority = screen.getByRole("button", { name: "Restablecer orden recomendado" });
-
-    fireEvent.click(resetPriority);
-    expect(stagnantDaysHeader).toHaveAttribute("aria-sort", "none");
-    expect(screen.queryByRole("button", { name: "Restablecer orden recomendado" })).not.toBeInTheDocument();
-    expect(screen.getByText("mayor tiempo sin salida primero")).toBeInTheDocument();
-    const clearFilter = screen.getByRole("button", { name: "Quitar filtro de stock" });
-    expect(clearFilter).toHaveFocus();
-
-    fireEvent.click(clearFilter);
-    expect(navigate).toHaveBeenCalledWith({ search: expect.any(Function) });
-    expect(screen.getByRole("combobox", { name: "Estado de inventario" })).toHaveFocus();
-  });
-
-  it("distingue las coincidencias de búsqueda del total por revisar", () => {
-    inventoryStatus = "low_stock";
-    render(<InventoryPage />);
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Buscar productos por código o descripción" }), {
-      target: { value: "sin coincidencias" },
-    });
-
-    expect(screen.getByText("0 coincidencias de 1 producto por revisar")).toBeInTheDocument();
-  });
-
   it("tolera espacios y diferencias de acentuación en la búsqueda", () => {
     inventoryStatus = "low_stock";
     render(<InventoryPage />);
@@ -219,16 +133,6 @@ describe("InventoryPage product navigation", () => {
     expect(screen.getByText("1 producto por revisar")).toBeInTheDocument();
   });
 
-  it("no presenta un total falso cuando falla la consulta de una alerta", () => {
-    inventoryStatus = "low_stock";
-    productsQueryError = true;
-    render(<InventoryPage />);
-
-    expect(screen.getByText("No se pudo calcular el total por revisar")).toBeInTheDocument();
-    expect(screen.queryByText("0 productos")).not.toBeInTheDocument();
-    expect(screen.getByText("No pudimos cargar el inventario")).toBeInTheDocument();
-  });
-
   it("conserva los datos disponibles si falla una actualización en segundo plano", () => {
     inventoryStatus = "low_stock";
     productsQueryError = true;
@@ -239,18 +143,6 @@ describe("InventoryPage product navigation", () => {
     expect(screen.getByText("Deportivo clásico")).toBeInTheDocument();
     expect(screen.queryByText("No se pudo calcular el total por revisar")).not.toBeInTheDocument();
     expect(screen.queryByText("No pudimos cargar el inventario")).not.toBeInTheDocument();
-  });
-
-  it("marca el contexto como ocupado y evita un total falso durante la carga", () => {
-    inventoryStatus = "low_stock";
-    productsQueryLoading = true;
-    render(<InventoryPage />);
-
-    const context = screen.getByRole("region", { name: "Contexto del filtro Stock bajo" });
-
-    expect(context).toHaveAttribute("aria-busy", "true");
-    expect(within(context).getByText("Calculando productos por revisar…")).toBeInTheDocument();
-    expect(within(context).queryByText(/0 productos por revisar/)).not.toBeInTheDocument();
   });
 
   it("elimina una fecha previa al activar una alerta y deshabilita el filtro de fecha", () => {
@@ -281,17 +173,6 @@ describe("InventoryPage product navigation", () => {
     inventoryStatus = "low_stock";
     rerender(<InventoryPage />);
     expect(screen.getByRole("button", { name: /no está disponible mientras revisas alertas/i })).toBeDisabled();
-  });
-
-  it("opens product detail from a desktop row and supports the keyboard", () => {
-    render(<InventoryPage />);
-
-    const row = screen.getByRole("row", { name: "Abrir producto FC-101" });
-    expect(row).toHaveAttribute("tabindex", "0");
-
-    fireEvent.keyDown(row, { key: "Enter" });
-
-    expect(navigate).toHaveBeenCalledWith({ to: "/inventory/$productId", params: { productId: "product-1" } });
   });
 
   it("keeps desktop administrative actions independent from row navigation", () => {

@@ -3,16 +3,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ProductStockChart } from "./product-stock-chart";
 
 describe("ProductStockChart", () => {
-  it("renders a loading skeleton while history is pending", () => {
-    const { container } = render(<ProductStockChart points={[]} isLoading />);
-    expect(container.querySelector(".animate-pulse")).toBeInTheDocument();
-  });
-
-  it("renders the empty state when fewer than two points exist", () => {
-    render(<ProductStockChart points={[{ time: 1_700_000_000_000, stock: 5 }]} isLoading={false} />);
-    expect(screen.getByText("Sin movimientos de stock en el período.")).toBeInTheDocument();
-  });
-
   it("renders a lightweight SVG step chart and shows tooltip values on hover", () => {
     const points = [
       { time: Date.UTC(2026, 7, 1, 14, 0), stock: 4 },

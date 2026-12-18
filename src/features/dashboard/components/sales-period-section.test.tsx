@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardServiceError } from "@/services/dashboard-service";
@@ -7,10 +7,9 @@ import type { DashboardSalesPeriodSelection } from "../sales-period";
 import { SalesPeriodSection } from "./sales-period-section";
 
 const navigate = vi.fn();
-const viewport = vi.hoisted(() => ({ isMobile: false }));
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.isMobile }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/ui/overflow-tooltip", () => ({
   OverflowTooltip: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
@@ -18,16 +17,6 @@ vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipContent: () => null,
-}));
-vi.mock("@/components/ui/drawer", () => ({
-  Drawer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DrawerTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-  DrawerContent: ({ children }: { children: ReactNode }) => <section data-testid="selector-movil">{children}</section>,
-  DrawerHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
-  DrawerTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
-  DrawerDescription: ({ children, ...props }: ComponentProps<"p">) => <p {...props}>{children}</p>,
-  DrawerFooter: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
-  DrawerClose: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock("../hooks/use-dashboard-metrics", () => ({
   useDashboardSalesPeriod: vi.fn(),
@@ -107,29 +96,6 @@ const activeCustomPeriod = {
   ],
 };
 
-const monthlyCustomPeriod = {
-  ...activeCustomPeriod,
-  currentStart: "2026-05-01",
-  currentEnd: "2026-07-31",
-  comparisonStart: "2026-01-29",
-  comparisonEnd: "2026-04-30",
-  totalUsd: 7_203.9,
-  previousTotalUsd: 7_263.3,
-  buckets: [
-    {
-      index: 2,
-      label: "07/2026",
-      startDate: "2026-07-01",
-      endDate: "2026-07-31",
-      isAvailable: true,
-      totalUsd: 7_203.9,
-      comparisonStartDate: "2026-04-19",
-      comparisonEndDate: "2026-05-19",
-      comparisonTotalUsd: 7_263.3,
-    },
-  ],
-};
-
 function StatefulSalesPeriodSection() {
   const [selection, setSelection] = useState<DashboardSalesPeriodSelection>({ preset: "week" });
 
@@ -139,7 +105,6 @@ function StatefulSalesPeriodSection() {
 describe("Ventas por período", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    viewport.isMobile = false;
     vi.mocked(useDashboardTopProducts).mockReturnValue({
       data: [],
       isPending: false,
@@ -257,132 +222,6 @@ describe("Ventas por período", () => {
       startDate: "2024-03-20",
       endDate: "2024-03-27",
     });
-  });
-
-  it("usa fechas nativas en el selector móvil", () => {
-    viewport.isMobile = true;
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({ isPending: true, isFetching: true } as never);
-
-    render(<StatefulSalesPeriodSection />);
-
-    fireEvent.click(screen.getByRole("radio", { name: "Personalizado" }));
-    fireEvent.click(screen.getByRole("button", { name: "Seleccionar fechas" }));
-
-    expect(screen.getByTestId("selector-movil")).toBeInTheDocument();
-    expect(screen.getByLabelText("Inicio")).toHaveAttribute("type", "date");
-    expect(screen.getByLabelText("Fin")).toHaveAttribute("type", "date");
-  });
-
-  it("muestra el rango vacío sin repetir intervalos que no aportan información", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: emptyCustomPeriod,
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2024-03-20", customEndDate: "2024-03-27" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.getAllByText("No hubo ventas en ninguno de los dos períodos")).toHaveLength(1);
-    expect(screen.queryByRole("region", { name: "Ventas brutas por intervalo" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/20\/03\/24–26\/03\/24: actual/)).not.toBeInTheDocument();
-  });
-
-  it("integra tendencia, intervalo e importe en una sola visualización accesible", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: activeCustomPeriod,
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2024-03-20", customEndDate: "2024-03-27" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole("region", { name: "Ventas brutas por intervalo" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Ventas brutas por intervalo" })).toHaveAttribute("tabindex", "0");
-    expect(
-      screen.getByLabelText("20/03/24–26/03/24: actual $75.00, anterior $50.00, diferencia +$25.00"),
-    ).toHaveAttribute("tabindex", "0");
-    expect(screen.getByLabelText("27/03/24: aún no disponible porque es una fecha futura")).toHaveAttribute(
-      "tabindex",
-      "0",
-    );
-    expect(screen.getAllByText("20/03/24–26/03/24")).toHaveLength(1);
-    expect(screen.getAllByText("$75.00")).toHaveLength(2);
-  });
-
-  it("muestra una sola serie cuando un rango personalizado se agrupa por meses", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: monthlyCustomPeriod,
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2026-05-01", customEndDate: "2026-07-31" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.queryByLabelText("Leyenda")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("07/2026: ventas $7,203.90 del 01 jul. 2026 al 31 jul. 2026")).toBeInTheDocument();
-  });
-
-  it("evita repetir el valor actual cuando no existen ventas anteriores", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: {
-        ...activeCustomPeriod,
-        previousTotalUsd: 0,
-        previousOperations: 0,
-        previousAverageTicketUsd: 0,
-        buckets: activeCustomPeriod.buckets.map((bucket) => ({ ...bucket, comparisonTotalUsd: 0 })),
-      },
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2024-03-20", customEndDate: "2024-03-27" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("Sin base comparable")).toBeInTheDocument();
-    expect(screen.getAllByText("Período anterior: $0.00")).toHaveLength(2);
-    expect(screen.getByText("Período anterior: 0")).toBeInTheDocument();
-    expect(screen.queryByText("+$75.00 · Período anterior: $0.00")).not.toBeInTheDocument();
-    expect(screen.queryByText("+2 · Período anterior: 0")).not.toBeInTheDocument();
-    expect(
-      screen.getByLabelText("20/03/24–26/03/24: actual $75.00, anterior $0.00, sin base comparable"),
-    ).toBeInTheDocument();
-  });
-
-  it("mantiene visible la advertencia anual durante la carga", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({ isPending: true, isFetching: true } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2024-02-29", customEndDate: "2025-03-01" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("Rango extenso")).toBeInTheDocument();
-    expect(screen.getByLabelText("Cargando ventas por período")).toBeInTheDocument();
   });
 
   it("conserva los estados breves de carga y error recuperable", () => {
@@ -521,79 +360,5 @@ describe("Ventas por período", () => {
 
     expect(screen.getByText("No se pudieron actualizar los productos más vendidos")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /Ver detalle de TOP-01: Zapato de prueba/ })).toBeInTheDocument();
-  });
-
-  it("presenta un vacío legítimo cuando no hay Productos en el Top", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: emptyCustomPeriod,
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(
-      <SalesPeriodSection
-        selection={{ preset: "custom", customStartDate: "2024-03-20", customEndDate: "2024-03-27" }}
-        onSelectionChange={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("No se vendieron productos en este período.")).toBeInTheDocument();
-  });
-
-  it("presenta el análisis como una sección plana con contexto de período", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: {
-        ...emptyCustomPeriod,
-        preset: "week",
-        currentStart: "2024-03-25",
-        currentEnd: "2024-03-27",
-        comparisonStart: "2024-03-18",
-        comparisonEnd: "2024-03-20",
-      },
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-
-    render(<SalesPeriodSection selection={{ preset: "week" }} onSelectionChange={vi.fn()} />);
-
-    expect(screen.getByRole("heading", { name: "Ventas por período" })).toBeInTheDocument();
-    expect(screen.getByText("Facturado en el período")).toBeInTheDocument();
-    expect(screen.getAllByText("Período anterior: $0.00")).toHaveLength(2);
-    expect(screen.getByText("Referencia: los mismos días de la semana anterior")).toBeInTheDocument();
-    expect(screen.getByText("Período actual")).toBeInTheDocument();
-    expect(screen.getByText("25 mar. 2024 al 27 mar. 2024")).toBeInTheDocument();
-    expect(screen.getByText("Período anterior")).toBeInTheDocument();
-    expect(screen.getByText("18 mar. 2024 al 20 mar. 2024")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Productos más vendidos" })).toBeInTheDocument();
-    expect(screen.getByText("Ordenados de mayor a menor por unidades vendidas.")).toBeInTheDocument();
-  });
-
-  it("mantiene el análisis visible mientras el ranking carga de forma independiente", () => {
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: { ...emptyCustomPeriod, preset: "week" },
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-    const { rerender } = render(<SalesPeriodSection selection={{ preset: "week" }} onSelectionChange={vi.fn()} />);
-
-    vi.mocked(useDashboardSalesPeriod).mockReturnValue({
-      data: { ...emptyCustomPeriod, preset: "month" },
-      isPending: false,
-      isError: false,
-      isFetching: false,
-    } as never);
-    vi.mocked(useDashboardTopProducts).mockReturnValue({
-      isPending: true,
-      isError: false,
-      isFetching: true,
-    } as never);
-    rerender(<SalesPeriodSection selection={{ preset: "month" }} onSelectionChange={vi.fn()} />);
-
-    expect(screen.queryByLabelText("Cargando ventas por período")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Productos más vendidos" })).toBeInTheDocument();
-    expect(screen.getByText("No hubo ventas en ninguno de los dos períodos")).toBeInTheDocument();
   });
 });

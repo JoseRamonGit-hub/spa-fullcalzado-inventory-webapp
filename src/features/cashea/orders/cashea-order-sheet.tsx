@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Ban, Check, IterationCcw, Pencil, Undo2, X } from "lucide-react";
+import { Undo2, X } from "lucide-react";
 import { ActivityTimeline } from "@/components/ui/activity-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,7 @@ type CasheaOrderSheetProps = {
   unavailable?: { message: string; onRetry?: () => void; isRetrying: boolean };
 };
 
-const DESTRUCTIVE_GHOST_CLASS_NAME = "text-destructive hover:bg-destructive/10 hover:text-destructive";
+const DESTRUCTIVE_ACTION_CLASS_NAME = "text-destructive hover:bg-destructive/10 hover:text-destructive";
 const SECTION_HEADING_CLASS_NAME =
   "bg-muted operational-label text-muted-foreground flex min-h-8 items-center border-y px-4 @sm:px-6";
 
@@ -253,51 +253,46 @@ function CasheaOrderSheetFooter({ order, actions }: { order: CasheaOrder; action
   const { canRevertDeposit, individualOrder } = available;
 
   return (
-    <SheetFooter className="shrink-0 gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:px-6">
+    <SheetFooter
+      className={cn(
+        "shrink-0 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] @sm:px-6",
+        individualOrder && "grid grid-cols-2 @min-[31rem]:grid-cols-[1fr_auto_auto_auto] [&>button]:px-3",
+      )}
+    >
+      {individualOrder && (
+        <>
+          <Button
+            variant="outline"
+            className={cn("@min-[31rem]:justify-self-start", DESTRUCTIVE_ACTION_CLASS_NAME)}
+            onClick={() => actions.onVoidOrder(individualOrder)}
+          >
+            Anular
+          </Button>
+          <Button variant="outline" onClick={() => actions.onAdjustOrder(individualOrder)}>
+            Ajustar
+          </Button>
+          <Button
+            variant="outline"
+            className="@max-[23rem]:col-span-full"
+            onClick={() => actions.onReturnOrder(individualOrder)}
+          >
+            Devolución / Cambio
+          </Button>
+        </>
+      )}
       {canRevertDeposit ? (
         <Button
-          variant="ghost"
-          className={cn("self-end", DESTRUCTIVE_GHOST_CLASS_NAME)}
+          variant="outline"
+          className={cn("self-start", DESTRUCTIVE_ACTION_CLASS_NAME)}
           onClick={() => actions.onRevertDeposit(order)}
         >
           <Undo2 data-icon="inline-start" aria-hidden="true" />
           Revertir depósito
         </Button>
-      ) : !individualOrder ? (
-        <Button onClick={() => actions.onCollectOrder(order)}>Cobrar orden</Button>
       ) : (
-        <div className="flex flex-col gap-2">
-          <div className="grid grid-cols-1 gap-2 @min-[27rem]:grid-cols-2">
-            <Button variant="outline" onClick={() => actions.onReturnOrder(individualOrder)}>
-              <IterationCcw data-icon="inline-start" aria-hidden="true" />
-              Devolución / Cambio
-            </Button>
-            <Button onClick={() => actions.onCollectOrder(order)}>
-              <Check data-icon="inline-start" aria-hidden="true" />
-              Cobrar orden
-            </Button>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              className={cn("-ms-2.5", DESTRUCTIVE_GHOST_CLASS_NAME)}
-              onClick={() => actions.onVoidOrder(individualOrder)}
-            >
-              <Ban data-icon="inline-start" aria-hidden="true" />
-              Anular
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground hover:text-foreground -me-2.5"
-              onClick={() => actions.onAdjustOrder(individualOrder)}
-            >
-              <Pencil data-icon="inline-start" aria-hidden="true" />
-              Ajustar
-            </Button>
-          </div>
-        </div>
+        <Button className="@max-[23rem]:col-span-full" onClick={() => actions.onCollectOrder(order)}>
+          Cobrar orden
+        </Button>
       )}
     </SheetFooter>
   );

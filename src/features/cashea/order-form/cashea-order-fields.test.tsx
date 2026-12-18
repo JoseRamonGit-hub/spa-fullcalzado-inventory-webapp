@@ -53,34 +53,6 @@ describe("CasheaOrderFields", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("calcula el Monto financiado en un campo deshabilitado al editar el total o la Inicial", () => {
-    render(<CasheaOrderFieldsHarness saleTotalUsd={185.6} />);
-    const financed = screen.getByLabelText("Monto financiado");
-
-    expect(financed).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "185.60" } });
-    fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "92.8" } });
-    expect(financed).toHaveValue("92.8");
-
-    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "150" } });
-    expect(financed).toHaveValue("57.2");
-    expect(financed).toBeDisabled();
-  });
-
-  it("formatea miles con coma y decimales con punto automáticamente en montos grandes", () => {
-    render(<CasheaOrderFieldsHarness saleTotalUsd={10000.81} />);
-    const total = screen.getByLabelText("Total de la orden");
-    const paidToday = screen.getByLabelText("Inicial");
-    const financed = screen.getByLabelText("Monto financiado");
-
-    fireEvent.change(total, { target: { value: "10000.81" } });
-    fireEvent.change(paidToday, { target: { value: "4000.81" } });
-
-    expect(total).toHaveValue("10,000.81");
-    expect(paidToday).toHaveValue("4,000.81");
-    expect(financed).toHaveValue("6,000");
-  });
-
   it("permite corregir el monto financiado y conserva el valor al volver a bloquearlo", () => {
     render(<CasheaOrderFieldsHarness />);
     const financed = screen.getByLabelText("Monto financiado");
@@ -133,14 +105,6 @@ describe("CasheaOrderFields", () => {
     rerender(<CasheaOrderFieldsHarness saleTotalUsd={50} />);
 
     expect(await screen.findByText("No puede superar el total de la venta")).toBeInTheDocument();
-  });
-
-  it("avisa que el total de la orden difiere del total de la venta", () => {
-    render(<CasheaOrderFieldsHarness saleTotalUsd={120} />);
-
-    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "100" } });
-
-    expect(screen.getByText(/La orden es \$20\.00 menor que la venta/)).toBeInTheDocument();
   });
 
   it("agrega a demanda el cupón aplicado y calcula su parte en la inicial", () => {

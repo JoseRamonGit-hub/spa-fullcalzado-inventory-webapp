@@ -7,17 +7,7 @@ import { useBusinessStore } from "@/features/business";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
 import type { ReactNode } from "react";
 import type { User } from "@/types";
-
-vi.mock("sonner", () => ({
-  toast: { promise: vi.fn() },
-}));
-
-vi.mock("@/services/returns-service", () => ({
-  returnsService: { processReturn: vi.fn() },
-}));
-
-const { returnsService } = await import("@/services/returns-service");
-const mockProcessReturn = vi.mocked(returnsService.processReturn);
+import { returnsService } from "@/services/returns-service";
 
 const mockUser = {
   id: "user-123",
@@ -74,8 +64,11 @@ describe("useSubmitReturn", () => {
   const currentExchangeRate = 40;
   const notes = "Producto defectuoso";
 
+  let mockProcessReturn: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockProcessReturn = vi.spyOn(returnsService, "processReturn").mockResolvedValue(undefined);
     useAuthStore.setState({ user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
     useBusinessStore.setState({ activeBusinessId: BUSINESS_ID });
   });
@@ -100,61 +93,19 @@ describe("useSubmitReturn", () => {
     );
   }
 
-  it("no hace nada si no hay usuario autenticado", async () => {
+  it("no hace nada sin usuario autenticado o sin items de devolución", async () => {
+    const { result: emptyResult } = renderSubmitReturn([]);
+    await act(() => emptyResult.current.submitReturn());
+
     useAuthStore.setState({ user: null });
-    const { result } = renderSubmitReturn([makeReturnItem()]);
-
-    await act(() => result.current.submitReturn());
-
-    expect(mockProcessReturn).not.toHaveBeenCalled();
-    expect(clearAll).not.toHaveBeenCalled();
-  });
-
-  it("no hace nada si no hay items de devolución", async () => {
-    const { result } = renderSubmitReturn([]);
-
-    await act(() => result.current.submitReturn());
+    const { result: noUserResult } = renderSubmitReturn([makeReturnItem()]);
+    await act(() => noUserResult.current.submitReturn());
 
     expect(mockProcessReturn).not.toHaveBeenCalled();
     expect(clearAll).not.toHaveBeenCalled();
   });
 
-  it("envía una devolución (refund) con el payload correcto", async () => {
-    mockProcessReturn.mockResolvedValue(undefined);
-    const returnItem = makeReturnItem();
-    const { result } = renderSubmitReturn([returnItem], [], "refund");
-
-    await act(() => result.current.submitReturn());
-
-    expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, {
-      p_type: "refund",
-      p_returned_items: [{ product_id: "prod-1", quantity: 1, price_usd: 60, price_ves: 2400 }],
-      p_new_items: null,
-      p_exchange_rate: 40,
-      p_notes: "Producto defectuoso",
-    });
-    expect(clearAll).toHaveBeenCalled();
-    expect(onSuccess).toHaveBeenCalled();
-  });
-
-  it("envía un intercambio (exchange) con items nuevos", async () => {
-    mockProcessReturn.mockResolvedValue(undefined);
-    const returnItem = makeReturnItem();
-    const exchangeItem = makeExchangeItem();
-    const { result } = renderSubmitReturn([returnItem], [exchangeItem], "exchange");
-
-    await act(() => result.current.submitReturn());
-
-    expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, {
-      p_type: "exchange",
-      p_returned_items: [{ product_id: "prod-1", quantity: 1, price_usd: 60, price_ves: 2400 }],
-      p_new_items: [{ product_id: "prod-2", quantity: 1, price_usd: 80, price_ves: 3200 }],
-      p_exchange_rate: 40,
-      p_notes: "Producto defectuoso",
-    });
-  });
-
-  it("envía p_notes como undefined cuando notes está vacío", async () => {
+  it("envía una devolución (refund) omitiendo p_notes cuando notes está vacío", async () => {
     mockProcessReturn.mockResolvedValue(undefined);
     const { result } = renderHook(
       () =>
@@ -172,6 +123,31 @@ describe("useSubmitReturn", () => {
 
     await act(() => result.current.submitReturn());
 
-    expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, expect.objectContaining({ p_notes: undefined }));
+    expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, {
+      p_type: "refund",
+      p_returned_items: [{ product_id: "prod-1", quantity: 1, price_usd: 60, price_ves: 2400 }],
+      p_new_items: null,
+      p_exchange_rate: 40,
+      p_notes: undefined,
+    });
+    expect(clearAll).toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it("envía un intercambio (exchange) con items nuevos y nota", async () => {
+    mockProcessReturn.mockResolvedValue(undefined);
+    const returnItem = makeReturnItem();
+    const exchangeItem = makeExchangeItem();
+    const { result } = renderSubmitReturn([returnItem], [exchangeItem], "exchange");
+
+    await act(() => result.current.submitReturn());
+
+    expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, {
+      p_type: "exchange",
+      p_returned_items: [{ product_id: "prod-1", quantity: 1, price_usd: 60, price_ves: 2400 }],
+      p_new_items: [{ product_id: "prod-2", quantity: 1, price_usd: 80, price_ves: 3200 }],
+      p_exchange_rate: 40,
+      p_notes: "Producto defectuoso",
+    });
   });
 });

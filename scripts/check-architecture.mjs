@@ -194,7 +194,8 @@ for (const name of fileNames) {
 
       if (targetFeature !== ownFeature && cleanSubPath !== "index") {
         const allowRoutePage = isRoutePageSubpath(cleanSubPath) && (rel.startsWith("src/routes/") || isTest);
-        if (!allowRoutePage) {
+        const allowTestSetupStore = rel === "src/test-setup.ts" && cleanSubPath.startsWith("store/");
+        if (!allowRoutePage && !allowTestSetupStore) {
           reportNode(
             file,
             node,

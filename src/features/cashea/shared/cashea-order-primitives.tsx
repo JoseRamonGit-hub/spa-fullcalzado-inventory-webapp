@@ -102,11 +102,11 @@ export function CasheaOrderLinkBadge({
         "focus-visible:ring-ring inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] border transition-colors outline-none focus-visible:ring-2",
         isVoided
           ? "border-muted-foreground/45 hover:border-muted-foreground/75 hover:bg-muted/60 border-dashed"
-          : "border-muted-foreground/30 bg-muted/45 hover:border-muted-foreground/55 hover:bg-muted",
+          : "border-border bg-card hover:border-muted-foreground/50 hover:bg-muted/60",
         className,
       )}
     >
-      <CasheaLogoIcon className={cn("size-3 rounded-[3px]", isVoided && "opacity-60 grayscale")} />
+      <CasheaLogoIcon className={cn("size-3.5 rounded-[3px]", isVoided && "opacity-60 grayscale")} />
     </Link>
   );
 }

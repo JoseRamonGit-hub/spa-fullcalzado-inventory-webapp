@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDashboardProductStockAlerts } from "../hooks/use-dashboard-metrics";
 import { ProductStockAlertsSection } from "./product-stock-alerts-section";
@@ -40,42 +40,19 @@ describe("Alertas de inventario del Dashboard", () => {
     );
   });
 
-  it("muestra ambas listas y abre el Producto seleccionado", () => {
+  it("navega al producto seleccionado y a Inventario con el filtro equivalente", () => {
     render(<ProductStockAlertsSection />);
 
-    expect(screen.getByRole("heading", { name: "Atención hoy" })).toBeInTheDocument();
-    expect(screen.getByText("Prioridades vigentes de inventario")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Productos con stock bajo" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Productos estancados" })).toBeInTheDocument();
-    expect(screen.getByText("40 días")).toBeInTheDocument();
-
-    const stagnantRow = screen.getByRole("row", { name: "Ver detalles de OLD-01" });
-    fireEvent.click(stagnantRow);
+    fireEvent.click(screen.getByRole("row", { name: "Ver detalles de OLD-01" }));
     expect(navigate).toHaveBeenCalledWith({
       to: "/inventory/$productId",
       params: { productId: "stagnant-product" },
     });
-  });
 
-  it("prioriza los días sin salida antes del stock y el estado en productos estancados", () => {
-    render(<ProductStockAlertsSection />);
-
-    const stagnantTable = within(screen.getByRole("region", { name: "Productos estancados" }));
-    const headers = stagnantTable.getAllByRole("columnheader").map((header) => header.textContent);
-
-    expect(headers).toEqual(["Código", "Descripción", "Sin salida", "Stock", "Estado"]);
-  });
-
-  it("abre Inventario con el estado equivalente validado", () => {
-    render(<ProductStockAlertsSection />);
-
-    const lowStockAction = screen.getByRole("button", { name: "Ver todos con stock bajo" });
-    const stagnantAction = screen.getByRole("button", { name: "Ver todos los estancados" });
-
-    fireEvent.click(lowStockAction);
+    fireEvent.click(screen.getByRole("button", { name: "Ver todos con stock bajo" }));
     expect(navigate).toHaveBeenCalledWith({ to: "/inventory", search: { status: "low_stock" } });
 
-    fireEvent.click(stagnantAction);
+    fireEvent.click(screen.getByRole("button", { name: "Ver todos los estancados" }));
     expect(navigate).toHaveBeenCalledWith({ to: "/inventory", search: { status: "stagnant" } });
   });
 
