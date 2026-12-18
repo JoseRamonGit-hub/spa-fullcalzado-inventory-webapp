@@ -6,12 +6,18 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, render, screen } from "@testing-library/react";
+import { act, cleanup as cleanupDom, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
+import { cashClosesService } from "@/services/cash-closes-service";
+import { casheaService } from "@/services/cashea-service";
+import { exchangeRatesService } from "@/services/exchange-rates-service";
+import { productsService } from "@/services/products-service";
+import { returnsService } from "@/services/returns-service";
+import { transactionsService } from "@/services/transactions-service";
 import type { CasheaOrder } from "@/types";
 import { resolveCasheaOrderCountFilters, resolveCasheaOrdersFilter } from "./data/cashea-filters";
 import { casheaKeys } from "./data/use-cashea-queries";
@@ -90,20 +96,77 @@ export function createCasheaPageTestHarness() {
     isMobile = nextValue;
   }
 
-  function stubMatchMedia() {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: isMobile && query === "(max-width: 767px)",
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
+  function stubServices() {
+    vi.spyOn(casheaService, "getOrder").mockImplementation(async () => ({
+      ...casheaTestOrder,
+      activity: { adjustments: [], depositReversals: [] },
     }));
+    vi.spyOn(casheaService, "getOrders").mockResolvedValue([]);
+    vi.spyOn(casheaService, "getOrdersForCashClose").mockResolvedValue([]);
+    vi.spyOn(casheaService, "getOrderCounts").mockResolvedValue({ pending: 1, collected: 1, voided: 0, all: 2 });
+    vi.spyOn(casheaService, "getReceivableSummary").mockResolvedValue({
+      orders_count: 1,
+      total_usd: 50,
+      paid_today_usd: 20,
+      financed_usd: 30,
+      initial_coupon_usd: 0,
+      service_fee_usd: 2,
+      iva_usd: 0.32,
+      islr_usd: 0.04,
+      advance_discount_usd: 1.2,
+      expected_net_usd: 25,
+      oldest_sale_date: "2026-11-12",
+    });
+    vi.spyOn(casheaService, "getSaleTotalUsd").mockResolvedValue(50);
+    vi.spyOn(casheaService, "voidOrder").mockResolvedValue(undefined);
+    vi.spyOn(casheaService, "processReturn").mockResolvedValue({
+      return_id: "return-1",
+      replacement_sale_id: null,
+      credit_usd: 50,
+      credit_ves: 4500,
+      voided_receivable_usd: 30,
+      voided_receivable_ves: 2700,
+      cash_delta_usd: -20,
+      cash_delta_ves: -1800,
+    });
+    vi.spyOn(casheaService, "getDeposit").mockResolvedValue({
+      deposit_date: "2026-11-20",
+      expected_net_usd: 25,
+      received_ves: 2250,
+      cashea_orders: [{ order_number: "6400685" }],
+    } as never);
+    vi.spyOn(transactionsService, "getSaleLines").mockResolvedValue([]);
+    vi.spyOn(returnsService, "getByOriginSale").mockResolvedValue([]);
+    vi.spyOn(returnsService, "processReturn").mockResolvedValue(undefined);
+    vi.spyOn(exchangeRatesService, "getCurrent").mockResolvedValue({ rate: 100 } as never);
+    vi.spyOn(productsService, "getAll").mockResolvedValue([]);
+    vi.spyOn(cashClosesService, "getAll").mockResolvedValue([]);
+  }
+
+  function stubMatchMedia() {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => ({
+        matches: isMobile && query === "(max-width: 767px)",
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    });
   }
 
   function cleanup() {
+    cleanupDom();
     vi.clearAllMocks();
     isMobile = false;
-    activeQueryClient?.clear();
-    activeQueryClient = null;
     act(() => {
+      activeQueryClient?.clear();
+      activeQueryClient = null;
       useAuthStore.getState().clearAuth();
       useBusinessStore.getState().clear();
     });
@@ -114,6 +177,7 @@ export function createCasheaPageTestHarness() {
     seedQueryClient?: (queryClient: QueryClient) => void,
     role: "admin" | "employee" = "admin",
   ) {
+    stubMatchMedia();
     useAuthStore.getState().setAuth({
       id: casheaTestOrder.created_by,
       default_business_id: casheaTestOrder.business_id,
@@ -195,5 +259,5 @@ export function createCasheaPageTestHarness() {
     return { row, router };
   }
 
-  return { setMobileViewport, stubMatchMedia, cleanup, renderCasheaEntry, renderCashea };
+  return { setMobileViewport, stubServices, stubMatchMedia, cleanup, renderCasheaEntry, renderCashea };
 }

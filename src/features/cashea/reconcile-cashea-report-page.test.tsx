@@ -7,7 +7,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
@@ -117,28 +117,6 @@ const parsedTwoOrderReport = parseCasheaWeeklyReportWorkbook([
   },
 ]);
 
-vi.mock("@/services/businesses-service", () => ({
-  businessesService: {
-    getAccessible: vi.fn(),
-  },
-}));
-
-vi.mock("@/services/cashea-service", () => ({
-  casheaService: {
-    getOrdersForReconciliation: vi.fn(),
-    getSaleTotalUsd: vi.fn(),
-    adjustOrder: vi.fn(),
-    registerDeposit: vi.fn(),
-    registerDepositsAcrossBusinesses: vi.fn(),
-  },
-}));
-
-vi.mock("@/services/transactions-service", () => ({
-  transactionsService: {
-    getSaleLines: vi.fn().mockResolvedValue([]),
-  },
-}));
-
 function renderReconcilePage() {
   useAuthStore.setState({
     user: {
@@ -208,6 +186,16 @@ function expectReportStep(label: string, completed: number) {
   expect(steps.getByRole("listitem", { current: "step" })).toHaveTextContent(label);
   expect(steps.queryAllByText("Completado")).toHaveLength(completed);
 }
+
+beforeEach(() => {
+  vi.spyOn(businessesService, "getAccessible").mockResolvedValue([]);
+  vi.spyOn(casheaService, "getOrdersForReconciliation").mockResolvedValue([]);
+  vi.spyOn(casheaService, "getSaleTotalUsd").mockResolvedValue(0);
+  vi.spyOn(casheaService, "adjustOrder").mockResolvedValue(undefined);
+  vi.spyOn(casheaService, "registerDeposit").mockResolvedValue("dep-1");
+  vi.spyOn(casheaService, "registerDepositsAcrossBusinesses").mockResolvedValue([]);
+  vi.spyOn(transactionsService, "getSaleLines").mockResolvedValue([]);
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

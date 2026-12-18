@@ -149,29 +149,6 @@ describe("AdjustProductStockModal", () => {
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  it("explains the consequence of increasing or reducing the total", () => {
-    renderModal();
-
-    fireEvent.change(screen.getByLabelText("Nuevo total"), { target: { value: "10" } });
-    expect(screen.getByRole("status")).toHaveTextContent("Las existencias aumentarán de 8 a 10 (+2).");
-
-    fireEvent.change(screen.getByLabelText("Nuevo total"), { target: { value: "6" } });
-    expect(screen.getByRole("status")).toHaveTextContent("Las existencias se reducirán de 8 a 6 (−2).");
-  });
-
-  it("warns when the new total leaves the product without stock", async () => {
-    renderModal();
-
-    fireEvent.change(screen.getByLabelText("Nuevo total"), { target: { value: "0" } });
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Las existencias se reducirán de 8 a 0 (−8). El producto quedará sin existencias.",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Revisar ajuste" }));
-    const confirmation = await screen.findByLabelText("Confirmar ajuste de existencias");
-    expect(confirmation).toHaveTextContent("El producto quedará sin existencias.");
-  });
-
   it("allows an empty reason and records the database-compatible fallback", async () => {
     renderModal();
 

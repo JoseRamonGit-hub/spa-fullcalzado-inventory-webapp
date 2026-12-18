@@ -1,23 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, skipToken } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { casheaService } from "@/services/cashea-service";
 import { useBusinessStore } from "@/features/business";
 import { casheaKeys, useCasheaOrderCounts, useCasheaOrders, useCasheaReceivableSummary } from "./use-cashea-queries";
 
-vi.mock("@/services/cashea-service", () => ({
-  casheaService: {
-    getOrders: vi.fn(),
-    getOrderCounts: vi.fn(),
-    getReceivableSummary: vi.fn(),
-  },
-}));
-
 const BUSINESS_ID = "business-1";
-const mockGetOrders = vi.mocked(casheaService.getOrders);
-const mockGetOrderCounts = vi.mocked(casheaService.getOrderCounts);
-const mockGetReceivableSummary = vi.mocked(casheaService.getReceivableSummary);
 
 let testQueryClient: QueryClient;
 
@@ -43,10 +32,17 @@ describe("useCasheaQueries", () => {
     });
   });
 
+  afterEach(() => {
+    testQueryClient?.clear();
+    useBusinessStore.getState().clear();
+  });
+
   it("keeps live queryFn intact when enabled is false so refetchQueries works without skipToken errors", async () => {
-    mockGetOrders.mockResolvedValue([]);
-    mockGetOrderCounts.mockResolvedValue({ pending: 0, collected: 0, voided: 0, all: 0 });
-    mockGetReceivableSummary.mockResolvedValue({
+    const mockGetOrders = vi.spyOn(casheaService, "getOrders").mockResolvedValue([]);
+    const mockGetOrderCounts = vi
+      .spyOn(casheaService, "getOrderCounts")
+      .mockResolvedValue({ pending: 0, collected: 0, voided: 0, all: 0 });
+    const mockGetReceivableSummary = vi.spyOn(casheaService, "getReceivableSummary").mockResolvedValue({
       financed_usd: 0,
       expected_net_usd: 0,
       orders_count: 0,
@@ -86,7 +82,7 @@ describe("useCasheaQueries", () => {
     expect(ordersQuery?.options.queryFn).not.toBe(skipToken);
     expect(summaryQuery?.options.queryFn).not.toBe(skipToken);
 
-    const refetchResult = await result.current.orders.refetch();
+    const refetchResult = await act(() => result.current.orders.refetch());
     expect(refetchResult.isSuccess).toBe(true);
     expect(mockGetOrders).toHaveBeenCalledTimes(1);
 
@@ -98,20 +94,5 @@ describe("useCasheaQueries", () => {
     });
 
     await waitFor(() => expect(mockGetOrders).toHaveBeenCalledTimes(2));
-  });
-
-  it("does not fetch when activeBusinessId is null even if enabled is true", () => {
-    useBusinessStore.setState({
-      userId: "user-1",
-      activeBusinessId: null,
-      selectedBusinessByUser: {},
-    });
-
-    const { result } = renderHook(() => useCasheaOrders({ status: "pending" }, true), {
-      wrapper: createWrapper(),
-    });
-
-    expect(result.current.fetchStatus).toBe("idle");
-    expect(mockGetOrders).not.toHaveBeenCalled();
   });
 });

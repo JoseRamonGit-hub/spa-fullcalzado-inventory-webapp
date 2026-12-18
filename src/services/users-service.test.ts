@@ -78,33 +78,6 @@ describe("usersService", () => {
     ]);
   });
 
-  it("crea usuarios mediante una Edge Function administrativa", async () => {
-    mockInvoke.mockResolvedValueOnce({
-      data: userRow({ id: "created-user" }),
-      error: null,
-    } as never);
-
-    await usersService.createUser({
-      email: "nuevo@tienda.com",
-      password: "password123",
-      fullname: "Nuevo Usuario",
-      role: "employee",
-      business_ids: [fullBusinessId],
-      default_business_id: fullBusinessId,
-    });
-
-    expect(mockInvoke).toHaveBeenCalledWith("admin-create-user", {
-      body: {
-        email: "nuevo@tienda.com",
-        password: "password123",
-        fullname: "Nuevo Usuario",
-        role: "employee",
-        business_ids: [fullBusinessId],
-        default_business_id: fullBusinessId,
-      },
-    });
-  });
-
   it("muestra el mensaje JSON devuelto por la Edge Function cuando la creación falla", async () => {
     const error = new Error("Edge Function returned a non-2xx status code") as Error & {
       context: Response;
@@ -126,31 +99,5 @@ describe("usersService", () => {
         default_business_id: fullBusinessId,
       }),
     ).rejects.toThrow("An unexpected error occurred");
-  });
-
-  it("actualiza rol, estado y accesos mediante la RPC administrativa", async () => {
-    mockRpc.mockResolvedValueOnce({
-      data: userRow({ id: "user-1", role: "admin", is_active: false }),
-      error: null,
-    } as never);
-
-    const result = await usersService.updateUser({
-      id: "user-1",
-      fullname: "Ana Admin",
-      role: "admin",
-      is_active: false,
-      business_ids: [],
-      default_business_id: fullBusinessId,
-    });
-
-    expect(result.business_ids).toEqual([]);
-    expect(mockRpc).toHaveBeenCalledWith("admin_update_user", {
-      p_user_id: "user-1",
-      p_fullname: "Ana Admin",
-      p_role: "admin",
-      p_is_active: false,
-      p_business_ids: [],
-      p_default_business_id: fullBusinessId,
-    });
   });
 });

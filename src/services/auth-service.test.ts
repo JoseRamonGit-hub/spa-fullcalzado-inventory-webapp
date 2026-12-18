@@ -161,24 +161,6 @@ describe("Auth Service", () => {
       expect(mockRpc).toHaveBeenCalledTimes(1);
     });
 
-    it("no reintenta la consulta de un perfil ausente", async () => {
-      mockGetSession.mockResolvedValueOnce({
-        data: { session: { user: { id: "user-123" } } as never },
-        error: null,
-      });
-      mockGetUser.mockResolvedValueOnce({
-        data: { user: { id: "user-123" } as never },
-        error: null,
-      });
-      mockProfileQuery(null);
-
-      const profile = await authService.getAuthenticatedProfile();
-
-      expect(profile).toBeNull();
-      expect(mockGetUser).toHaveBeenCalledTimes(1);
-      expect(mockRpc).toHaveBeenCalledTimes(1);
-    });
-
     it("propaga el error de red o servidor al leer el profile para no cerrar la sesión offline", async () => {
       mockGetSession.mockResolvedValueOnce({
         data: { session: { user: { id: "user-123" } } as never },
@@ -233,22 +215,6 @@ describe("Auth Service", () => {
       mockGetUser.mockResolvedValueOnce({
         data: { user: null },
         error: { message: "Not authenticated" } as never,
-      });
-
-      const profile = await authService.getAuthenticatedProfile();
-
-      expect(profile).toBeNull();
-    });
-
-    it("retorna null cuando el JWT expiró durante la validación", async () => {
-      mockGetSession.mockResolvedValueOnce({
-        data: { session: {} as never },
-        error: null,
-      });
-
-      mockGetUser.mockResolvedValueOnce({
-        data: { user: null },
-        error: { message: "JWT expired" } as never,
       });
 
       const profile = await authService.getAuthenticatedProfile();

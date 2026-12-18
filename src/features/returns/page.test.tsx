@@ -21,7 +21,6 @@ import type { CasheaOrder, ReturnWithRelations, TransactionWithRelations } from 
 import { ReturnsPage } from "./page";
 
 vi.unmock("@tanstack/react-router");
-vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
 const { fetchReturns } = vi.hoisted(() => ({ fetchReturns: vi.fn<typeof fetch>() }));
 vi.mock("@/lib/supabase", async () => {
   const { createClient } = await import("@supabase/supabase-js");
@@ -32,12 +31,6 @@ vi.mock("@/lib/supabase", async () => {
     }),
   };
 });
-vi.mock("@/services/cashea-service", () => ({
-  casheaService: { getOrder: vi.fn(), getOrderCounts: vi.fn(), getReceivableSummary: vi.fn() },
-}));
-vi.mock("@/services/transactions-service", () => ({
-  transactionsService: { getAll: vi.fn(), getSummary: vi.fn(), getSaleLines: vi.fn() },
-}));
 
 const BUSINESS_ID = "business-1";
 const ORDER_ID = "10000000-0000-4000-8000-000000000001";
@@ -173,9 +166,9 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluciÃ
       },
     ]),
   );
-  vi.mocked(casheaService.getOrder).mockResolvedValue(canceledOrder);
-  vi.mocked(casheaService.getOrderCounts).mockResolvedValue({ all: 1, voided: 1, pending: 0, collected: 0 });
-  vi.mocked(casheaService.getReceivableSummary).mockResolvedValue({
+  vi.spyOn(casheaService, "getOrder").mockResolvedValue(canceledOrder);
+  vi.spyOn(casheaService, "getOrderCounts").mockResolvedValue({ all: 1, voided: 1, pending: 0, collected: 0 });
+  vi.spyOn(casheaService, "getReceivableSummary").mockResolvedValue({
     orders_count: 0,
     total_usd: 0,
     paid_today_usd: 0,
@@ -188,8 +181,9 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluciÃ
     islr_usd: 0,
     oldest_sale_date: null,
   });
-  vi.mocked(transactionsService.getAll).mockResolvedValue([replacementLine]);
-  vi.mocked(transactionsService.getSaleLines).mockResolvedValue([]);
+  vi.spyOn(transactionsService, "getAll").mockResolvedValue([replacementLine]);
+  vi.spyOn(transactionsService, "getSummary").mockResolvedValue({ salesCount: 1, netUsd: 50, netVes: 5_000 });
+  vi.spyOn(transactionsService, "getSaleLines").mockResolvedValue([]);
   const root = createRootRoute();
   const app = createRoute({ getParentRoute: () => root, id: "_app" });
   const returns = createRoute({

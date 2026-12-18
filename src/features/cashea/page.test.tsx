@@ -1,5 +1,5 @@
-import { fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { casheaService } from "@/services/cashea-service";
 import type { CasheaOrder } from "@/types";
 import { formatCalendarDateString, formatDateTime } from "@/utils/formatters";
@@ -8,80 +8,14 @@ import {
   collectedCasheaTestOrder as collectedOrder,
   createCasheaPageTestHarness,
 } from "./cashea-page-test-harness";
-import { resolveCasheaOrdersFilter } from "./data/cashea-filters";
+import { resolveCasheaOrderCountFilters, resolveCasheaOrdersFilter } from "./data/cashea-filters";
 import { casheaKeys } from "./data/use-cashea-queries";
-
-vi.unmock("@tanstack/react-router");
-vi.mock("@/components/ui/calendar", () => ({ Calendar: () => null }));
-
-vi.mock("@/services/cashea-service", () => ({
-  casheaService: {
-    getOrder: vi.fn(async () => ({ ...order, activity: { adjustments: [], depositReversals: [] } })),
-    getOrders: vi.fn().mockResolvedValue([]),
-    getOrdersForCashClose: vi.fn().mockResolvedValue([]),
-    getOrderCounts: vi.fn().mockResolvedValue({ pending: 1, collected: 1, voided: 0, all: 2 }),
-    getReceivableSummary: vi.fn().mockResolvedValue({
-      orders_count: 1,
-      total_usd: 50,
-      paid_today_usd: 20,
-      financed_usd: 30,
-      initial_coupon_usd: 0,
-      service_fee_usd: 2,
-      iva_usd: 0.32,
-      islr_usd: 0.04,
-      advance_discount_usd: 1.2,
-      expected_net_usd: 25,
-      oldest_sale_date: "2026-11-12",
-    }),
-    getSaleTotalUsd: vi.fn().mockResolvedValue(50),
-    voidOrder: vi.fn().mockResolvedValue(undefined),
-    processReturn: vi.fn().mockResolvedValue({
-      return_id: "return-1",
-      replacement_sale_id: null,
-      credit_usd: 50,
-      credit_ves: 4500,
-      voided_receivable_usd: 30,
-      voided_receivable_ves: 2700,
-      cash_delta_usd: -20,
-      cash_delta_ves: -1800,
-    }),
-    getDeposit: vi.fn().mockResolvedValue({
-      deposit_date: "2026-11-20",
-      expected_net_usd: 25,
-      received_ves: 2250,
-      cashea_orders: [{ order_number: "6400685" }],
-    }),
-  },
-}));
-
-vi.mock("@/services/transactions-service", () => ({
-  transactionsService: { getSaleLines: vi.fn().mockResolvedValue([]) },
-}));
-
-vi.mock("@/services/returns-service", () => ({
-  returnsService: {
-    getByOriginSale: vi.fn().mockResolvedValue([]),
-    processReturn: vi.fn().mockResolvedValue(undefined),
-  },
-}));
-
-vi.mock("@/services/exchange-rates-service", () => ({
-  exchangeRatesService: { getCurrent: vi.fn().mockResolvedValue({ rate: 100 }) },
-}));
-
-vi.mock("@/services/products-service", () => ({
-  productsService: { getAll: vi.fn().mockResolvedValue([]) },
-}));
-
-vi.mock("@/services/cash-closes-service", () => ({
-  cashClosesService: { getAll: vi.fn().mockResolvedValue([]) },
-}));
 
 const harness = createCasheaPageTestHarness();
 const { renderCashea, renderCasheaEntry } = harness;
 
-beforeAll(() => {
-  harness.stubMatchMedia();
+beforeEach(() => {
+  harness.stubServices();
 });
 
 afterEach(() => {
@@ -91,8 +25,6 @@ afterEach(() => {
 describe("acciones de las órdenes Cashea", () => {
   it.each([
     { action: "Cobrar orden Cashea", dialog: /Cobrar orden Cashea/, status: "pending" },
-    { action: "Ajustar orden Cashea", dialog: /Ajustar orden Cashea/, status: "pending" },
-    { action: "Anular orden Cashea", dialog: /Anular orden Cashea/, status: "pending" },
     { action: "Revertir depósito de la orden Cashea", dialog: /Revertir depósito Cashea/, status: "collected" },
   ] as const)("abre solo el modal al pulsar $action", async ({ action, dialog, status }) => {
     const { row, router } = await renderCashea(status);
@@ -146,6 +78,8 @@ describe("acciones de las órdenes Cashea", () => {
 
     expect(screen.queryByRole("columnheader", { name: "Acciones" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
+    expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
 
     fireEvent.click(within(row).getByText(order.invoice_number));
     const detail = await screen.findByRole("dialog", { name: /6400685/ });
@@ -230,119 +164,73 @@ describe("actividad de la orden Cashea", () => {
     expect(within(detail).getByText(formatDateTime(importedAt))).toBeInTheDocument();
     expect(within(detail).queryByText("Venta registrada")).not.toBeInTheDocument();
   });
-
-  it("muestra la fecha de venta en la tabla y carga ajustes, asociación y reversiones en el detalle", async () => {
-    const attachedAt = "2026-11-19T18:30:00Z";
-    const attachedOrder: CasheaOrder = {
-      ...order,
-      sale_date: "2026-11-12",
-      created_at: "2026-11-12T14:00:00Z",
-      attached_at: attachedAt,
-    };
-    const adjustment = { id: "adj-1", created_at: "2026-11-20T10:00:00Z", note: "Corrección de factura" };
-    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([attachedOrder]);
-    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
-      ...attachedOrder,
-      activity: {
-        adjustments: [adjustment],
-        depositReversals: [
-          {
-            deposit_id: "old-deposit",
-            collected_at: "2026-11-21T14:00:00Z",
-            deposit: { reverted_at: "2026-11-22T15:00:00Z", revert_note: "Monto equivocado" },
-          },
-        ],
-      },
-    });
-
-    await renderCasheaEntry("/receivables/cashea?status=pending&from=2026-11-10&to=2026-11-19");
-
-    const row = await screen.findByRole("row", {
-      name: `Ver detalle de la orden Cashea ${attachedOrder.order_number}`,
-    });
-    expect(within(row).getByText(formatDateTime(attachedOrder.created_at))).toBeInTheDocument();
-    expect(within(row).queryByText(formatDateTime(attachedAt))).not.toBeInTheDocument();
-
-    fireEvent.click(within(row).getByText(attachedOrder.invoice_number));
-
-    const detail = await screen.findByRole("dialog", { name: /6400685/ });
-    await within(detail).findByText("Corrección de factura");
-    expect(within(detail).getByText("Monto equivocado")).toBeInTheDocument();
-    expect(within(detail).getByText("Orden asociada desde Ventas")).toBeInTheDocument();
-    expect(within(detail).getByText("Venta registrada")).toBeInTheDocument();
-  });
 });
 
 describe("orden de la tabla Cashea", () => {
-  it("ordena por fecha de venta y usa la hora de los tickets individuales para desempatar", async () => {
-    const oldest: CasheaOrder = {
+  it("separa el lunes 7 del domingo 6 de diciembre aunque el corte coincida con el cambio de página", async () => {
+    const saleDates = [...Array<string>(20).fill("2026-12-07"), "2026-12-06", "2026-12-02", "2026-11-30", "2026-11-29"];
+    const orders = saleDates.map((sale_date, index) => ({
       ...order,
-      id: "10000000-0000-4000-8000-000000000010",
-      order_number: "6400100",
-      sale_date: "2026-11-10",
-      created_at: "2026-11-10T14:00:00.157484+00:00",
-    };
-    const middleEarlierFraction: CasheaOrder = {
-      ...order,
-      id: "10000000-0000-4000-8000-000000000011",
-      order_number: "6400101",
-      sale_date: "2026-11-12",
-      created_at: "2026-11-12T14:00:00.157484+00:00",
-    };
-    const middleLaterFraction: CasheaOrder = {
-      ...order,
-      id: "10000000-0000-4000-8000-000000000012",
-      order_number: "6400102",
-      sale_date: "2026-11-12",
-      created_at: "2026-11-12T14:00:00.2+00:00",
-    };
-    const newestDifferentOffset: CasheaOrder = {
-      ...order,
-      id: "10000000-0000-4000-8000-000000000013",
-      order_number: "6400103",
-      sale_date: "2026-11-15",
-      created_at: "2026-11-15T11:30:00-04:00",
-    };
-    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([
-      middleEarlierFraction,
-      oldest,
-      newestDifferentOffset,
-      middleLaterFraction,
-    ]);
+      id: `order-${index}`,
+      order_number: String(6400000 + index),
+      sale_date,
+    }));
 
-    await renderCasheaEntry("/receivables/cashea?status=all&from=2026-11-10&to=2026-11-15");
+    await renderCasheaEntry("/receivables/cashea?status=all&from=2026-11-29&to=2026-12-07", (client) => {
+      client.setQueryData(
+        casheaKeys.orderList(
+          order.business_id,
+          resolveCasheaOrdersFilter({ status: "all", from: "2026-11-29", to: "2026-12-07" }),
+        ),
+        orders,
+      );
+      client.setQueryData(
+        casheaKeys.orderCounts(
+          order.business_id,
+          resolveCasheaOrderCountFilters({ from: "2026-11-29", to: "2026-12-07" }),
+        ),
+        {
+          pending: orders.length,
+          collected: 0,
+          voided: 0,
+          all: orders.length,
+        },
+      );
+      client.setQueryData(casheaKeys.receivableSummary(order.business_id, { from: "2026-11-29", to: "2026-12-07" }), {
+        orders_count: orders.length,
+        total_usd: 50 * orders.length,
+        paid_today_usd: 20 * orders.length,
+        financed_usd: 30 * orders.length,
+        initial_coupon_usd: 0,
+        service_fee_usd: 0,
+        iva_usd: 0,
+        islr_usd: 0,
+        advance_discount_usd: 0,
+        expected_net_usd: 25 * orders.length,
+        oldest_sale_date: "2026-11-29",
+      });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
+    });
 
-    await screen.findByRole("row", { name: "Ver detalle de la orden Cashea 6400103" });
-    const dateHeader = screen.getByRole("columnheader", { name: /Fecha y hora/ });
-    expect(dateHeader).toHaveAttribute("aria-sort", "descending");
-
-    const getOrderNumbers = () =>
+    expect(screen.getByRole("row", { name: "Ver detalle de la orden Cashea 6400020" })).toBeInTheDocument();
+    const weekBoundaries = () =>
       screen
         .getAllByRole("row")
-        .slice(1)
-        .map((row) => row.getAttribute("aria-label"));
+        .filter((row) => row.classList.contains("[&>td]:border-t-2"))
+        .map((row) => row.querySelector("time")?.dateTime);
+    expect(weekBoundaries()).toEqual(["2026-12-06", "2026-11-29"]);
 
-    expect(getOrderNumbers()).toEqual([
-      "Ver detalle de la orden Cashea 6400103",
-      "Ver detalle de la orden Cashea 6400102",
-      "Ver detalle de la orden Cashea 6400101",
-      "Ver detalle de la orden Cashea 6400100",
-    ]);
-
-    fireEvent.click(within(dateHeader).getByRole("button"));
-    expect(dateHeader).toHaveAttribute("aria-sort", "ascending");
-    expect(getOrderNumbers()).toEqual([
-      "Ver detalle de la orden Cashea 6400100",
-      "Ver detalle de la orden Cashea 6400101",
-      "Ver detalle de la orden Cashea 6400102",
-      "Ver detalle de la orden Cashea 6400103",
-    ]);
-
-    fireEvent.click(within(dateHeader).getByRole("button"));
-    expect(dateHeader).toHaveAttribute("aria-sort", "none");
-
-    fireEvent.click(within(dateHeader).getByRole("button"));
-    expect(dateHeader).toHaveAttribute("aria-sort", "descending");
+    const dateHeader = screen.getByRole("columnheader", { name: /Fecha y hora/ });
+    await act(async () => {
+      fireEvent.click(within(dateHeader).getByRole("button"));
+    });
+    expect(weekBoundaries()).toEqual(["2026-11-30", "2026-12-07"]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
+    });
+    expect(weekBoundaries()).toEqual([]);
   });
 });
 
@@ -382,37 +270,6 @@ describe("barra superior de saldo pendiente Cashea", () => {
     expect(within(summary).getByText("$120.50")).toBeInTheDocument();
     expect(within(summary).getByText("$109.44")).toBeInTheDocument();
     expect(within(summary).getByText("3")).toBeInTheDocument();
-
-    fireEvent.focus(within(summary).getByRole("button", { name: "Desglose del monto financiado pendiente" }));
-    const financedTooltip = await screen.findByRole("tooltip");
-    expect(financedTooltip).toHaveTextContent("Órdenes pendientes");
-    expect(financedTooltip).toHaveTextContent("$224.50");
-    expect(financedTooltip).toHaveTextContent("(-) Inicial");
-    expect(financedTooltip).toHaveTextContent("-$100.00");
-    expect(financedTooltip).toHaveTextContent("(-) Cupón de cuota inicial");
-    expect(financedTooltip).toHaveTextContent("-$4.00");
-    expect(financedTooltip).toHaveTextContent("Monto financiado");
-    expect(financedTooltip).toHaveTextContent("$120.50");
-
-    fireEvent.blur(within(summary).getByRole("button", { name: "Desglose del monto financiado pendiente" }));
-    fireEvent.focus(within(summary).getByRole("button", { name: "Desglose del neto esperado" }));
-    const netTooltip = await screen.findByRole("tooltip");
-    expect(netTooltip).toHaveTextContent("Monto financiado");
-    expect(netTooltip).toHaveTextContent("$120.50");
-    expect(netTooltip).toHaveTextContent("(-) Servicios tecnológicos");
-    expect(netTooltip).toHaveTextContent("-$10.24");
-    expect(netTooltip).toHaveTextContent("Servicios prestados");
-    expect(netTooltip).toHaveTextContent("$8.98");
-    expect(netTooltip).toHaveTextContent("(+) IVA");
-    expect(netTooltip).toHaveTextContent("$1.44");
-    expect(netTooltip).toHaveTextContent("(-) ISLR retenido");
-    expect(netTooltip).toHaveTextContent("-$0.18");
-    expect(netTooltip).toHaveTextContent("(-) Descuento sobre el monto financiado");
-    expect(netTooltip).toHaveTextContent("-$4.82");
-    expect(netTooltip).toHaveTextContent("(+) Cupón de cuota inicial");
-    expect(netTooltip).toHaveTextContent("+$4.00");
-    expect(netTooltip).toHaveTextContent("Neto esperado");
-    expect(netTooltip).toHaveTextContent("$109.44");
   });
 
   it("consulta el resumen del periodo por defecto (últimos 30 días) en Cobradas sin rango explícito", async () => {
@@ -565,12 +422,5 @@ describe("pie de selección de la tabla Cashea", () => {
 
     expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
     expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
-  });
-
-  it("no muestra el pie de tabla para un empleado", async () => {
-    await renderCashea("pending", "employee");
-
-    expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
-    expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
   });
 });

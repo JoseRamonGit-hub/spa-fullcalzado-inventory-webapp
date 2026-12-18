@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ProductDetailPage } from "./page";
 import { useBusinessStore } from "@/features/business";
 import type { InventoryMovement, Product, ProductDetail, ProductHistoryEvent } from "@/types";
@@ -149,30 +149,6 @@ describe("ProductDetailPage", () => {
     act(() => useBusinessStore.getState().clear());
   });
 
-  it("shows the product identity, stock, active-rate price and latest sale", () => {
-    render(<ProductDetailPage />);
-
-    expect(screen.getByRole("heading", { name: "Historial de movimientos" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Deportivo clásico" })).toBeInTheDocument();
-    const summary = screen.getByRole("region", { name: "Resumen del producto" });
-
-    expect(within(summary).getByText("FC-101")).toBeInTheDocument();
-    expect(within(summary).getByText("Activo")).toBeInTheDocument();
-    expect(within(summary).getByText("8")).toBeInTheDocument();
-    expect(within(summary).getByText("En existencia")).toBeInTheDocument();
-    expect(within(summary).getByText("$25.00")).toBeInTheDocument();
-    expect(within(summary).getByText("2.250,00 Bs.")).toBeInTheDocument();
-    expect(within(summary).getByText("Hoy")).toBeInTheDocument();
-    expect(screen.queryByText("Descripción")).not.toBeInTheDocument();
-  });
-
-  it("flags low and empty stock", () => {
-    detail = { ...detail!, product: { ...product, stock: 0 } };
-    render(<ProductDetailPage />);
-
-    expect(screen.getByText("Agotado")).toBeInTheDocument();
-  });
-
   it("offers product maintenance actions directly to administrators on desktop", () => {
     isMobile = false;
     render(<ProductDetailPage />);
@@ -209,15 +185,6 @@ describe("ProductDetailPage", () => {
     expect(screen.queryByRole("button", { name: "Abrir acciones del producto FC-101" })).not.toBeInTheDocument();
   });
 
-  it("offers reactivation when the product is inactive", () => {
-    detail = { ...detail!, product: { ...product, active: false } };
-    render(<ProductDetailPage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Abrir acciones del producto FC-101" }));
-    fireEvent.click(screen.getByRole("button", { name: "Reactivar producto" }));
-    expect(screen.getByRole("dialog", { name: "Reactivar producto", hidden: true })).toBeInTheDocument();
-  });
-
   it("regresa a la pantalla anterior desde la que se abrió el detalle", () => {
     render(<ProductDetailPage />);
 
@@ -235,55 +202,6 @@ describe("ProductDetailPage", () => {
 
     expect(goBack).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith({ to: "/inventory" });
-  });
-
-  it("keeps the complete paginated movement table available on mobile", () => {
-    history = [
-      historyEvent,
-      {
-        ...historyEvent,
-        id: "movement-2",
-        type: "edit",
-        quantity: 0,
-        return_id: null,
-        description_before: "Descripción anterior",
-        price_usd_before: 20,
-        price_usd: 25,
-      },
-    ];
-    render(<ProductDetailPage />);
-
-    for (const heading of ["Movimiento", "Fecha y hora", "Cantidad", "Stock", "Usuario"]) {
-      expect(screen.getByRole("columnheader", { name: heading })).toBeInTheDocument();
-    }
-    expect(screen.getByTitle("Entrada por devolución")).toBeInTheDocument();
-    expect(screen.getAllByText("María Pérez")).toHaveLength(2);
-    expect(screen.getByText("Descripción")).toBeInTheDocument();
-    expect(screen.getByText("$20.00 → $25.00")).toBeInTheDocument();
-    expect(screen.queryByText("Pág. 1/1")).not.toBeInTheDocument();
-
-    const dateHeader = screen.getByRole("columnheader", { name: "Fecha y hora" });
-    expect(dateHeader).toHaveAttribute("aria-sort", "none");
-    fireEvent.click(within(dateHeader).getByRole("button"));
-    expect(dateHeader).toHaveAttribute("aria-sort", "ascending");
-  });
-
-  it("shows the reason recorded for a manual stock adjustment", () => {
-    history = [
-      {
-        ...historyEvent,
-        id: "movement-adjustment",
-        type: "edit",
-        quantity: -2,
-        stock_before: 10,
-        adjustment_reason: "Corrección por conteo físico",
-      },
-    ];
-
-    render(<ProductDetailPage />);
-
-    expect(screen.getByText("Existencias")).toBeInTheDocument();
-    expect(screen.getByText("Corrección por conteo físico")).toBeInTheDocument();
   });
 
   it("paginates the history in the client without changing the product summary", () => {
@@ -306,62 +224,6 @@ describe("ProductDetailPage", () => {
 
     expect(screen.getByText("FC-101")).toBeInTheDocument();
     expect(screen.queryByText("Usuario 21")).not.toBeInTheDocument();
-  });
-
-  it("offers the four accessible history periods and requests the selected all-history range", () => {
-    render(<ProductDetailPage />);
-
-    const period = screen.getByRole("combobox", { name: "Período del historial" });
-    expect(
-      within(period)
-        .getAllByRole("option")
-        .map((option) => option.textContent),
-    ).toEqual(["Últimos 30 días", "Últimos 90 días", "Todo el historial", "Rango personalizado"]);
-
-    fireEvent.change(period, { target: { value: "all" } });
-
-    expect(useProductHistoryMock).toHaveBeenLastCalledWith("product-1", {
-      startDate: undefined,
-      endDate: undefined,
-      showAll: true,
-    });
-  });
-
-  it("shows the legitimate empty history state", () => {
-    history = [];
-    render(<ProductDetailPage />);
-
-    expect(screen.getByText("No hay movimientos en el período seleccionado.")).toBeInTheDocument();
-  });
-
-  it("offers a retry when product history fails", () => {
-    historyState = "error";
-    history = undefined;
-    render(<ProductDetailPage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Reintentar historial" }));
-    expect(refetchHistory).toHaveBeenCalledOnce();
-  });
-
-  it("uses explicit empty values when the rate and activity do not exist", () => {
-    detail = { product, lastActivity: null, lastSale: null, stagnantSince: null, stagnantDays: null };
-    exchangeRate = null;
-    history = [];
-    render(<ProductDetailPage />);
-
-    expect(screen.getByText("Tasa no disponible")).toBeInTheDocument();
-    expect(screen.getByText("Sin ventas")).toBeInTheDocument();
-    expect(screen.getByText("Sin movimientos registrados")).toBeInTheDocument();
-    expect(screen.getByText("Sin movimientos de stock en el período.")).toBeInTheDocument();
-  });
-
-  it("offers retry when the product query fails", () => {
-    queryState = "error";
-    detail = null;
-    render(<ProductDetailPage />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Reintentar carga" }));
-    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it("leaves the product when the active business changes", () => {

@@ -6,11 +6,8 @@ import { useBusinessStore } from "@/features/business";
 import { returnsService } from "@/services/returns-service";
 import { useProcessLiveCasheaReturn } from "./use-cashea-mutations";
 
-vi.mock("@/services/returns-service", () => ({
-  returnsService: { processReturn: vi.fn().mockResolvedValue(undefined) },
-}));
-
 it("invalida las consultas del negocio activo después de registrar una devolución con Cashea vigente", async () => {
+  const processReturnSpy = vi.spyOn(returnsService, "processReturn").mockResolvedValue(undefined);
   const businessId = "business-1";
   const previousBusinessId = useBusinessStore.getState().activeBusinessId;
   useBusinessStore.setState({ activeBusinessId: businessId });
@@ -33,7 +30,7 @@ it("invalida las consultas del negocio activo después de registrar una devoluci
       await result.current.mutateAsync(payload);
     });
 
-    expect(returnsService.processReturn).toHaveBeenCalledExactlyOnceWith(businessId, payload);
+    expect(processReturnSpy).toHaveBeenCalledExactlyOnceWith(businessId, payload);
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
       expect.arrayContaining(
         ["cashea", "returns", "transactions", "products", "movements", "cash-closes", "dashboard"].map((root) => [

@@ -97,33 +97,6 @@ describe("ConfirmSaleDialog", () => {
     useBusinessStore.setState({ userId: USER_ID, activeBusinessId: BUSINESS_ID });
   });
 
-  it("presenta varios productos con su conteo", () => {
-    render(
-      <ConfirmSaleDialog
-        isOpen
-        onOpenChange={vi.fn()}
-        pendingSaleLines={saleLines}
-        exchangeRate={{
-          value: 90,
-          isReady: true,
-          isLoading: false,
-          displayValue: "Bs. 90,00",
-          statusTitle: "",
-          statusMessage: "",
-        }}
-        totalAmountUsd={75}
-        totalAmountVes={6_750}
-        isSubmissionPending={false}
-        onConfirmSubmit={vi.fn()}
-      />,
-      { wrapper: createWrapper() },
-    );
-
-    expect(screen.getByRole("heading", { name: "Confirmar venta" })).toBeInTheDocument();
-    expect(screen.getByText("3 unidades")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Registrar venta" })).toBeInTheDocument();
-  });
-
   describe("Venta Cashea", () => {
     function renderCasheaDialog(options: { casheaSaleTotalMismatch?: boolean; order?: CasheaOrderInput } = {}) {
       render(

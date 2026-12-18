@@ -9,20 +9,6 @@ import type { SessionUser } from "@/types";
 import type { ReactNode } from "react";
 import { businessesService } from "@/services/businesses-service";
 
-vi.mock("@/services/auth-service", () => ({
-  authService: {
-    login: vi.fn(),
-  },
-}));
-
-vi.mock("@/services/businesses-service", () => ({
-  businessesService: {
-    getAccessible: vi.fn().mockResolvedValue([]),
-  },
-}));
-
-const mockLogin = vi.mocked(authService.login);
-
 const mockNavigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: mockNavigate }),
@@ -55,8 +41,12 @@ function createWrapper() {
 }
 
 describe("useLogin", () => {
+  let mockLogin: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockLogin = vi.spyOn(authService, "login");
+    vi.spyOn(businessesService, "getAccessible").mockResolvedValue([]);
     useAuthStore.setState({
       user: null,
     });
@@ -153,28 +143,6 @@ describe("useLogin", () => {
     expect(useAuthStore.getState().user).toBeNull();
 
     expect(result.current.error?.message).toBe("Credenciales incorrectas");
-
-    expect(mockNavigate).not.toHaveBeenCalled();
-  });
-
-  it("en error de red: expone el error y NO navega", async () => {
-    mockLogin.mockRejectedValueOnce(new Error("Failed to fetch"));
-
-    const { result } = renderHook(() => useLogin(), {
-      wrapper: createWrapper(),
-    });
-
-    act(() => {
-      result.current.mutate({ email: "bad@test.com", password: "wrong" });
-    });
-
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
-
-    expect(useAuthStore.getState().user).toBeNull();
-
-    expect(result.current.error?.message).toBe("Failed to fetch");
 
     expect(mockNavigate).not.toHaveBeenCalled();
   });

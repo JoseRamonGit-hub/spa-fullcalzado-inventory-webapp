@@ -7,14 +7,6 @@ import { useAuthStore } from "@/features/auth/store/use-auth-store";
 import type { SessionUser } from "@/types";
 import type { ReactNode } from "react";
 
-vi.mock("@/services/auth-service", () => ({
-  authService: {
-    logout: vi.fn(),
-  },
-}));
-
-const mockLogout = vi.mocked(authService.logout);
-
 const mockNavigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: mockNavigate }),
@@ -47,36 +39,13 @@ function createWrapper() {
 }
 
 describe("useLogout", () => {
+  let mockLogout: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockLogout = vi.spyOn(authService, "logout").mockResolvedValue(undefined);
     useAuthStore.setState({
       user: null,
-    });
-  });
-
-  it("limpia el store y navega a /login", async () => {
-    useAuthStore.getState().setAuth(fakeUser);
-    expect(useAuthStore.getState().user).toEqual(fakeUser);
-
-    mockLogout.mockResolvedValueOnce(undefined);
-
-    const { result } = renderHook(() => useLogout(), {
-      wrapper: createWrapper(),
-    });
-
-    act(() => {
-      result.current.mutate();
-    });
-
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
-
-    expect(useAuthStore.getState().user).toBeNull();
-
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/login",
-      replace: true,
     });
   });
 

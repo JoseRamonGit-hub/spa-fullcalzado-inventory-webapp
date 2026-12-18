@@ -88,5 +88,18 @@ describe("eslint-plugin-repo", () => {
     expect(lintRule("no-test-timeout-or-unreasoned-skip", 'it("x", () => {}, 10000);', "src/a.test.ts")).toHaveLength(
       1,
     );
+    expect(
+      lintRule("no-service-module-mock", 'vi.mock("@/services/cashea-service", () => ({}));', "src/a.test.tsx"),
+    ).toHaveLength(1);
+    expect(
+      lintRule(
+        "no-service-module-mock",
+        'vi.spyOn(casheaService, "getOrders").mockResolvedValue([]);',
+        "src/a.test.tsx",
+      ),
+    ).toHaveLength(0);
+    expect(
+      lintRule("no-vitest-wait-for-in-dom-tests", "await vi.waitFor(() => expect(true).toBe(true));", "src/a.test.tsx"),
+    ).toHaveLength(1);
   });
 });

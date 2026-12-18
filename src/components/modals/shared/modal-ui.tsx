@@ -145,15 +145,18 @@ export function ModalConfirmDialog({
     <AlertDialog open={isOpen} onOpenChange={handleOpenChange}>
       <AlertDialogContent
         className={cn("max-h-[calc(100dvh-2rem)] gap-3 overflow-y-auto p-4 sm:gap-4 sm:p-5", contentClassName)}
-        {...(description ? {} : { "aria-describedby": undefined })}
       >
         <AlertDialogHeader className="flex flex-row items-center gap-3 text-left sm:text-left">
           {media}
           <div className="flex min-w-0 flex-1 flex-col">
             <AlertDialogTitle className="text-base leading-tight">{title}</AlertDialogTitle>
             <ActiveBusinessContext businessId={businessId} className="mt-1" />
-            {description && (
+            {description ? (
               <AlertDialogDescription className="mt-1 text-sm leading-snug">{description}</AlertDialogDescription>
+            ) : (
+              <AlertDialogDescription className="sr-only">
+                Revisa los detalles antes de confirmar.
+              </AlertDialogDescription>
             )}
           </div>
         </AlertDialogHeader>

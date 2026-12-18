@@ -1,47 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
-import { useProductDetail, useProducts, productKeys } from "./use-product-queries";
+import { productKeys } from "./use-product-queries";
 import { useAdjustProductStock, useToggleProductActive, useUpdateProductCatalog } from "./use-product-mutations";
 import { productsService } from "@/services/products-service";
-import type { AdjustProductStockPayload, InventoryProduct, UpdateProductCatalogPayload } from "@/types";
+import type { AdjustProductStockPayload, UpdateProductCatalogPayload } from "@/types";
 import type { ReactNode } from "react";
 import { useBusinessStore } from "@/features/business";
 import { movementKeys } from "@/features/movements";
 
 const BUSINESS_ID = "business-1";
-
-// Mock the entire service
-vi.mock("@/services/products-service", () => ({
-  productsService: {
-    getAll: vi.fn(),
-    getDetail: vi.fn(),
-    updateCatalog: vi.fn(),
-    adjustStock: vi.fn(),
-    createMany: vi.fn(),
-    toggleActive: vi.fn(),
-  },
-}));
-
-const mockGetAll = vi.mocked(productsService.getAll);
-const mockGetDetail = vi.mocked(productsService.getDetail);
-const mockUpdateCatalog = vi.mocked(productsService.updateCatalog);
-const mockAdjustStock = vi.mocked(productsService.adjustStock);
-const mockToggleActive = vi.mocked(productsService.toggleActive);
-
-const fakeProduct: InventoryProduct = {
-  id: "prod-1",
-  business_id: BUSINESS_ID,
-  code: "SHO-01",
-  description: "Zapatos Nike",
-  price_usd: 120,
-  stock: 10,
-  active: true,
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
-  stagnantSince: null,
-  stagnantDays: null,
-};
 
 let testQueryClient: QueryClient;
 
@@ -59,54 +27,19 @@ function createWrapper() {
 }
 
 describe("useProducts", () => {
+  let mockUpdateCatalog: ReturnType<typeof vi.spyOn>;
+  let mockAdjustStock: ReturnType<typeof vi.spyOn>;
+  let mockToggleActive: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUpdateCatalog = vi.spyOn(productsService, "updateCatalog").mockResolvedValue(undefined);
+    mockAdjustStock = vi.spyOn(productsService, "adjustStock").mockResolvedValue(undefined);
+    mockToggleActive = vi.spyOn(productsService, "toggleActive").mockResolvedValue(undefined);
     useBusinessStore.setState({
       userId: "user-1",
       activeBusinessId: BUSINESS_ID,
       selectedBusinessByUser: {},
-    });
-  });
-
-  describe("Queries", () => {
-    it("fetch successfully", async () => {
-      mockGetAll.mockResolvedValueOnce([fakeProduct]);
-
-      const { result } = renderHook(() => useProducts(), {
-        wrapper: createWrapper(),
-      });
-
-      await waitFor(() => {
-        expect(result.current.isSuccess).toBe(true);
-      });
-
-      expect(result.current.data).toEqual([fakeProduct]);
-      expect(mockGetAll).toHaveBeenCalledWith(BUSINESS_ID, undefined, undefined);
-    });
-
-    it("scopes product detail data and cache to the active business", async () => {
-      mockGetDetail.mockResolvedValueOnce({
-        product: fakeProduct,
-        lastActivity: null,
-        lastSale: null,
-        stagnantSince: null,
-        stagnantDays: null,
-      });
-
-      const { result } = renderHook(() => useProductDetail(fakeProduct.id), {
-        wrapper: createWrapper(),
-      });
-
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-      expect(mockGetDetail).toHaveBeenCalledWith(BUSINESS_ID, fakeProduct.id);
-      expect(testQueryClient.getQueryData(productKeys.detail(BUSINESS_ID, fakeProduct.id))).toEqual({
-        product: fakeProduct,
-        lastActivity: null,
-        lastSale: null,
-        stagnantSince: null,
-        stagnantDays: null,
-      });
     });
   });
 

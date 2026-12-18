@@ -87,11 +87,15 @@ export function ResponsiveAlertModal({
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent {...(description ? {} : { "aria-describedby": undefined })}>
+      <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <ActiveBusinessContext />
-          {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
+          {description ? (
+            <AlertDialogDescription>{description}</AlertDialogDescription>
+          ) : (
+            <AlertDialogDescription className="sr-only">Revisa los detalles antes de confirmar.</AlertDialogDescription>
+          )}
         </AlertDialogHeader>
         {children && <div>{children}</div>}
         <AlertDialogFooter>

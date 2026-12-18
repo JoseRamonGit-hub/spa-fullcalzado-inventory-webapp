@@ -7,24 +7,8 @@ import { useBusinessStore } from "@/features/business";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
 import type { ReactNode } from "react";
 import type { User } from "@/types";
-
-vi.mock("sonner", () => ({
-  toast: { promise: vi.fn() },
-}));
-
-vi.mock("@/services/products-service", () => ({
-  productsService: { createMany: vi.fn() },
-}));
-
-vi.mock("@/services/inventory-movements-service", () => ({
-  inventoryMovementsService: { createMany: vi.fn() },
-}));
-
-const { productsService } = await import("@/services/products-service");
-const { inventoryMovementsService } = await import("@/services/inventory-movements-service");
-
-const mockCreateManyProducts = vi.mocked(productsService.createMany);
-const mockCreateManyMovements = vi.mocked(inventoryMovementsService.createMany);
+import { inventoryMovementsService } from "@/services/inventory-movements-service";
+import { productsService } from "@/services/products-service";
 
 const mockUser = {
   id: "user-123",
@@ -68,8 +52,13 @@ describe("useSubmitBatch", () => {
   const clearPendingBatchItems = vi.fn();
   const onSuccess = vi.fn();
 
+  let mockCreateManyProducts: ReturnType<typeof vi.spyOn>;
+  let mockCreateManyMovements: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCreateManyProducts = vi.spyOn(productsService, "createMany").mockResolvedValue([]);
+    mockCreateManyMovements = vi.spyOn(inventoryMovementsService, "createMany").mockResolvedValue([]);
     useAuthStore.setState({ user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
     useBusinessStore.setState({ activeBusinessId: BUSINESS_ID });
   });
@@ -90,25 +79,23 @@ describe("useSubmitBatch", () => {
     expect(clearPendingBatchItems).not.toHaveBeenCalled();
   });
 
-  it("crea productos nuevos cuando hay items tipo 'new'", async () => {
+  it("separa productos nuevos y movimientos existentes respetando el precio editado o actual", async () => {
+    const itemWithPrice: ExistingBatchItem = {
+      ...existingItem,
+      tempId: "temp-3",
+      productId: "prod-2",
+      priceUsd: 150,
+      originalPriceUsd: 100,
+    };
     mockCreateManyProducts.mockResolvedValue([]);
-    const { result } = renderSubmitBatch([newItem]);
+    mockCreateManyMovements.mockResolvedValue([]);
+    const { result } = renderSubmitBatch([newItem, existingItem, itemWithPrice]);
 
     await act(() => result.current.submitPendingBatchItems());
 
     expect(mockCreateManyProducts).toHaveBeenCalledWith(BUSINESS_ID, [
       { code: "SHO-01", description: "Zapatos Nike", price_usd: 120, stock: 5 },
     ]);
-    expect(clearPendingBatchItems).toHaveBeenCalled();
-    expect(onSuccess).toHaveBeenCalled();
-  });
-
-  it("crea movimientos cuando hay items tipo 'existing'", async () => {
-    mockCreateManyMovements.mockResolvedValue([]);
-    const { result } = renderSubmitBatch([existingItem]);
-
-    await act(() => result.current.submitPendingBatchItems());
-
     expect(mockCreateManyMovements).toHaveBeenCalledWith(BUSINESS_ID, [
       {
         product_id: "prod-1",
@@ -118,34 +105,16 @@ describe("useSubmitBatch", () => {
         stock_before: 10,
         price_usd: 100,
       },
+      {
+        product_id: "prod-2",
+        quantity: 3,
+        type: "entry",
+        user_id: "user-123",
+        stock_before: 10,
+        price_usd: 150,
+      },
     ]);
     expect(clearPendingBatchItems).toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalled();
-  });
-
-  it("ejecuta ambas operaciones cuando hay items nuevos y existentes", async () => {
-    mockCreateManyProducts.mockResolvedValue([]);
-    mockCreateManyMovements.mockResolvedValue([]);
-    const { result } = renderSubmitBatch([newItem, existingItem]);
-
-    await act(() => result.current.submitPendingBatchItems());
-
-    expect(mockCreateManyProducts).toHaveBeenCalled();
-    expect(mockCreateManyMovements).toHaveBeenCalled();
-    expect(clearPendingBatchItems).toHaveBeenCalled();
-    expect(onSuccess).toHaveBeenCalled();
-  });
-
-  it("usa priceUsd del item existente si está definido", async () => {
-    const itemWithPrice: ExistingBatchItem = { ...existingItem, priceUsd: 150, originalPriceUsd: 100 };
-    mockCreateManyMovements.mockResolvedValue([]);
-    const { result } = renderSubmitBatch([itemWithPrice]);
-
-    await act(() => result.current.submitPendingBatchItems());
-
-    expect(mockCreateManyMovements).toHaveBeenCalledWith(
-      BUSINESS_ID,
-      expect.arrayContaining([expect.objectContaining({ price_usd: 150 })]),
-    );
   });
 });

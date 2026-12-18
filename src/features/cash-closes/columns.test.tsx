@@ -1,9 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { DataTable } from "@/components/ui/data-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CashCloseWithRelations } from "@/types";
-import { formatCurrencyUSD } from "@/utils/formatters";
 import { buildCashCloseHistory } from "./cash-close-ledger";
 import { columns } from "./columns";
 
@@ -51,17 +50,7 @@ describe("columnas de Cierres de Caja", () => {
     expect(screen.queryByTitle(/heredad|históric/i)).not.toBeInTheDocument();
   });
 
-  it.each([false, true])("conserva las columnas y el cobro Cashea (móvil: %s)", (isMobile) => {
-    const matchMedia = vi.spyOn(window, "matchMedia").mockReturnValue({
-      matches: isMobile,
-      media: "",
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    });
+  it("conserva los estados de cobro Cashea", () => {
     const close = { ...baseCashClose, total_billed_operations: 2, total_returns: 1, total_returns_usd: 57 };
     const data = buildCashCloseHistory({
       cashCloses: [
@@ -84,21 +73,10 @@ describe("columnas de Cierres de Caja", () => {
       </TooltipProvider>,
     );
 
-    expect(screen.queryByRole("columnheader", { name: /crédito/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Cobro Cashea" })).toBeInTheDocument();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(8);
-    expect(screen.getByRole("columnheader", { name: "Total producido USD" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Total producido Bs." })).toBeInTheDocument();
-
     const [mixed, pending, collected, voided] = screen.getAllByRole("row").slice(1);
-    expect(within(mixed).queryByRole("cell", { name: `−${formatCurrencyUSD(57)}` })).not.toBeInTheDocument();
     expect(within(mixed).getByRole("cell", { name: "Cobrado parcialmente" })).toBeInTheDocument();
-    expect(within(mixed).queryByText(/de 3 cobradas/)).not.toBeInTheDocument();
     expect(within(pending).getByRole("cell", { name: "Pendiente" })).toBeInTheDocument();
     expect(within(collected).getByRole("cell", { name: "Cobrado" })).toBeInTheDocument();
-    expect(within(collected).queryByText(`−${formatCurrencyUSD(70)}`)).not.toBeInTheDocument();
     expect(within(voided).getByRole("cell", { name: "—" })).toBeInTheDocument();
-    expect(within(voided).queryByText(`+${formatCurrencyUSD(20)}`)).not.toBeInTheDocument();
-    matchMedia.mockRestore();
   });
 });

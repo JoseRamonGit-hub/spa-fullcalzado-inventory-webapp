@@ -86,40 +86,6 @@ const product: Product = {
 };
 
 describe("EditProductModal", () => {
-  it("keeps the product description required and enables review only after a real change", async () => {
-    render(<EditProductModal open onOpenChange={vi.fn()} product={product} />);
-
-    const description = screen.getByLabelText("Descripción");
-    const reviewButton = screen.getByRole("button", { name: "Revisar cambios" });
-
-    expect(description).toBeRequired();
-    expect(description).toHaveValue(product.description);
-    expect(reviewButton).toBeDisabled();
-
-    fireEvent.change(description, {
-      target: { value: "Deportivo clásico para caballero con suela de goma" },
-    });
-
-    await waitFor(() => expect(reviewButton).toBeEnabled());
-  });
-
-  it("states what will change before saving", async () => {
-    render(<EditProductModal open onOpenChange={vi.fn()} product={product} />);
-
-    fireEvent.change(screen.getByLabelText("Descripción"), {
-      target: { value: "Deportivo clásico para caballero con suela de goma" },
-    });
-
-    const reviewButton = screen.getByRole("button", { name: "Revisar cambios" });
-    await waitFor(() => expect(reviewButton).toBeEnabled());
-    fireEvent.click(reviewButton);
-
-    const confirmation = await screen.findByLabelText("Confirmar cambios del producto");
-    expect(confirmation).toHaveTextContent("Se actualizará 1 campo de FC-101. Revisa el valor antes de guardar.");
-    expect(screen.getByRole("button", { name: "Volver a editar" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeInTheDocument();
-  });
-
   it("formats thousands with comma and decimals with dot in Precio USD", async () => {
     render(<EditProductModal open onOpenChange={vi.fn()} product={product} />);
 

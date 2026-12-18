@@ -11,15 +11,6 @@ import { can } from "./permissions";
 import { clearSession, ensureSessionLoaded, refreshAccess, startSessionSync } from "./refresh-access";
 import { useAuthStore } from "./store/use-auth-store";
 
-vi.mock("@/services/auth-service", () => ({
-  authService: {
-    getProfile: vi.fn(),
-    getAuthenticatedProfile: vi.fn(),
-    onAuthStateChange: vi.fn(),
-    logout: vi.fn(),
-  },
-}));
-
 const actor: SessionUser = {
   id: "actor",
   email: "actor@example.com",
@@ -50,6 +41,10 @@ async function createTestRouter(initialPath: string) {
 
 describe("autorización de sesión", () => {
   beforeEach(() => {
+    vi.spyOn(authService, "getProfile").mockResolvedValue(null);
+    vi.spyOn(authService, "getAuthenticatedProfile").mockResolvedValue(null);
+    vi.spyOn(authService, "onAuthStateChange").mockReturnValue({ unsubscribe: vi.fn() } as never);
+    vi.spyOn(authService, "logout").mockResolvedValue(undefined);
     useAuthStore.getState().setAuth(actor);
     useBusinessStore.getState().syncBusinessContext(actor, actor.businessIds);
     queryClient.setQueryData(["managed"], ["private"]);

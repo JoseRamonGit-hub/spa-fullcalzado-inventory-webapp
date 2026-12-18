@@ -8,12 +8,6 @@ import { useCreateReturn } from "./use-return-mutations";
 
 const BUSINESS_ID = "business-1";
 
-vi.mock("@/services/returns-service", () => ({
-  returnsService: {
-    processReturn: vi.fn(),
-  },
-}));
-
 let testQueryClient: QueryClient;
 
 beforeEach(() => {
@@ -34,7 +28,7 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 
 describe("useCreateReturn", () => {
   it("invalida el resumen del Cierre de Caja después de una devolución o Cambio", async () => {
-    vi.mocked(returnsService.processReturn).mockResolvedValueOnce(undefined);
+    const processReturnSpy = vi.spyOn(returnsService, "processReturn").mockResolvedValueOnce(undefined);
     const invalidateSpy = vi.spyOn(testQueryClient, "invalidateQueries");
     const { result } = renderHook(() => useCreateReturn(), { wrapper });
     const payload = {
@@ -48,7 +42,7 @@ describe("useCreateReturn", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(returnsService.processReturn).toHaveBeenCalledWith(BUSINESS_ID, payload);
+    expect(processReturnSpy).toHaveBeenCalledWith(BUSINESS_ID, payload);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: cashCloseKeys.summaries(BUSINESS_ID) });
   });
 });
