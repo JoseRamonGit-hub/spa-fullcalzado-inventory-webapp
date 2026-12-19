@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { formatDateTime } from "@/utils/formatters";
+import { formatDate, formatDateTime } from "@/utils/formatters";
 import type { StockPoint } from "../product-detail-presentation";
 
 type ProductStockChartProps = {
@@ -18,13 +18,21 @@ export function ProductStockChart({ points, isLoading }: ProductStockChartProps)
   const gradientId = useId();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
+  const title = <span className="operational-label text-muted-foreground">Evolución del stock</span>;
+
   if (isLoading) {
-    return <div className="bg-muted/60 h-16 w-full animate-pulse rounded-md" aria-hidden="true" />;
+    return (
+      <div className="flex flex-col gap-1">
+        {title}
+        <div className="bg-muted/60 h-[72px] w-full animate-pulse rounded-md" aria-hidden="true" />
+      </div>
+    );
   }
 
   if (points.length < 2) {
     return (
-      <div className="text-muted-foreground flex h-16 items-center text-xs">
+      <div className="text-muted-foreground flex min-h-16 flex-col gap-2 text-xs">
+        {title}
         Sin movimientos de stock en el período.
       </div>
     );
@@ -44,7 +52,7 @@ export function ProductStockChart({ points, isLoading }: ProductStockChartProps)
   }
 
   const timeSpan = maxTime - minTime;
-  const yDomainMax = Math.ceil(maxStock * 1.25) || 1;
+  const yDomainMax = maxStock || 1;
 
   const coords = points.map((point, index) => ({
     x:
@@ -80,69 +88,94 @@ export function ProductStockChart({ points, isLoading }: ProductStockChartProps)
     setActiveIndex(chosen);
   };
 
-  return (
-    <div
-      className="relative h-16 w-full select-none"
-      aria-hidden="true"
-      onPointerMove={handlePointerMove}
-      onPointerLeave={() => setActiveIndex(null)}
-    >
-      <svg
-        viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`}
-        preserveAspectRatio="none"
-        className="block h-full w-full overflow-visible"
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.16} />
-            <stop offset="100%" stopColor="var(--primary)" stopOpacity={0.02} />
-          </linearGradient>
-        </defs>
-        <path d={areaPath} fill={`url(#${gradientId})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke="var(--primary)"
-          strokeWidth={1.75}
-          vectorEffect="non-scaling-stroke"
-          strokeLinejoin="round"
-        />
-        {activeCoord ? (
-          <line
-            x1={activeCoord.x}
-            x2={activeCoord.x}
-            y1={PADDING_TOP}
-            y2={baselineY}
-            stroke="var(--border)"
-            strokeWidth={1}
-            strokeDasharray="3 3"
-            vectorEffect="non-scaling-stroke"
-          />
-        ) : null}
-      </svg>
+  const first = points[0];
+  const last = points[points.length - 1];
+  const startDate = formatDate(first.time);
+  const endDate = formatDate(last.time);
 
-      {activeCoord ? (
-        <>
-          <span
-            className="bg-primary ring-background pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2"
-            style={{
-              left: `${(activeCoord.x / VIEWBOX_WIDTH) * 100}%`,
-              top: `${(activeCoord.y / VIEWBOX_HEIGHT) * 100}%`,
-            }}
+  return (
+    <figure>
+      <figcaption className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2">
+        {title}
+        <span className="text-muted-foreground tabular-value flex gap-3 text-[11px] @3xl:text-xs">
+          <span>
+            Inicio <strong className="text-foreground">{first.stock}</strong>
+          </span>
+          <span>
+            Máx. <strong className="text-foreground">{maxStock}</strong>
+          </span>
+          <span>
+            Fin <strong className="text-foreground">{last.stock}</strong>
+          </span>
+        </span>
+      </figcaption>
+      <div
+        className="relative h-14 w-full select-none"
+        aria-hidden="true"
+        onPointerMove={handlePointerMove}
+        onPointerLeave={() => setActiveIndex(null)}
+      >
+        <svg
+          viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`}
+          preserveAspectRatio="none"
+          className="block h-full w-full overflow-visible"
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.16} />
+              <stop offset="100%" stopColor="var(--primary)" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <path d={areaPath} fill={`url(#${gradientId})`} />
+          <path
+            d={linePath}
+            fill="none"
+            stroke="var(--primary)"
+            strokeWidth={1.75}
+            vectorEffect="non-scaling-stroke"
+            strokeLinejoin="round"
           />
-          <div
-            className="bg-popover text-popover-foreground pointer-events-none absolute bottom-full z-20 mb-1.5 w-max rounded-md border px-2.5 py-1.5 text-xs shadow-md"
-            style={
-              tooltipAlignRight
-                ? { right: `${Math.max(0, 100 - (activeCoord.x / VIEWBOX_WIDTH) * 100)}%` }
-                : { left: `${Math.min(100, (activeCoord.x / VIEWBOX_WIDTH) * 100)}%` }
-            }
-          >
-            <p className="text-muted-foreground">{formatDateTime(activeCoord.point.time)}</p>
-            <p className="tabular-value font-semibold">Stock: {activeCoord.point.stock}</p>
-          </div>
-        </>
-      ) : null}
-    </div>
+          {activeCoord ? (
+            <line
+              x1={activeCoord.x}
+              x2={activeCoord.x}
+              y1={PADDING_TOP}
+              y2={baselineY}
+              stroke="var(--border)"
+              strokeWidth={1}
+              strokeDasharray="3 3"
+              vectorEffect="non-scaling-stroke"
+            />
+          ) : null}
+        </svg>
+
+        {activeCoord ? (
+          <>
+            <span
+              className="bg-primary ring-background pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2"
+              style={{
+                left: `${(activeCoord.x / VIEWBOX_WIDTH) * 100}%`,
+                top: `${(activeCoord.y / VIEWBOX_HEIGHT) * 100}%`,
+              }}
+            />
+            <div
+              className="bg-popover text-popover-foreground pointer-events-none absolute bottom-full z-20 mb-1.5 w-max rounded-md border px-2.5 py-1.5 text-xs shadow-md"
+              style={
+                tooltipAlignRight
+                  ? { right: `${Math.max(0, 100 - (activeCoord.x / VIEWBOX_WIDTH) * 100)}%` }
+                  : { left: `${Math.min(100, (activeCoord.x / VIEWBOX_WIDTH) * 100)}%` }
+              }
+            >
+              <p className="text-muted-foreground">{formatDateTime(activeCoord.point.time)}</p>
+              <p className="tabular-value font-semibold">Stock: {activeCoord.point.stock}</p>
+            </div>
+          </>
+        ) : null}
+      </div>
+      <p className="text-muted-foreground tabular-value flex justify-between text-[11px]">
+        <span>{startDate}</span>
+        {startDate !== endDate ? <span>{endDate}</span> : null}
+      </p>
+    </figure>
   );
 }

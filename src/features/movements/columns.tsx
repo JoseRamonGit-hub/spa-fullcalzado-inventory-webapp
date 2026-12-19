@@ -1,14 +1,14 @@
 import type { DataTableFeatures } from "@/types/table";
 import type { InventoryMovementWithRelations } from "@/types";
-import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { createColumnHelper } from "@tanstack/react-table";
-import { IterationCcw, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { CasheaOrderLinkBadge } from "@/features/cashea";
-import { getMovementCasheaOrder, getMovementTypeInfo } from "./movement-presentation";
+import { getMovementCasheaOrder } from "./movement-presentation";
+import { MovementTypeBadge } from "./components/movement-type-badge";
 import { MovementStockChange } from "./components/movement-stock-change";
 
 const columnHelper = createColumnHelper<DataTableFeatures, InventoryMovementWithRelations>();
@@ -16,18 +16,11 @@ const columnHelper = createColumnHelper<DataTableFeatures, InventoryMovementWith
 export const columns = columnHelper.columns([
   columnHelper.accessor("type", {
     header: () => <div className="text-center">Tipo</div>,
-    cell: ({ row }) => {
-      const { variant, label, title, showReturnIcon } = getMovementTypeInfo(row.original);
-
-      return (
-        <span className="flex justify-center">
-          <Badge variant={variant} title={title}>
-            {showReturnIcon ? <IterationCcw aria-hidden="true" /> : null}
-            {label}
-          </Badge>
-        </span>
-      );
-    },
+    cell: ({ row }) => (
+      <span className="flex justify-center">
+        <MovementTypeBadge movement={row.original} labelBy="direction" />
+      </span>
+    ),
   }),
   columnHelper.accessor("created_at", {
     enableSorting: true,

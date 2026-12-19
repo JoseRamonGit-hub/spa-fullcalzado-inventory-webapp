@@ -4,6 +4,7 @@ import { ArrowLeft, PackageSearch, RotateCcw } from "lucide-react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { BusinessModuleTitle, useBusinessStore } from "@/features/business";
 import { useExchangeRate } from "@/features/exchange-rates";
 import {
@@ -20,11 +21,7 @@ import { ProductHistoryPeriodFilter } from "./components/product-history-period-
 import { ProductSummary, ProductSummarySkeleton } from "./components/product-summary";
 import { useProductHistory } from "./hooks/use-product-history";
 import { buildStockSeries } from "./product-detail-presentation";
-import {
-  getProductHistoryRange,
-  productHistoryPeriodLabels,
-  type ProductHistoryPeriod,
-} from "./product-history-filter";
+import { getProductHistoryRange, type ProductHistoryPeriod } from "./product-history-filter";
 import { Route } from "@/routes/_app/inventory_.$productId";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatCalendarDateForBackend } from "@/utils/formatters";
@@ -76,38 +73,16 @@ export function ProductDetailPage() {
   };
   const isPending = productQuery.isPending && !productQuery.data;
   const isBlockingError = productQuery.isError && !productQuery.data;
-  const historyCount = historyRange && historyQuery.data ? historyQuery.data.length : null;
-  const historyToolbar = (
-    <div className="flex shrink-0 flex-col items-start gap-2 px-4 pt-4 pb-3 sm:flex-row sm:items-center sm:justify-between md:px-6">
-      <div className="flex items-baseline gap-2">
-        <h2 id="product-history-title" className="font-heading text-foreground text-sm font-semibold">
-          Historial de movimientos
-        </h2>
-        {historyCount !== null ? (
-          <span className="text-muted-foreground tabular-value text-xs">
-            {historyCount} {historyCount === 1 ? "movimiento" : "movimientos"}
-          </span>
-        ) : null}
-      </div>
-      <ProductHistoryPeriodFilter
-        period={historyPeriod}
-        customRange={customHistoryRange}
-        onPeriodChange={setHistoryPeriod}
-        onCustomRangeChange={setCustomHistoryRange}
-      />
-    </div>
-  );
   const productSummary = productQuery.data ? (
     <ProductSummary
       detail={productQuery.data}
       exchangeRate={exchangeRateQuery}
-      stockPoints={buildStockSeries(
-        historyRange ? (historyQuery.data ?? []) : [],
-        productQuery.data.product.stock,
-        historyRange?.startDate,
-      )}
-      isHistoryLoading={!!historyRange && historyQuery.isPending}
-      periodLabel={productHistoryPeriodLabels[historyPeriod]}
+      stockPoints={
+        historyRange && (historyQuery.data?.length || historyQuery.isPending)
+          ? buildStockSeries(historyQuery.data ?? [], productQuery.data.product.stock, historyRange)
+          : null
+      }
+      isHistoryLoading={historyQuery.isPending}
       actions={
         canManageProducts ? (
           <ProductDetailActions
@@ -125,11 +100,19 @@ export function ProductDetailPage() {
 
   return (
     <section className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-auto">
-      <header className="topbar-height bg-background sticky top-0 z-10 flex shrink-0 items-center gap-2 border-b px-3 md:px-4">
-        <Button variant="ghost" size="icon" aria-label="Volver a la pantalla anterior" onClick={goBack}>
+      <header className="bg-background sticky top-0 z-10 flex min-h-(--topbar-height) shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1 md:px-4">
+        <Button variant="ghost" size="icon-sm" aria-label="Volver a la pantalla anterior" onClick={goBack}>
           <ArrowLeft aria-hidden="true" />
         </Button>
-        <BusinessModuleTitle title="Detalle del producto" className="min-w-0 flex-1 shrink" titleClassName="truncate" />
+        <BusinessModuleTitle title={isMobile ? "Producto" : "Detalle del producto"} className="grow" />
+        {productQuery.data ? (
+          <ProductHistoryPeriodFilter
+            period={historyPeriod}
+            customRange={customHistoryRange}
+            onPeriodChange={setHistoryPeriod}
+            onCustomRangeChange={setCustomHistoryRange}
+          />
+        ) : null}
       </header>
 
       {isPending ? (
@@ -159,19 +142,14 @@ export function ProductDetailPage() {
           </div>
         </div>
       ) : productQuery.data ? (
-        <section className="flex min-h-72 flex-1 flex-col" aria-labelledby="product-history-title">
-          {!historyRange ? (
-            <>
-              {productSummary}
-              {historyToolbar}
+        <>
+          {productSummary}
+          <section className="@container flex min-h-52 flex-1 flex-col" aria-label="Historial de movimientos">
+            {!historyRange ? (
               <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center p-6 text-center text-sm">
                 Elige un día o un rango en el calendario para consultar el historial.
               </div>
-            </>
-          ) : historyQuery.isError && !historyQuery.data ? (
-            <>
-              {productSummary}
-              {historyToolbar}
+            ) : historyQuery.isError && !historyQuery.data ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
                 <div>
                   <p className="text-sm font-medium">No pudimos cargar el historial del producto</p>
@@ -189,31 +167,33 @@ export function ProductDetailPage() {
                   Reintentar historial
                 </Button>
               </div>
-            </>
-          ) : (
-            <DataTable
-              key={`${historyPeriod}-${historyRange.startDate ?? ""}-${historyRange.endDate ?? ""}-${historyRange.showAll}`}
-              columns={productHistoryColumns}
-              paginationNoun="movimientos"
-              data={historyQuery.data ?? []}
-              isLoading={historyQuery.isPending}
-              getRowId={(row) => row.id}
-              emptyMessage={
-                historyPeriod === "all"
-                  ? "Este producto aún no tiene movimientos registrados."
-                  : "No hay movimientos en el período seleccionado."
-              }
-              scrollAreaHeader={
-                <>
-                  {productSummary}
-                  {historyToolbar}
-                </>
-              }
-              tableClassName="min-w-[720px]"
-              scrollAreaLabel="Historial del producto"
-            />
-          )}
-        </section>
+            ) : historyQuery.data?.length === 0 ? (
+              <Empty className="gap-3">
+                <EmptyDescription role="status">
+                  {historyPeriod === "all"
+                    ? "Este producto aún no tiene movimientos registrados."
+                    : "No hay movimientos en el período seleccionado."}
+                </EmptyDescription>
+                {historyPeriod !== "all" ? (
+                  <Button size="sm" variant="outline" onClick={() => setHistoryPeriod("all")}>
+                    Ver todo el historial
+                  </Button>
+                ) : null}
+              </Empty>
+            ) : (
+              <DataTable
+                key={`${historyPeriod}-${historyRange.startDate ?? ""}-${historyRange.endDate ?? ""}-${historyRange.showAll}`}
+                columns={productHistoryColumns}
+                paginationNoun="movimientos"
+                data={historyQuery.data ?? []}
+                isLoading={historyQuery.isPending}
+                getRowId={(row) => row.id}
+                tableClassName="min-w-[760px] table-fixed"
+                scrollAreaLabel="Historial del producto"
+              />
+            )}
+          </section>
+        </>
       ) : (
         <ProductSummarySkeleton />
       )}

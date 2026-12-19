@@ -1,14 +1,14 @@
 import { getMovementSignedQuantity } from "@/features/movements";
-import type { InventoryMovement } from "@/types";
+import type { InventoryMovement, ProductHistoryRange } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 
 const LOW_STOCK_THRESHOLD = 3;
 
 export type StockLevel = "out" | "low" | "ok";
 
-export function getStockLevel(stock: number): StockLevel {
+export function getStockLevel(stock: number, active: boolean): StockLevel {
   if (stock <= 0) return "out";
-  if (stock <= LOW_STOCK_THRESHOLD) return "low";
+  if (active && stock <= LOW_STOCK_THRESHOLD) return "low";
   return "ok";
 }
 
@@ -41,15 +41,10 @@ function chronologicalTieRank(type: InventoryMovement["type"]) {
   return 2;
 }
 
-/**
- * Rebuilds the stock level over time from the history events, closing with the current stock
- * so the line always ends at today's value. With a period start, the line opens there so the
- * chart spans the whole selected period instead of jumping at its left edge.
- */
 export function buildStockSeries(
   events: Pick<InventoryMovement, "type" | "quantity" | "stock_before" | "created_at">[],
   currentStock: number,
-  periodStart?: string,
+  range?: Pick<ProductHistoryRange, "startDate" | "endDate">,
   now: number = Date.now(),
 ): StockPoint[] {
   const points: StockPoint[] = [];
@@ -66,7 +61,7 @@ export function buildStockSeries(
     const stockBefore = event.stock_before ?? 0;
     if (points.length === 0) {
       // Caracas has no DST, so its midnight is always 04:00 UTC.
-      const startTime = periodStart ? Date.parse(`${periodStart}T00:00:00-04:00`) : Number.NaN;
+      const startTime = range?.startDate ? Date.parse(`${range.startDate}T00:00:00-04:00`) : Number.NaN;
       if (startTime < time) points.push({ time: startTime, stock: stockBefore });
       points.push({ time, stock: stockBefore });
     }
@@ -74,6 +69,11 @@ export function buildStockSeries(
   }
 
   if (points.length === 0) return points;
-  points.push({ time: Math.max(now, points[points.length - 1].time), stock: currentStock });
+  const lastPoint = points[points.length - 1];
+  const endTime = range?.endDate ? Date.parse(`${range.endDate}T23:59:59.999-04:00`) : now;
+  points.push({
+    time: Math.max(lastPoint.time, Math.min(now, endTime)),
+    stock: endTime < now ? lastPoint.stock : currentStock,
+  });
   return points;
 }

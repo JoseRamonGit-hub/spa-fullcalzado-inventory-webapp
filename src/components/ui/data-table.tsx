@@ -107,7 +107,7 @@ export function DataTable<TData extends RowData>({
   getRowId,
   getSubRows,
   renderSubRow,
-  pageSize = 20,
+  pageSize = 50,
   paginationNoun,
   initialSorting = [],
   hidePagination,
@@ -195,7 +195,7 @@ export function DataTable<TData extends RowData>({
   const rows = table.getRowModel().rows;
   let parentIndex = -1;
   const visibleColumnCount = Math.max(1, table.getVisibleFlatColumns().length);
-  const showPagination = !hidePagination && !isLoading && table.getPageCount() > 1;
+  const showPagination = !hidePagination && !isLoading;
 
   if (errorState) {
     return <DataTableError {...errorState} />;

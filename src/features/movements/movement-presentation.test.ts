@@ -16,6 +16,7 @@ describe("movement-presentation", () => {
     expect(getMovementTypeInfo(movement)).toEqual({
       variant: "exchange",
       label: "Salida",
+      reason: "Cambio",
       title: "Salida por cambio",
       showReturnIcon: true,
     });

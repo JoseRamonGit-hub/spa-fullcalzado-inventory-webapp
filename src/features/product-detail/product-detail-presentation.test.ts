@@ -12,9 +12,10 @@ type SeriesEvent = Pick<InventoryMovement, "type" | "quantity" | "stock_before" 
 
 describe("product detail presentation", () => {
   it("classifies stock levels", () => {
-    expect(getStockLevel(0)).toBe("out");
-    expect(getStockLevel(3)).toBe("low");
-    expect(getStockLevel(4)).toBe("ok");
+    expect(getStockLevel(0, true)).toBe("out");
+    expect(getStockLevel(3, true)).toBe("low");
+    expect(getStockLevel(2, false)).toBe("ok");
+    expect(getStockLevel(4, true)).toBe("ok");
   });
 
   it("counts calendar days in Caracas time", () => {
@@ -54,10 +55,21 @@ describe("product detail presentation", () => {
     const events: SeriesEvent[] = [
       { type: "entry", quantity: 12, stock_before: 0, created_at: "2026-10-31T13:11:00Z" },
     ];
-    const series = buildStockSeries(events, 12, "2026-10-05", Date.parse("2026-11-03T15:00:00Z"));
+    const series = buildStockSeries(events, 12, { startDate: "2026-10-05" }, Date.parse("2026-11-03T15:00:00Z"));
 
     expect(series[0]).toEqual({ time: Date.parse("2026-10-05T04:00:00Z"), stock: 0 });
     expect(series.map((point) => point.stock)).toEqual([0, 0, 12, 12]);
+  });
+
+  it("closes a past range at the final Caracas stock without including later sales", () => {
+    const series = buildStockSeries(
+      [{ type: "entry", quantity: 6, stock_before: 6, created_at: "2026-11-30T16:59:00Z" }],
+      7,
+      { startDate: "2026-11-29", endDate: "2026-11-30" },
+      Date.parse("2026-12-18T15:00:00Z"),
+    );
+
+    expect(series.at(-1)).toEqual({ time: Date.parse("2026-12-01T03:59:59.999Z"), stock: 12 });
   });
 
   it("orders same-timestamp return before exit so replacement stock never spikes backwards", () => {

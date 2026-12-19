@@ -21,16 +21,19 @@ import {
 } from "../product-detail-presentation";
 import { ProductStockChart } from "./product-stock-chart";
 
-const metricsGridClassName =
-  "grid grid-cols-2 gap-x-4 gap-y-5 md:grid-cols-[minmax(7rem,auto)_minmax(9rem,auto)_minmax(10rem,auto)_minmax(14rem,1fr)] md:gap-0";
+const metricsGridClassName = "mt-4 grid grid-cols-[auto_1fr_1fr] gap-y-4 @sm:grid-cols-3";
+const metricsWithChartClassName =
+  "@3xl:grid-cols-[minmax(7rem,1fr)_minmax(9rem,1.2fr)_minmax(11rem,1.5fr)_minmax(18rem,3.5fr)]";
 
-const metricClassName = "flex min-w-0 flex-col gap-1 md:border-l md:px-6 md:first:border-l-0 md:first:pl-0";
+const metricClassName =
+  "flex min-w-0 flex-col gap-1 border-l px-3 first:border-l-0 first:pl-0 last:pr-0 @3xl:px-5 @3xl:py-2 @3xl:last:pr-5";
+const chartClassName = "col-span-3 min-w-0 @3xl:col-span-1 @3xl:border-l @3xl:pl-5";
 
-const stockLevelPresentation: Record<StockLevel, { hint: string; valueClassName: string; hintClassName: string }> = {
-  out: { hint: "Agotado", valueClassName: "text-destructive", hintClassName: "text-destructive" },
-  low: { hint: "Stock bajo", valueClassName: "text-warning", hintClassName: "text-warning" },
-  ok: { hint: "En existencia", valueClassName: "text-foreground", hintClassName: "text-muted-foreground" },
-};
+const stockAlerts = {
+  out: { label: "Agotado", className: "text-destructive", variant: "destructive" },
+  low: { label: "Stock bajo", className: "text-warning-foreground dark:text-warning", variant: "warning" },
+  ok: null,
+} as const satisfies Record<StockLevel, unknown>;
 
 type MetricProps = {
   label: string;
@@ -43,10 +46,8 @@ function Metric({ label, value, hint, valueClassName }: MetricProps) {
   return (
     <div className={metricClassName}>
       <dt className="operational-label text-muted-foreground">{label}</dt>
-      <dd className={cn("font-heading text-foreground text-xl leading-tight font-bold tracking-tight", valueClassName)}>
-        {value}
-      </dd>
-      {hint ? <dd className="text-muted-foreground min-h-4 text-xs">{hint}</dd> : null}
+      <dd className={cn("text-foreground text-base leading-6 font-semibold", valueClassName)}>{value}</dd>
+      {hint ? <dd className="text-muted-foreground min-h-4 text-[11px] text-balance @3xl:text-xs">{hint}</dd> : null}
     </div>
   );
 }
@@ -54,33 +55,25 @@ function Metric({ label, value, hint, valueClassName }: MetricProps) {
 type ProductSummaryProps = {
   detail: ProductDetail;
   exchangeRate: ReturnType<typeof useExchangeRate>;
-  stockPoints: StockPoint[];
+  stockPoints: StockPoint[] | null;
   isHistoryLoading: boolean;
-  periodLabel: string;
   actions: React.ReactNode;
 };
 
-export function ProductSummary({
-  detail,
-  exchangeRate,
-  stockPoints,
-  isHistoryLoading,
-  periodLabel,
-  actions,
-}: ProductSummaryProps) {
+export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoading, actions }: ProductSummaryProps) {
   const { product, lastSale, stagnantSince } = detail;
-  const stockLevel = stockLevelPresentation[getStockLevel(product.stock)];
+  const stockAlert = stockAlerts[getStockLevel(product.stock, product.active)];
   const daysSinceSale = lastSale ? getCalendarDaysSince(lastSale.created_at) : null;
 
   return (
-    <section className="border-b px-4 pt-4 pb-5 md:px-6" aria-label="Resumen del producto">
+    <section className="@container shrink-0 border-b p-4" aria-label="Resumen del producto">
       <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="font-heading text-foreground text-lg leading-snug font-semibold tracking-tight text-balance">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h2 className="font-heading text-foreground text-lg leading-tight font-semibold tracking-tight wrap-anywhere @xl:text-xl">
             {product.description}
           </h2>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            <span className="product-code uppercase">{product.code}</span>
+            <span className="product-code wrap-anywhere uppercase">{product.code}</span>
             <span className="text-border" aria-hidden="true">
               |
             </span>
@@ -97,87 +90,84 @@ export function ProductSummary({
         {actions}
       </div>
 
-      <dl className={cn(metricsGridClassName, "mt-5")}>
-        <Metric
-          label="Stock"
-          value={<span className="tabular-value">{product.stock}</span>}
-          valueClassName={stockLevel.valueClassName}
-          hint={<span className={stockLevel.hintClassName}>{stockLevel.hint}</span>}
-        />
+      <div className={cn(metricsGridClassName, stockPoints && metricsWithChartClassName)}>
+        <dl className="contents">
+          <Metric
+            label="Stock actual"
+            value={product.stock}
+            valueClassName={cn("tabular-value", stockAlert?.className)}
+            hint={stockAlert && <Badge variant={stockAlert.variant}>{stockAlert.label}</Badge>}
+          />
 
-        <Metric
-          label="Precio"
-          value={<span className="tabular-value">{formatCurrencyUSD(product.price_usd)}</span>}
-          hint={
-            exchangeRate.data ? (
-              <span className="tabular-value">{formatCurrencyVES(product.price_usd * exchangeRate.data.rate)}</span>
-            ) : exchangeRate.isPending ? (
-              "Consultando tasa…"
-            ) : exchangeRate.isError ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="text-warning hover:text-warning h-auto px-0 text-xs"
-                disabled={exchangeRate.isFetching}
-                onClick={() => void exchangeRate.refetch()}
-              >
-                <RotateCcw className={exchangeRate.isFetching ? "animate-spin" : undefined} aria-hidden="true" />
-                {exchangeRate.isFetching ? "Reintentando…" : "Reintentar tasa"}
-              </Button>
-            ) : (
-              <span className="text-warning">Tasa no disponible</span>
-            )
-          }
-        />
+          <Metric
+            label="Precio"
+            value={<span className="tabular-value">{formatCurrencyUSD(product.price_usd)}</span>}
+            hint={
+              exchangeRate.data ? (
+                <span className="tabular-value">{formatCurrencyVES(product.price_usd * exchangeRate.data.rate)}</span>
+              ) : exchangeRate.isPending ? (
+                "Consultando tasa…"
+              ) : exchangeRate.isError ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="text-warning-foreground dark:text-warning h-auto px-0 text-xs"
+                  disabled={exchangeRate.isFetching}
+                  onClick={() => void exchangeRate.refetch()}
+                >
+                  <RotateCcw className={exchangeRate.isFetching ? "animate-spin" : undefined} aria-hidden="true" />
+                  {exchangeRate.isFetching ? "Reintentando…" : "Reintentar tasa"}
+                </Button>
+              ) : (
+                <span className="text-warning-foreground dark:text-warning">Tasa no disponible</span>
+              )
+            }
+          />
 
-        <Metric
-          label="Última venta"
-          value={lastSale && daysSinceSale !== null ? formatRelativeDays(daysSinceSale) : "Sin ventas"}
-          valueClassName={lastSale ? undefined : "text-muted-foreground"}
-          hint={
-            lastSale
-              ? daysSinceSale === 0
-                ? formatTime(lastSale.created_at)
-                : formatDateTime(lastSale.created_at)
-              : stagnantSince
-                ? `En stock desde ${formatCalendarDateString(stagnantSince)}`
-                : "Sin movimientos registrados"
-          }
-        />
-
-        <div className={cn(metricClassName, "col-span-2 md:col-span-1")}>
-          <dt className="operational-label text-muted-foreground flex items-baseline justify-between gap-2">
-            Evolución del stock
-            <span className="text-muted-foreground/80 font-normal tracking-normal normal-case">{periodLabel}</span>
-          </dt>
-          <dd>
+          <Metric
+            label="Última venta"
+            value={lastSale && daysSinceSale !== null ? formatRelativeDays(daysSinceSale) : "Sin ventas"}
+            valueClassName={cn("text-sm leading-6 font-medium", !lastSale && "text-muted-foreground")}
+            hint={
+              lastSale
+                ? daysSinceSale === 0
+                  ? formatTime(lastSale.created_at)
+                  : formatDateTime(lastSale.created_at)
+                : stagnantSince
+                  ? `En stock desde ${formatCalendarDateString(stagnantSince)}`
+                  : null
+            }
+          />
+        </dl>
+        {stockPoints ? (
+          <div className={chartClassName}>
             <ProductStockChart points={stockPoints} isLoading={isHistoryLoading} />
-          </dd>
-        </div>
-      </dl>
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }
 
 export function ProductSummarySkeleton() {
   return (
-    <section className="border-b px-4 pt-4 pb-5 md:px-6" role="status" aria-label="Cargando detalle del producto">
+    <section className="@container shrink-0 border-b p-4" role="status" aria-label="Cargando detalle del producto">
       <div className="flex flex-col gap-2">
         <Skeleton className="h-6 w-64 max-w-full" />
         <Skeleton className="h-4 w-32" />
       </div>
-      <div className={cn(metricsGridClassName, "mt-5")}>
+      <div className={cn(metricsGridClassName, metricsWithChartClassName)}>
         {[0, 1, 2].map((index) => (
           <div key={index} className={metricClassName}>
             <Skeleton className="h-2.5 w-14" />
-            <Skeleton className="h-5 w-20" />
-            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-5 w-16" />
+            <Skeleton className="h-3 w-16" />
           </div>
         ))}
-        <div className={cn(metricClassName, "col-span-2 md:col-span-1")}>
-          <Skeleton className="h-2.5 w-28" />
-          <Skeleton className="h-16 w-full" />
+        <div className={chartClassName}>
+          <Skeleton className="mb-1 h-4 w-28" />
+          <Skeleton className="h-[72px] w-full" />
         </div>
       </div>
     </section>
