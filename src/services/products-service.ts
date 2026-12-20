@@ -11,6 +11,7 @@ import type {
   UpdateProductCatalogPayload,
 } from "@/types";
 import { getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
+import { readAllPages } from "./read-all-pages";
 
 const ALL_MATCHING_PRODUCTS_LIMIT = 2_147_483_647;
 
@@ -25,14 +26,14 @@ export const productsService = {
     const singleDate = getSingleCalendarDate(normalized);
 
     if (stockStatus) {
-      const { data, error } = await supabase.rpc("get_product_stock_alerts", {
+      const alerts = supabase.rpc("get_product_stock_alerts", {
         p_business_id: businessId,
         p_alert_type: stockStatus,
         p_limit: ALL_MATCHING_PRODUCTS_LIMIT,
         p_created_date: singleDate,
       });
 
-      if (error) throw toServiceError(error);
+      const data = await readAllPages(alerts.order("alert_rank"));
       return data.map((product) => ({
         id: product.product_id,
         business_id: product.business_id,
@@ -52,7 +53,8 @@ export const productsService = {
       .from("products")
       .select("*")
       .eq("business_id", businessId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
 
     if (from) {
       query = query.gte("created_at", `${from}T00:00:00-04:00`);
@@ -61,9 +63,7 @@ export const productsService = {
       query = query.lte("created_at", `${to}T23:59:59.999-04:00`);
     }
 
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
+    const data = await readAllPages(query);
     return data.map((product) => ({ ...product, stagnantSince: null, stagnantDays: null }));
   },
 

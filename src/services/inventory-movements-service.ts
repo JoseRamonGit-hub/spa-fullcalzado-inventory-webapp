@@ -8,6 +8,7 @@ import type {
   ProductHistoryRange,
 } from "@/types";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
+import { readAllPages } from "./read-all-pages";
 
 const MOVEMENT_SELECT = `
   *,
@@ -31,7 +32,7 @@ export const inventoryMovementsService = {
     productId: string,
     range: ProductHistoryRange,
   ): Promise<ProductHistoryEvent[]> => {
-    const { data, error } = await supabase.rpc("get_product_history", {
+    const query = supabase.rpc("get_product_history", {
       p_business_id: businessId,
       p_product_id: productId,
       p_start_date: range.startDate,
@@ -39,8 +40,7 @@ export const inventoryMovementsService = {
       p_show_all: range.showAll,
     });
 
-    if (error) throw toServiceError(error);
-    return data;
+    return readAllPages(query);
   },
 
   getAll: async (businessId: string, range?: CalendarDateRange): Promise<InventoryMovementWithRelations[]> => {
@@ -62,10 +62,7 @@ export const inventoryMovementsService = {
       query = query.gte("date", formatDateForBackend(cutoff));
     }
 
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
-    return data;
+    return readAllPages(query);
   },
 
   createMany: async (
