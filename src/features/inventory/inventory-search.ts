@@ -32,7 +32,9 @@ export function searchInventoryProducts<T extends SearchableInventoryProduct>(pr
   const matches: T[] = [];
   for (let i = 0; i < index.length; i++) {
     const entry = index[i];
-    if (entry.code.includes(query) || entry.description.includes(query)) {
+    if (entry.code === query) {
+      matches.unshift(products[i]);
+    } else if (entry.code.includes(query) || entry.description.includes(query)) {
       matches.push(products[i]);
     }
   }

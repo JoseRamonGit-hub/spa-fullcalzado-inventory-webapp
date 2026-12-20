@@ -20,7 +20,7 @@ export type TransactionsFilter = CalendarDateRange & { saleId?: string };
 
 export const transactionsService = {
   getSaleLines: async (businessId: string, saleId: string, signal: AbortSignal) => {
-    const { data, error } = await supabase
+    const query = supabase
       .from("transactions")
       .select("id, product_id, quantity, price_usd, products(code, description)")
       .eq("business_id", businessId)
@@ -29,8 +29,7 @@ export const transactionsService = {
       .order("id")
       .abortSignal(signal);
 
-    if (error) throw toServiceError(error);
-    return data;
+    return readAllPages(query);
   },
 
   getAll: async (businessId: string, filter?: TransactionsFilter): Promise<TransactionWithRelations[]> => {

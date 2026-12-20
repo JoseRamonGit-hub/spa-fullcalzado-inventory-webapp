@@ -53,16 +53,14 @@ export const cashClosesService = {
       .select(CASH_CLOSE_SELECT)
       .eq("business_id", businessId)
       .order("date", { ascending: false })
+      .order("id")
       .order("id", { referencedTable: "cash_close_previous_versions" });
 
     const { from, to } = normalizeCalendarDateRange(range);
     if (from) query = query.gte("date", from);
     if (to) query = query.lte("date", to);
 
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
-    return data;
+    return readAllPages(query);
   },
 
   getSummary: async (businessId: string, date?: string): Promise<CashCloseSummary> => {
@@ -81,13 +79,12 @@ export const cashClosesService = {
 
   /** Días anteriores a hoy que tuvieron ventas y nadie cerró, del más reciente al más antiguo. */
   getUnclosedDays: async (businessId: string): Promise<UnclosedCashCloseDay[]> => {
-    const { data, error } = await supabase.rpc("get_unclosed_cash_close_days", {
+    const query = supabase.rpc("get_unclosed_cash_close_days", {
       p_business_id: businessId,
     });
 
-    if (error) throw toServiceError(error);
-
-    return (data ?? []).map(({ date, ...summary }) => ({ date, summary: toCashCloseSummary(summary) }));
+    const data = await readAllPages(query.order("date", { ascending: false }));
+    return data.map(({ date, ...summary }) => ({ date, summary: toCashCloseSummary(summary) }));
   },
 
   generateDailyCashClose: async (businessId: string): Promise<CashClose> => {

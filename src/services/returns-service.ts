@@ -128,16 +128,13 @@ export const returnsService = {
       if (closedAt && getSingleCalendarDate(normalized)) {
         query = query.lte("created_at", closedAt);
       }
-      return (await readAllPages(query.order("id"))).map(mapReturnRecord);
+    } else {
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - 30);
+      query = query.gte("date", formatDateForBackend(cutoff));
     }
 
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - 30);
-    query = query.gte("date", formatDateForBackend(cutoff));
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
-    return data.map(mapReturnRecord);
+    return (await readAllPages(query.order("id"))).map(mapReturnRecord);
   },
 
   processReturn: async (businessId: string, payload: ProcessReturnPayload): Promise<void> => {
@@ -168,9 +165,6 @@ export const returnsService = {
       .order("created_at", { ascending: false });
     if (signal) query = query.abortSignal(signal);
 
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
-    return data;
+    return readAllPages(query.order("id"));
   },
 };

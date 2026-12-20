@@ -237,10 +237,7 @@ export const casheaService = {
     });
     if (signal) query = query.abortSignal(signal);
 
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
-    return data;
+    return readAllPages(query.order("sale_date"));
   },
 
   getReceivableSummary: async (
@@ -266,9 +263,7 @@ export const casheaService = {
     let query = supabase.from("transactions").select("total_usd").eq("business_id", businessId).eq("sale_id", saleId);
     if (signal) query = query.abortSignal(signal);
 
-    const { data, error } = await query;
-
-    if (error) throw toServiceError(error);
+    const data = await readAllPages(query.order("id"));
     return fromCents(data.reduce((totalCents, line) => totalCents + toCents(line.total_usd ?? 0), 0));
   },
 
