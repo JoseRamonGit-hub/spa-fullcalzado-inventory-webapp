@@ -1,6 +1,55 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
+  api: {
+    Tables: {
+      [_ in never]: never;
+    };
+    Views: {
+      entry_products: {
+        Row: {
+          active: boolean | null;
+          business_id: string | null;
+          code: string | null;
+          created_at: string | null;
+          description: string | null;
+          id: string | null;
+          price_usd: number | null;
+          stock: number | null;
+        };
+        Insert: {
+          active?: boolean | null;
+          business_id?: string | null;
+          code?: string | null;
+          created_at?: string | null;
+          description?: string | null;
+          id?: string | null;
+          price_usd?: number | null;
+          stock?: number | null;
+        };
+        Update: {
+          active?: boolean | null;
+          business_id?: string | null;
+          code?: string | null;
+          created_at?: string | null;
+          description?: string | null;
+          id?: string | null;
+          price_usd?: number | null;
+          stock?: number | null;
+        };
+        Relationships: [];
+      };
+    };
+    Functions: {
+      [_ in never]: never;
+    };
+    Enums: {
+      [_ in never]: never;
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
   graphql_public: {
     Tables: {
       [_ in never]: never;
@@ -1701,6 +1750,9 @@ export type CompositeTypes<
     : never;
 
 export const Constants = {
+  api: {
+    Enums: {},
+  },
   graphql_public: {
     Enums: {},
   },

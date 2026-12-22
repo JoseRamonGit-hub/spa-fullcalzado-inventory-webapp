@@ -13,6 +13,12 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 
+CREATE SCHEMA IF NOT EXISTS "api";
+
+
+ALTER SCHEMA "api" OWNER TO "postgres";
+
+
 CREATE SCHEMA IF NOT EXISTS "private";
 
 
@@ -4732,6 +4738,39 @@ $_$;
 ALTER FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."products" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "code" character varying(20) NOT NULL,
+    "description" character varying(120) NOT NULL,
+    "stock" integer NOT NULL,
+    "price_usd" numeric(12,2) NOT NULL,
+    "active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "business_id" "uuid" NOT NULL,
+    CONSTRAINT "products_price_usd_check" CHECK (("price_usd" >= (0)::numeric)),
+    CONSTRAINT "products_stock_check" CHECK (("stock" >= 0))
+);
+
+
+ALTER TABLE "public"."products" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "api"."entry_products" WITH ("security_invoker"='true') AS
+ SELECT "business_id",
+    "id",
+    "code",
+    "description",
+    "price_usd",
+    "stock",
+    "active",
+    "created_at"
+   FROM "public"."products";
+
+
+ALTER VIEW "api"."entry_products" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "private"."cashea_historical_groups" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "business_id" "uuid" NOT NULL,
@@ -5009,24 +5048,6 @@ CREATE SEQUENCE IF NOT EXISTS "public"."new_user_fallback_seq"
 
 
 ALTER SEQUENCE "public"."new_user_fallback_seq" OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."products" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "code" character varying(20) NOT NULL,
-    "description" character varying(120) NOT NULL,
-    "stock" integer NOT NULL,
-    "price_usd" numeric(12,2) NOT NULL,
-    "active" boolean DEFAULT true NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"(),
-    "business_id" "uuid" NOT NULL,
-    CONSTRAINT "products_price_usd_check" CHECK (("price_usd" >= (0)::numeric)),
-    CONSTRAINT "products_stock_check" CHECK (("stock" >= 0))
-);
-
-
-ALTER TABLE "public"."products" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."return_items" (
@@ -5866,6 +5887,10 @@ CREATE POLICY "users_select" ON "public"."users" FOR SELECT TO "authenticated" U
 
 
 
+GRANT USAGE ON SCHEMA "api" TO "authenticated";
+
+
+
 GRANT USAGE ON SCHEMA "private" TO "authenticated";
 GRANT USAGE ON SCHEMA "private" TO "service_role";
 
@@ -6381,6 +6406,15 @@ GRANT ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_or
 
 
 
+GRANT ALL ON TABLE "public"."products" TO "service_role";
+GRANT SELECT,INSERT ON TABLE "public"."products" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "api"."entry_products" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."app_settings" TO "service_role";
 GRANT SELECT ON TABLE "public"."app_settings" TO "authenticated";
 
@@ -6438,11 +6472,6 @@ GRANT SELECT,INSERT ON TABLE "public"."inventory_movements" TO "authenticated";
 
 
 GRANT ALL ON SEQUENCE "public"."new_user_fallback_seq" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."products" TO "service_role";
-GRANT SELECT,INSERT ON TABLE "public"."products" TO "authenticated";
 
 
 

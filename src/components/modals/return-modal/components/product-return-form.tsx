@@ -38,7 +38,7 @@ const EMPTY_RETURN_DRAFT: ProductReturnDraft = {
 
 export function ProductReturnForm({ exchangeRate, requireStock = false, onAddItem }: ProductReturnFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const { getProductById } = useProductLookup();
+  const { products, getProductById } = useProductLookup();
 
   const form = useAppForm({
     defaultValues: EMPTY_RETURN_DRAFT,
@@ -91,6 +91,7 @@ export function ProductReturnForm({ exchangeRate, requireStock = false, onAddIte
           >
             {(field) => (
               <field.ProductSearchField
+                products={products}
                 label="Producto"
                 compact
                 requireStock={requireStock}

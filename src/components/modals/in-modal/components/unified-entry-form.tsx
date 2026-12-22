@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { ProductSearchResult } from "@/components/product-search/types";
-import { useProductLookup } from "@/components/modals/shared/product-selection";
+import { useEntryProducts } from "@/features/inventory";
 import { useCan } from "@/features/auth";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
 
@@ -39,7 +39,7 @@ const EMPTY_ENTRY_DRAFT: UnifiedEntryDraft = {
 export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: UnifiedEntryFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const canEditExistingProduct = useCan("products.manage");
-  const { getProductById } = useProductLookup();
+  const { data: products } = useEntryProducts();
   const [selectedProduct, setSelectedProduct] = useState<ProductSearchResult | null>(null);
   const [searchText, setSearchText] = useState("");
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -63,7 +63,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
           return;
         }
 
-        const product = getProductById(value.selectedProductId);
+        const product = products?.find(({ id }) => id === value.selectedProductId);
         if (!product) return;
 
         const canApplyAttributeEdits = canEditExistingProduct && isUnlocked;
@@ -160,6 +160,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
           <form.AppField name="selectedProductId">
             {(field) => (
               <field.ProductSearchField
+                products={products}
                 label="Código"
                 compact
                 showPrice

@@ -101,7 +101,7 @@ function AuthorizedLayout() {
   const setReturnModalOpen = useModalStore((state) => state.setReturnModalOpen);
   const sidebarOpen = useSidebarStore((state) => state.open);
   const setSidebarOpen = useSidebarStore((state) => state.setOpen);
-  const hasActiveBusiness = useBusinessStore((state) => !!state.activeBusinessId);
+  const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
 
   useEffect(() => {
     if (user && businessesQuery.data) {
@@ -123,17 +123,17 @@ function AuthorizedLayout() {
         <OfflineBanner />
 
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden pb-(--bottombar-height) md:pb-0">
-          {hasActiveBusiness ? <Outlet /> : <MissingBusinessFallback />}
+          {activeBusinessId ? <Outlet /> : <MissingBusinessFallback />}
           <BusinessTransitionOverlay />
         </div>
       </SidebarInset>
 
       <BottomBar />
 
-      {hasActiveBusiness ? (
+      {activeBusinessId ? (
         <>
           <MountOnFirstOpen open={isInModalOpen}>
-            <InModal isOpen={isInModalOpen} onOpenChange={setInModalOpen} />
+            <InModal key={activeBusinessId} isOpen={isInModalOpen} onOpenChange={setInModalOpen} />
           </MountOnFirstOpen>
           <MountOnFirstOpen open={isOutModalOpen}>
             <OutModal isOpen={isOutModalOpen} onOpenChange={setOutModalOpen} />

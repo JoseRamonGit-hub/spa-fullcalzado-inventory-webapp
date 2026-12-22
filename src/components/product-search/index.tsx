@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Package, X } from "lucide-react";
 import { useProducts } from "@/features/inventory";
 import { cn } from "@/lib/utils";
-import type { Product } from "@/types";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { Button } from "@/components/ui/button";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
@@ -29,18 +28,20 @@ const CONTROL_CLASS_NAME =
 const INVALID_CLASS_NAME = "border-destructive ring-destructive/20 dark:ring-destructive/40";
 const VALID_CLASS_NAME = "border-input";
 
+type SearchableProduct = ProductSearchResult & { active: boolean };
+
 type ProductSearchIndex = {
-  byId: ReadonlyMap<string, Product>;
-  entries: readonly { product: Product; codeLower: string; descLower: string }[];
+  byId: ReadonlyMap<string, SearchableProduct>;
+  entries: readonly { product: SearchableProduct; codeLower: string; descLower: string }[];
 };
 
-const productSearchIndexCache = new WeakMap<readonly Product[], ProductSearchIndex>();
+const productSearchIndexCache = new WeakMap<readonly SearchableProduct[], ProductSearchIndex>();
 
-function getProductSearchIndex(products: readonly Product[]): ProductSearchIndex {
+function getProductSearchIndex(products: readonly SearchableProduct[]): ProductSearchIndex {
   const cached = productSearchIndexCache.get(products);
   if (cached) return cached;
 
-  const byId = new Map<string, Product>();
+  const byId = new Map<string, SearchableProduct>();
   const entries = products.map((product) => {
     byId.set(product.id, product);
     return {
@@ -60,11 +61,11 @@ function findTopMatchingProducts(
   query: string,
   requireStock: boolean,
   limit: number,
-): Product[] {
-  const exact: Product[] = [];
-  const prefix: Product[] = [];
-  const contains: Product[] = [];
-  const descOnly: Product[] = [];
+): SearchableProduct[] {
+  const exact: SearchableProduct[] = [];
+  const prefix: SearchableProduct[] = [];
+  const contains: SearchableProduct[] = [];
+  const descOnly: SearchableProduct[] = [];
 
   for (const entry of index.entries) {
     if (requireStock && entry.product.stock <= 0) continue;
@@ -91,7 +92,7 @@ function SelectedProductChip({
   onClear,
   onKeyDown,
 }: {
-  product: Product;
+  product: SearchableProduct;
   showPrice: boolean;
   isInvalid: boolean;
   onClear: () => void;
@@ -169,7 +170,7 @@ function SearchDropdown({
   onMouseDown,
   onSelect,
 }: {
-  products: Product[];
+  products: SearchableProduct[];
   showPrice: boolean;
   allowInactive: boolean;
   placement: "bottom" | "top";
@@ -222,7 +223,13 @@ function SearchDropdown({
   );
 }
 
-export function ProductSearch({
+export function ProductSearch(props: ProductSearchProps) {
+  const { data: products } = useProducts();
+  return <ProductSearchInput {...props} products={products} />;
+}
+
+export function ProductSearchInput({
+  products,
   value,
   onChange,
   searchText: controlledSearchText,
@@ -231,9 +238,8 @@ export function ProductSearch({
   options,
   isInvalid = false,
   className,
-}: ProductSearchProps) {
+}: ProductSearchProps & { products: readonly SearchableProduct[] | undefined }) {
   const { requireStock = false, showPrice = false, autoFocus = false, allowInactive = false } = options ?? {};
-  const { data: products } = useProducts();
   const [internalSearch, setInternalSearch] = useState("");
   const isSearchControlled = controlledSearchText !== undefined;
   const search = isSearchControlled ? controlledSearchText : internalSearch;

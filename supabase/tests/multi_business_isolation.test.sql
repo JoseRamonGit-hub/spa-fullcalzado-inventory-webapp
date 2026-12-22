@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(28);
+SELECT plan(33);
 SELECT set_config('app.suppress_log_entry', 'false', true);
 
 SELECT is(
@@ -93,6 +93,14 @@ SELECT ok(
   'Full Calzado employee cannot read Estilos products'
 );
 
+SELECT results_eq(
+  $$ SELECT business_id, id, code, description, price_usd, stock, active, created_at
+     FROM api.entry_products ORDER BY created_at DESC, id DESC $$,
+  $$ SELECT business_id, id, code, description, price_usd, stock, active, created_at
+     FROM public.products ORDER BY created_at DESC, id DESC $$,
+  'Entry products inherit caller scope even without a business filter'
+);
+
 SELECT ok(
   (SELECT count(*) FROM public.users) >= 4,
   'Authenticated operational users may read user profiles'
@@ -178,6 +186,14 @@ SELECT throws_ok(
   'Employee cannot assign business access'
 );
 
+RESET ROLE;
+DELETE FROM public.user_business_access WHERE user_id = auth.uid();
+SET LOCAL ROLE authenticated;
+SELECT is_empty(
+  $$ SELECT id FROM api.entry_products $$,
+  'Revoking the last business assignment takes effect without refreshing the session'
+);
+
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000004', true);
 
 SELECT is(
@@ -244,11 +260,29 @@ SELECT is(
     SELECT count(*)::int
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public'
+    WHERE n.nspname IN ('public', 'api')
       AND p.prosecdef
   ),
   0,
-  'No SECURITY DEFINER function remains in the exposed public schema'
+  'No SECURITY DEFINER function in either exposed business schema'
+);
+
+SELECT is_empty(
+  $$ SELECT relname FROM pg_class
+     WHERE relnamespace = 'api'::regnamespace AND relkind IN ('r', 'p', 'f', 'm') $$,
+  'The API exposes no internal tables or materialized views'
+);
+
+SELECT ok(
+  NOT has_schema_privilege('anon', 'api', 'USAGE')
+  AND NOT has_schema_privilege('authenticated', 'api', 'CREATE'),
+  'Only authenticated clients can use the API and they cannot create objects'
+);
+
+SELECT ok(
+  NOT has_table_privilege('authenticated', 'api.entry_products', 'INSERT, UPDATE, DELETE')
+  AND NOT has_table_privilege('anon', 'api.entry_products', 'SELECT'),
+  'Entry products are read-only for operators and unavailable to anonymous clients'
 );
 
 SELECT ok(

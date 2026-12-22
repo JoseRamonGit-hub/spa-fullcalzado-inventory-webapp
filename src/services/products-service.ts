@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import type {
   Product,
+  EntryProduct,
   ProductCreateInput,
   AdjustProductStockPayload,
   CalendarDateRange,
@@ -16,6 +17,18 @@ import { readAllPages } from "./read-all-pages";
 const ALL_MATCHING_PRODUCTS_LIMIT = 2_147_483_647;
 
 export const productsService = {
+  getEntryProducts: (businessId: string): Promise<EntryProduct[]> => {
+    const query = supabase
+      .schema("api")
+      .from("entry_products")
+      .select("id,code,description,price_usd,stock,active")
+      .eq("business_id", businessId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+
+    return readAllPages({ range: (from, to) => query.range(from, to).overrideTypes<EntryProduct[]>() });
+  },
+
   getAll: async (
     businessId: string,
     range?: CalendarDateRange,

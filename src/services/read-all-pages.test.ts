@@ -47,6 +47,17 @@ it.each([undefined, "low_stock"] as const)("incluye códigos de páginas posteri
   expect(new URL(String(request.mock.lastCall?.[0])).searchParams.get("order")).toBe(order);
 });
 
+it("carga el catálogo completo de Entrada con desempate estable y solo los campos del selector", async () => {
+  const products = await productsService.getEntryProducts("estilos");
+  expect(products).toHaveLength(rows.length);
+  expect(products[1016].code).toBe("JORDAN");
+  const [input, init] = request.mock.lastCall!;
+  const url = new URL(String(input));
+  expect(new Headers(init?.headers).get("Accept-Profile")).toBe("api");
+  expect(url.searchParams.get("select")).toBe("id,code,description,price_usd,stock,active");
+  expect(url.searchParams.get("order")).toBe("created_at.desc,id.desc");
+});
+
 it.each([
   ["movimientos", () => inventoryMovementsService.getAll("estilos")],
   [

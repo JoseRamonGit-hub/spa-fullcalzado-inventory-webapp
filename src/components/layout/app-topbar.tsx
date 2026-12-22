@@ -8,7 +8,7 @@ import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
 import { useExchangeRate } from "@/features/exchange-rates";
-import { productsListQueryOptions } from "@/features/inventory";
+import { entryProductsQueryOptions, productsListQueryOptions } from "@/features/inventory";
 import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
 import { queryClient } from "@/lib/query-client";
@@ -26,6 +26,11 @@ export function AppTopbar() {
   const user = useAuthStore((state) => state.user);
   const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
   const hasActiveBusiness = !!activeBusinessId;
+
+  const prefetchEntry = () => {
+    void preloadInModal();
+    if (activeBusinessId) void queryClient.prefetchQuery(entryProductsQueryOptions(activeBusinessId));
+  };
 
   const prefetchProductsForModal = () => {
     if (activeBusinessId) {
@@ -66,14 +71,8 @@ export function AppTopbar() {
           variant="ghost"
           size="sm"
           onClick={() => setInModalOpen(true)}
-          onPointerEnter={() => {
-            void preloadInModal();
-            prefetchProductsForModal();
-          }}
-          onFocus={() => {
-            void preloadInModal();
-            prefetchProductsForModal();
-          }}
+          onPointerEnter={prefetchEntry}
+          onFocus={prefetchEntry}
           disabled={!hasActiveBusiness}
           className={ACTION_BUTTON_CLASS}
         >

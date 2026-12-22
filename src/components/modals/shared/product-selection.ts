@@ -31,7 +31,7 @@ export function useProductLookup() {
     return productsById.get(productId) ?? null;
   }
 
-  return { getProductById };
+  return { products, getProductById };
 }
 
 export function focusFirstNumberInput(formElement: HTMLFormElement | null) {

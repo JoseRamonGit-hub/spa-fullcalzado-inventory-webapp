@@ -1,7 +1,6 @@
-import type { Product } from "@/types";
 import type { ProductSearchResult } from "./types";
 
-export function toSearchResult(product: Product): ProductSearchResult {
+export function toSearchResult(product: ProductSearchResult): ProductSearchResult {
   return {
     id: product.id,
     code: product.code,

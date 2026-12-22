@@ -32,7 +32,7 @@ const EMPTY_SALE_DRAFT: ProductSaleDraft = {
 
 export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductSaleFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const { getProductById } = useProductLookup();
+  const { products, getProductById } = useProductLookup();
 
   const saleForm = useAppForm({
     defaultValues: EMPTY_SALE_DRAFT,
@@ -91,6 +91,7 @@ export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductS
           >
             {(field) => (
               <field.ProductSearchField
+                products={products}
                 label="Producto"
                 compact
                 requireStock

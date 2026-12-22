@@ -2,6 +2,9 @@ import type { User } from "./core";
 import type { Database, Tables, TablesInsert, TablesUpdate } from "./supabase";
 
 export type Product = Tables<"products">;
+type EntryProductRow = Omit<Tables<{ schema: "api" }, "entry_products">, "business_id" | "created_at">;
+// The view projects NOT NULL columns, but Postgres reports all view columns as nullable.
+export type EntryProduct = { [Field in keyof EntryProductRow]: NonNullable<EntryProductRow[Field]> };
 export type InventoryProduct = Product & {
   stagnantSince: string | null;
   stagnantDays: number | null;

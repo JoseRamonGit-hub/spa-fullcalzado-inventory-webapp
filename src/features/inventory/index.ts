@@ -4,9 +4,11 @@ export { MobileActionDrawer } from "./components/mobile-action-drawer";
 export { ToggleStatusModal } from "./components/toggle-status-modal";
 export { useCreateManyProducts } from "./hooks/use-product-mutations";
 export {
+  entryProductsQueryOptions,
   productDetailQueryOptions,
   productKeys,
   productsListQueryOptions,
+  useEntryProducts,
   useProductDetail,
   useProducts,
 } from "./hooks/use-product-queries";
