@@ -45,10 +45,16 @@ export function useEntryProducts() {
   return useQuery(entryProductsQueryOptions(businessId));
 }
 
-export function useProducts(range?: CalendarDateRange, stockStatus?: ProductStockAlertType) {
+type ProductListOptions = {
+  range?: CalendarDateRange;
+  stockStatus?: ProductStockAlertType;
+  enabled?: boolean;
+};
+
+export function useProducts({ range, stockStatus, enabled }: ProductListOptions = {}) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
 
-  return useQuery(productsListQueryOptions(businessId, range, stockStatus));
+  return useQuery({ ...productsListQueryOptions(businessId, range, stockStatus), enabled });
 }
 
 export function useProductDetail(productId: string) {

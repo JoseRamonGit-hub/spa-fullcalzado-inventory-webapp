@@ -3,33 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ProductSearch } from "./";
 
-vi.mock("@/features/inventory", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/features/inventory")>()),
-  useProducts: () => ({
-    data: [
-      {
-        id: "p-1",
-        business_id: "b-1",
-        code: "FL-40",
-        description: "Fila Disruptor II T40",
-        price_usd: 44,
-        stock: 6,
-        active: true,
-        created_at: null,
-        updated_at: null,
-        stagnantSince: null,
-        stagnantDays: null,
-      },
-    ],
-  }),
-}));
+const products = [
+  { id: "p-1", code: "FL-40", description: "Fila Disruptor II T40", price_usd: 44, stock: 6, active: true },
+];
 
 describe("ProductSearch", () => {
   it("invierte la lista hacia arriba cuando no hay espacio debajo en su contenedor con scroll", () => {
     const { container } = render(
       <TooltipProvider>
         <div data-testid="scroll-container" style={{ overflowY: "auto" }}>
-          <ProductSearch value="" onChange={vi.fn()} options={{ showPrice: true }} />
+          <ProductSearch products={products} value="" onChange={vi.fn()} options={{ showPrice: true }} />
         </div>
       </TooltipProvider>,
     );
@@ -77,7 +60,7 @@ describe("ProductSearch", () => {
     try {
       render(
         <TooltipProvider>
-          <ProductSearch value="" onChange={vi.fn()} />
+          <ProductSearch products={products} value="" onChange={vi.fn()} />
         </TooltipProvider>,
       );
 

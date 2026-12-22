@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Package, X } from "lucide-react";
-import { useProducts } from "@/features/inventory";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { Button } from "@/components/ui/button";
@@ -10,7 +9,10 @@ import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@
 import type { ProductSearchOptions, ProductSearchResult } from "./types";
 import { toSearchResult } from "./utils";
 
+type SearchableProduct = ProductSearchResult & { active: boolean };
+
 type ProductSearchProps = {
+  products: readonly SearchableProduct[] | undefined;
   value: string;
   onChange: (product: ProductSearchResult | null) => void;
   searchText?: string;
@@ -27,8 +29,6 @@ const CONTROL_CLASS_NAME =
   "bg-card h-8 w-full rounded-md border shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]";
 const INVALID_CLASS_NAME = "border-destructive ring-destructive/20 dark:ring-destructive/40";
 const VALID_CLASS_NAME = "border-input";
-
-type SearchableProduct = ProductSearchResult & { active: boolean };
 
 type ProductSearchIndex = {
   byId: ReadonlyMap<string, SearchableProduct>;
@@ -223,12 +223,7 @@ function SearchDropdown({
   );
 }
 
-export function ProductSearch(props: ProductSearchProps) {
-  const { data: products } = useProducts();
-  return <ProductSearchInput {...props} products={products} />;
-}
-
-export function ProductSearchInput({
+export function ProductSearch({
   products,
   value,
   onChange,
@@ -238,7 +233,7 @@ export function ProductSearchInput({
   options,
   isInvalid = false,
   className,
-}: ProductSearchProps & { products: readonly SearchableProduct[] | undefined }) {
+}: ProductSearchProps) {
   const { requireStock = false, showPrice = false, autoFocus = false, allowInactive = false } = options ?? {};
   const [internalSearch, setInternalSearch] = useState("");
   const isSearchControlled = controlledSearchText !== undefined;

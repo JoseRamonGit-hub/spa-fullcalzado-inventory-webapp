@@ -27,7 +27,7 @@ export function AppTopbar() {
   const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
   const hasActiveBusiness = !!activeBusinessId;
 
-  const prefetchEntry = () => {
+  const preloadEntryModalAndProducts = () => {
     void preloadInModal();
     if (activeBusinessId) void queryClient.prefetchQuery(entryProductsQueryOptions(activeBusinessId));
   };
@@ -71,8 +71,8 @@ export function AppTopbar() {
           variant="ghost"
           size="sm"
           onClick={() => setInModalOpen(true)}
-          onPointerEnter={prefetchEntry}
-          onFocus={prefetchEntry}
+          onPointerEnter={preloadEntryModalAndProducts}
+          onFocus={preloadEntryModalAndProducts}
           disabled={!hasActiveBusiness}
           className={ACTION_BUTTON_CLASS}
         >

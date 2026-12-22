@@ -1,11 +1,11 @@
 import { useFieldContext } from "@/hooks/form";
-import { ProductSearchInput } from "@/components/product-search";
+import { ProductSearch } from "@/components/product-search";
 import type { ProductSearchOptions, ProductSearchResult } from "@/components/product-search/types";
 import { FieldWrapper, type FormFieldProps } from "./field-wrapper";
 
 type ProductSearchFieldProps = FormFieldProps &
   ProductSearchOptions &
-  Omit<React.ComponentProps<typeof ProductSearchInput>, "value" | "onChange" | "isInvalid" | "options"> & {
+  Omit<React.ComponentProps<typeof ProductSearch>, "value" | "onChange" | "isInvalid" | "options"> & {
     onAfterSelect?: (product: ProductSearchResult) => void;
     onClear?: () => void;
   };
@@ -36,7 +36,7 @@ export function ProductSearchField({
 
   return (
     <FieldWrapper label={label} description={description} compact={compact}>
-      <ProductSearchInput
+      <ProductSearch
         {...searchProps}
         options={options}
         value={field.state.value}

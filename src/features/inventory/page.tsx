@@ -30,7 +30,16 @@ export function InventoryPage() {
     navigate({ search: (prev) => ({ ...prev, from: nextRange.from, to: nextRange.to }) });
   };
 
-  const { data: products, isLoading, isError, isFetching, refetch } = useProducts(effectiveRange, status);
+  const {
+    data: products,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useProducts({
+    range: effectiveRange,
+    stockStatus: status,
+  });
   const { data: exchangeRateData, isLoading: isExchangeRateLoading, isError: isExchangeRateError } = useExchangeRate();
   const isMobile = useIsMobile();
   const canManageProducts = useCan("products.manage");

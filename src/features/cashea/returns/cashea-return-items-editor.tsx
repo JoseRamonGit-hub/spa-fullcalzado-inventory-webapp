@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Check, Minus, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { ReturnMovementBadge } from "@/features/returns";
+import { useProducts } from "@/features/inventory";
 import {
   ConfirmDialogLineRow,
   ConfirmDialogLineTable,
@@ -48,6 +49,7 @@ export function CasheaReturnItemsEditor({
   replacementItems = [],
 }: CasheaReturnItemsEditorProps) {
   const headingId = useId();
+  const { data: products } = useProducts({ enabled: isEditing });
   const isReturn = originalLines !== undefined;
   const quantityField = isReturn ? "returnQuantity" : "exchangeQuantity";
   const [selectedProduct, setSelectedProduct] = useState<ProductSearchResult | null>(null);
@@ -283,6 +285,7 @@ export function CasheaReturnItemsEditor({
         >
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <ProductSearch
+              products={products}
               className="min-w-0 flex-1"
               value={selectedProduct?.id ?? ""}
               onChange={(product) => {
