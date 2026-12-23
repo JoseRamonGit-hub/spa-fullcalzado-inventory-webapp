@@ -2,7 +2,8 @@ import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import type {
   EntryProduct,
-  ConfirmInventoryEntry,
+  ConfirmInventoryEntryPayload,
+  InventoryEntryReceipt,
   AdjustProductStockPayload,
   CalendarDateRange,
   InventoryProduct,
@@ -119,7 +120,11 @@ export const productsService = {
     };
   },
 
-  confirmEntry: async ({ businessId, requestId, lines }: ConfirmInventoryEntry) => {
+  confirmEntry: async ({
+    businessId,
+    requestId,
+    lines,
+  }: ConfirmInventoryEntryPayload): Promise<InventoryEntryReceipt> => {
     const { data, error } = await supabase
       .schema("api")
       .rpc("confirm_inventory_entry", {
@@ -127,7 +132,8 @@ export const productsService = {
         p_request_id: requestId,
         p_lines: lines,
       })
-      .single();
+      .single()
+      .overrideTypes<InventoryEntryReceipt, { merge: false }>();
     if (error) throw toServiceError(error);
     return data;
   },

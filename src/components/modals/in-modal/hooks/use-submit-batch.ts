@@ -14,19 +14,19 @@ type UseSubmitBatchProps = {
 export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSuccess }: UseSubmitBatchProps) {
   const canConfirm = useCan("operations.use");
   const businessId = useBusinessStore((state) => state.activeBusinessId);
-  const confirmation = useConfirmInventoryEntry();
-  const intent = useRef<{ items: BatchItem[]; requestId: string } | null>(null);
+  const confirmEntryMutation = useConfirmInventoryEntry();
+  const pendingEntryRequest = useRef<{ items: BatchItem[]; requestId: string } | null>(null);
 
   const submitPendingBatchItems = async () => {
     if (!canConfirm || !businessId || !pendingBatchItems.length) return;
 
-    if (intent.current?.items !== pendingBatchItems) {
-      intent.current = { items: pendingBatchItems, requestId: crypto.randomUUID() };
+    if (pendingEntryRequest.current?.items !== pendingBatchItems) {
+      pendingEntryRequest.current = { items: pendingBatchItems, requestId: crypto.randomUUID() };
     }
-    await confirmation.mutateAsync(
+    await confirmEntryMutation.mutateAsync(
       {
         businessId,
-        requestId: intent.current.requestId,
+        requestId: pendingEntryRequest.current.requestId,
         lines: pendingBatchItems.map((item) =>
           item.kind === "new"
             ? { code: item.code, description: item.description, price_usd: item.priceUsd, quantity: item.initialStock }
@@ -35,7 +35,7 @@ export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSu
       },
       {
         onSuccess: (entry) => {
-          intent.current = null;
+          pendingEntryRequest.current = null;
           toast.success(
             `Entrada registrada · ${pendingBatchItems.length} ${pendingBatchItems.length === 1 ? "producto" : "productos"}`,
             { description: entry.entry_id },
@@ -47,5 +47,5 @@ export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSu
     );
   };
 
-  return { submitPendingBatchItems, isSubmissionPending: confirmation.isPending };
+  return { submitPendingBatchItems, isSubmissionPending: confirmEntryMutation.isPending };
 }

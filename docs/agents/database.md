@@ -20,7 +20,7 @@ How agents should inspect and modify this repository's Postgres/Supabase databas
 
 ## Migrating product access
 
-Apply the migration before adding `api` to the hosted Data API's exposed schemas. Keep `public` available. PostgREST cannot load a configured schema that does not yet exist. When upgrading an existing local volume, apply `npx supabase migration up --local` before restarting Supabase to pick up the new configuration. Check the seeded local API with `node scripts/check-entry-products-api.mjs`.
+Apply the migration before adding `api` to the hosted Data API's exposed schemas. Keep `public` available. PostgREST cannot load a configured schema that does not yet exist. When upgrading an existing local volume, apply `npx supabase migration up --local` before restarting Supabase to pick up the new configuration. Check the seeded local API with `node scripts/check-inventory-entry-api.mjs`.
 
 The Entrada selector reads `api.entry_products` with the caller's permissions. Keep `authenticated` access to the view and the underlying `public.products` columns while the view uses them. RLS checks `operations.use` and active business access. The browser filters by business and searches the complete catalog locally, including inactive and out-of-stock products.
 

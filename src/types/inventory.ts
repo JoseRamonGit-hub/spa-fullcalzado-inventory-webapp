@@ -11,7 +11,20 @@ export type InventoryProduct = Product & {
 };
 export type InventoryMovement = Tables<"inventory_movements">;
 
-export type ConfirmInventoryEntry = {
+type EntryReceiptRow = Database["api"]["Functions"]["confirm_inventory_entry"]["Returns"][number];
+
+export type InventoryEntryReceipt = Omit<EntryReceiptRow, "lines"> & {
+  lines: {
+    movement_id: string;
+    product_id: string;
+    code: string;
+    description: string;
+    price_usd: number;
+    quantity: number;
+  }[];
+};
+
+export type ConfirmInventoryEntryPayload = {
   businessId: string;
   requestId: string;
   lines: (

@@ -1,6 +1,19 @@
 begin;
 select no_plan();
 
+select ok(
+  not has_function_privilege('anon', 'api.confirm_inventory_entry(uuid,uuid,jsonb)', 'EXECUTE')
+  and not has_function_privilege('anon', 'inventory.confirm_entry(uuid,uuid,jsonb)', 'EXECUTE'),
+  'La confirmación de Entradas requiere autenticación'
+);
+
+select ok(
+  not has_table_privilege(actor, 'inventory.entries', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+  and not has_table_privilege(actor, 'inventory.entry_lines', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+  and not has_function_privilege(actor, 'inventory.apply_entry_line(inventory.entries,integer,jsonb)', 'EXECUTE'),
+  actor || ' no puede acceder a las tablas internas ni aplicar un renglón por separado'
+) from (values ('anon'::name), ('authenticated'::name)) as roles(actor);
+
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
 set local role authenticated;
 insert into public.products (business_id, id, code, description, price_usd, stock)

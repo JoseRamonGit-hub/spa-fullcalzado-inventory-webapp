@@ -79,7 +79,10 @@ export function ConfirmBatchDialog({
                 <BatchActionBadge item={item} />
               </td>
               <td className="min-w-0 p-0 align-middle">
-                <ModalProductIdentity code={`${index + 1}. ${item.code}`} description={item.description} />
+                <div className="flex items-baseline gap-1">
+                  <span className="tabular-value text-muted-foreground">{index + 1}.</span>
+                  <ModalProductIdentity code={item.code} description={item.description} />
+                </div>
                 <div className="mt-1 sm:hidden">
                   <BatchActionBadge item={item} />
                 </div>
