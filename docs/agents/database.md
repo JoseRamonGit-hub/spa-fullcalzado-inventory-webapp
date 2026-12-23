@@ -4,7 +4,7 @@ How agents should inspect and modify this repository's Postgres/Supabase databas
 
 ## Reading the current schema
 
-- The generated `supabase/schema.sql` snapshot covers `api`, `public` and `private`. Search for the relevant tables, views, policies, grants and functions before reading individual sections.
+- The generated `supabase/schema.sql` snapshot covers `api`, `inventory`, `public` and `private`. Search for the relevant tables, views, policies, grants and functions before reading individual sections.
 - The generated `src/types/supabase.ts` covers the schemas exposed in `supabase/config.toml`.
 - **Auth trigger exception:** `on_auth_user_created` on `auth.users` lives outside `public`/`private` and invokes `private.handle_new_user()` (whose body is in `supabase/schema.sql`).
 - **Do NOT scan `supabase/migrations/`** to reconstruct current database state. Migrations are append-only history and are excluded from global search via `.rgignore` to avoid context rot and stale definitions. Only read a specific migration when investigating historical changes.
@@ -26,4 +26,4 @@ The Entrada selector reads `api.entry_products` with the caller's permissions. K
 
 Before retiring `public.products`, migrate Inventory lists and detail, the Venta, Devolución, Cambio and Cashea selectors, and the embedded product reads in Movements, Sales and Returns. Preserve `operations.use` for product creation and replenishment, and `products.manage` for catalog edits, activation and stock adjustments. Review the corresponding RPCs and GraphQL access before revoking grants.
 
-To roll back this read, redeploy the previous client or point the Entrada query back to `productsService.getAll(businessId)`. The selector accepts both projections. Creation and replenishment still write through the original contracts, so no data conversion or replay is needed.
+To roll back this read, redeploy the previous client or point the Entrada query back to `productsService.getAll(businessId)`. The selector accepts both projections. Confirmation uses `api.confirm_inventory_entry`. Reuse the same request ID for retries of an unchanged draft. Both new products (created at zero stock) and replenishments go through the existing entry movement trigger. Keep the legacy insert contracts until all older clients have migrated. The local API check creates a test product and exercises concurrent confirmations.

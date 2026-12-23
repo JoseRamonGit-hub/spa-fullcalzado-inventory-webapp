@@ -43,16 +43,6 @@ function BatchPrice({ item }: { item: BatchItem }) {
     return <p className="data-value text-muted-foreground text-xs">{formatCurrencyUSD(item.priceUsd)}</p>;
   }
 
-  if (item.priceUsd != null && item.originalPriceUsd != null && item.priceUsd !== item.originalPriceUsd) {
-    return (
-      <p className="data-value text-muted-foreground text-xs">
-        <span className="line-through">{formatCurrencyUSD(item.originalPriceUsd)}</span>
-        <span className="mx-1">→</span>
-        <span className="text-foreground font-medium">{formatCurrencyUSD(item.priceUsd)}</span>
-      </p>
-    );
-  }
-
   return <p className="text-muted-foreground text-xs">Precio sin cambio</p>;
 }
 

@@ -1,9 +1,7 @@
 import { supabase } from "@/lib/supabase";
-import { toServiceError } from "@/lib/errors";
 import type {
   CalendarDateRange,
   InventoryMovementWithRelations,
-  InventoryMovementCreateInput,
   ProductHistoryEvent,
   ProductHistoryRange,
 } from "@/types";
@@ -63,18 +61,5 @@ export const inventoryMovementsService = {
     }
 
     return readAllPages(query);
-  },
-
-  createMany: async (
-    businessId: string,
-    payloads: InventoryMovementCreateInput[],
-  ): Promise<InventoryMovementWithRelations[]> => {
-    const { data, error } = await supabase
-      .from("inventory_movements")
-      .insert(payloads.map((movement) => ({ ...movement, business_id: businessId })))
-      .select(MOVEMENT_SELECT);
-
-    if (error) throw toServiceError(error);
-    return data;
   },
 };

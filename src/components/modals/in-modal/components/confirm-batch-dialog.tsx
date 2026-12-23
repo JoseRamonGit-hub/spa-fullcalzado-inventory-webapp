@@ -1,3 +1,4 @@
+import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { Badge } from "@/components/ui/badge";
 import { TableHead } from "@/components/ui/table";
 import { formatCurrencyUSD } from "@/utils/formatters";
@@ -10,8 +11,6 @@ import {
   ModalConfirmDialog,
   ModalProductIdentity,
 } from "@/components/modals/shared/modal-ui";
-
-const DEFAULT_FALLBACK_PRICE = 0;
 
 function BatchActionBadge({ item }: { item: BatchItem }) {
   return (
@@ -47,7 +46,9 @@ export function ConfirmBatchDialog({
       description={`${pendingBatchItems.length} ${productLabel} para cargar`}
       confirmLabel={`Cargar ${isMultipleProducts ? "productos" : "producto"}`}
       pendingLabel="Procesando..."
-      submissionErrorMessage={MODAL_SUBMISSION_ERROR_MESSAGES.inventoryLoad}
+      submissionErrorMessage={(error) =>
+        getBusinessRuleErrorMessage(error, MODAL_SUBMISSION_ERROR_MESSAGES.inventoryLoad)
+      }
       isSubmissionPending={isSubmissionPending}
       onConfirmSubmit={onConfirmSubmit}
       contentClassName="data-[size=default]:sm:max-w-2xl"
@@ -72,13 +73,13 @@ export function ConfirmBatchDialog({
             </>
           }
         >
-          {pendingBatchItems.map((item) => (
+          {pendingBatchItems.map((item, index) => (
             <ConfirmDialogLineRow key={item.tempId}>
               <td className="hidden p-0 align-middle sm:table-cell">
                 <BatchActionBadge item={item} />
               </td>
               <td className="min-w-0 p-0 align-middle">
-                <ModalProductIdentity code={item.code} description={item.description} />
+                <ModalProductIdentity code={`${index + 1}. ${item.code}`} description={item.description} />
                 <div className="mt-1 sm:hidden">
                   <BatchActionBadge item={item} />
                 </div>
@@ -99,23 +100,7 @@ export function ConfirmBatchDialog({
                 )}
               </td>
               <td className="data-value p-0 text-right align-middle font-semibold whitespace-nowrap">
-                {item.kind === "new" ? (
-                  formatCurrencyUSD(item.priceUsd ?? DEFAULT_FALLBACK_PRICE)
-                ) : item.priceUsd != null &&
-                  item.originalPriceUsd != null &&
-                  item.priceUsd !== item.originalPriceUsd ? (
-                  <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                    <span className="text-muted-foreground text-[11px] font-normal line-through">
-                      {formatCurrencyUSD(item.originalPriceUsd)}
-                    </span>
-                    <span className="text-muted-foreground font-normal">→</span>
-                    <span>{formatCurrencyUSD(item.priceUsd)}</span>
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground text-[11px] font-normal">
-                    {formatCurrencyUSD(item.priceUsd ?? item.currentPriceUsd)}
-                  </span>
-                )}
+                {formatCurrencyUSD(item.kind === "new" ? item.priceUsd : item.currentPriceUsd)}
               </td>
             </ConfirmDialogLineRow>
           ))}

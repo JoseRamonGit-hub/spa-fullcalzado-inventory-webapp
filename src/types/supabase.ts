@@ -41,7 +41,16 @@ export type Database = {
       };
     };
     Functions: {
-      [_ in never]: never;
+      confirm_inventory_entry: {
+        Args: { p_business_id: string; p_lines: Json; p_request_id: string };
+        Returns: {
+          business_id: string;
+          created_at: string;
+          entry_id: string;
+          lines: Json;
+          user_id: string;
+        }[];
+      };
     };
     Enums: {
       [_ in never]: never;

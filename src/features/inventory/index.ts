@@ -2,7 +2,7 @@ export { AdjustProductStockModal } from "./components/adjust-product-stock-modal
 export { EditProductModal } from "./components/edit-product-modal";
 export { MobileActionDrawer } from "./components/mobile-action-drawer";
 export { ToggleStatusModal } from "./components/toggle-status-modal";
-export { useCreateManyProducts } from "./hooks/use-product-mutations";
+export { useConfirmInventoryEntry } from "./hooks/use-product-mutations";
 export {
   entryProductsQueryOptions,
   productDetailQueryOptions,

@@ -16,16 +16,6 @@ export type ExistingBatchItem = {
   addedQuantity: number;
   currentStock: number;
   currentPriceUsd: number;
-  priceUsd?: number;
-  originalPriceUsd?: number;
 };
 
 export type BatchItem = NewBatchItem | ExistingBatchItem;
-
-export function isNewBatchItem(item: BatchItem): item is NewBatchItem {
-  return item.kind === "new";
-}
-
-export function isExistingBatchItem(item: BatchItem): item is ExistingBatchItem {
-  return item.kind === "existing";
-}

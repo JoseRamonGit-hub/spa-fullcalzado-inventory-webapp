@@ -1,0 +1,126 @@
+begin;
+select no_plan();
+
+select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000002', true);
+set local role authenticated;
+insert into public.products (business_id, id, code, description, price_usd, stock)
+values ('10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000001', 'ENTRY-1', 'Bota', 15.50, 4);
+
+create temporary table receipt as
+select * from api.confirm_inventory_entry(
+  '10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000010',
+  '[{"code":"ENTRY-2","description":"Sandalia","price_usd":23,"quantity":3},
+    {"product_id":"13700000-0000-0000-0000-000000000001","quantity":2}]'
+);
+
+select ok((select entry_id is not null and business_id = '10000000-0000-0000-0000-000000000001'
+  and user_id = auth.uid() and created_at = now() and jsonb_array_length(lines) = 2
+  and lines->0 @> '{"code":"ENTRY-2","description":"Sandalia","price_usd":23,"quantity":3}'
+  and lines->1 @> '{"code":"ENTRY-1","description":"Bota","price_usd":15.5,"quantity":2}'
+  from receipt), 'El empleado recibe un documento con los valores aplicados y en el orden de captura');
+
+select results_eq(
+  $$select code::text, stock, description::text, price_usd from api.entry_products
+    where code in ('ENTRY-1','ENTRY-2') order by code$$,
+  $$values ('ENTRY-1',6,'Bota',15.50), ('ENTRY-2',3,'Sandalia',23.00)$$,
+  'Se suman las unidades sin modificar el catálogo existente'
+);
+
+select results_eq(
+  $$select p.code::text, m.stock_before, m.quantity, m.price_usd
+    from public.inventory_movements m join api.entry_products p on p.id = m.product_id
+    where p.code in ('ENTRY-1','ENTRY-2') and m.type = 'entry' and m.user_id = auth.uid()
+    order by p.code, m.stock_before$$,
+  $$values ('ENTRY-1',0,4,15.50), ('ENTRY-1',4,2,15.50), ('ENTRY-2',0,3,23.00)$$,
+  'Una variación por renglón y el Movimiento anterior se conserva'
+);
+
+reset role;
+update public.products set active = false, description = 'Otra', price_usd = 42
+where id = '13700000-0000-0000-0000-000000000001';
+set local role authenticated;
+
+select results_eq(
+  $$select * from api.confirm_inventory_entry(
+    '10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000010',
+    '[{"code":"ENTRY-2","description":"Sandalia","price_usd":23,"quantity":3},
+      {"product_id":"13700000-0000-0000-0000-000000000001","quantity":2}]')$$,
+  $$select * from receipt$$,
+  'Recupera el documento original aunque se haya editado y desactivado el Producto'
+);
+select throws_ok(
+  $$select * from api.confirm_inventory_entry(
+    '10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000010',
+    '[{"product_id":"13700000-0000-0000-0000-000000000001","quantity":7}]')$$,
+  'P0001', 'La clave de confirmación ya se usó con otra Entrada.', 'La clave no admite otro contenido'
+);
+
+reset role;
+update public.users set is_active = false where id = auth.uid();
+set local role authenticated;
+select throws_ok(
+  $$select * from api.confirm_inventory_entry(
+    '10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000010',
+    '[{"code":"ENTRY-2","description":"Sandalia","price_usd":23,"quantity":3},
+      {"product_id":"13700000-0000-0000-0000-000000000001","quantity":2}]')$$,
+  'P0001', 'Rol sin permisos operativos', 'Comprueba el acceso antes de devolver el documento'
+);
+
+reset role;
+update public.users set is_active = true where id = auth.uid();
+select set_config('app.suppress_log_entry', 'true', true);
+insert into public.products (business_id, id, code, description, price_usd, stock)
+values ('10000000-0000-0000-0000-000000000002', '13700000-0000-0000-0000-000000000003', 'ENTRY-3', 'Otra tienda', 9, 1);
+select set_config('app.suppress_log_entry', 'false', true);
+set local role authenticated;
+
+select throws_ok(
+  format('select * from api.confirm_inventory_entry(%L, %L, %L)',
+    '10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000011',
+    jsonb_build_array(
+      jsonb_build_object('product_id', lines->0->>'product_id', 'quantity', 1),
+      '{"code":"ENTRY-4","description":"Nuevo","quantity":2,"price_usd":30}'::jsonb,
+      invalid_line
+    )),
+  'P0001', 'Renglón 3: ' || reason, 'Revierte el lote e identifica el conflicto: ' || reason
+)
+from receipt cross join (values
+  ('{"code":"ENTRY-1","description":"Duplicado","quantity":2,"price_usd":10}'::jsonb, 'El código ENTRY-1 ya existe.'),
+  ('{"product_id":"13700000-0000-0000-0000-000000000001","quantity":2}', 'No se puede agregar existencia a un producto inactivo'),
+  ('{"product_id":"13700000-0000-0000-0000-000000000003","quantity":2}', 'Producto inexistente o perteneciente a otro negocio'),
+  ('{"product_id":"13700000-0000-0000-0000-000000000001","quantity":0}', 'La cantidad debe ser un entero positivo.')
+) as conflicts(invalid_line, reason);
+
+select is((select stock from api.entry_products where code = 'ENTRY-2'), 3, 'Ninguna reposición parcial');
+select is_empty($$select 1 from api.entry_products where code = 'ENTRY-4'$$, 'Ninguna alta parcial');
+select is((select count(*) from public.inventory_movements m, receipt r
+  where m.product_id = (r.lines->0->>'product_id')::uuid), 1::bigint, 'Ningún Movimiento parcial');
+
+select throws_ok(
+  $$select * from api.confirm_inventory_entry('10000000-0000-0000-0000-000000000001',
+    '13700000-0000-0000-0000-000000000011', '[]')$$,
+  'P0001', 'La Entrada debe tener al menos un renglón.', 'No se aceptan documentos vacíos'
+);
+select throws_ok(
+  $$select * from api.confirm_inventory_entry('10000000-0000-0000-0000-000000000002',
+    '13700000-0000-0000-0000-000000000010',
+    '[{"product_id":"13700000-0000-0000-0000-000000000003","quantity":1}]')$$,
+  'P0001', 'Negocio inexistente, inactivo o no autorizado', 'No confirma en otro Negocio sin acceso'
+);
+
+select throws_ok(
+  format('select * from api.confirm_inventory_entry(%L, %L, %L)',
+    '10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000011',
+    jsonb_build_array(jsonb_build_object('product_id', lines->0->>'product_id', 'quantity', 1, 'price_usd', 0))),
+  'P0001', 'Renglón 1: La reposición solo admite el Producto y la cantidad.',
+  'La reposición ordinaria no puede imponer otro precio'
+) from receipt;
+
+select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000003', true);
+select ok((select user_id = auth.uid() and entry_id <> (select entry_id from receipt)
+  from api.confirm_inventory_entry('10000000-0000-0000-0000-000000000001',
+    '13700000-0000-0000-0000-000000000010',
+    '[{"code":"ENTRY-5","description":"Bota","quantity":1,"price_usd":18}]')),
+  'La misma clave de otro actor identifica otra Entrada');
+select * from finish();
+rollback;

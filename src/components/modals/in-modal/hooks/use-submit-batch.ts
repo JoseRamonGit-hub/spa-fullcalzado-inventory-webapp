@@ -1,9 +1,9 @@
+import { useRef } from "react";
 import { toast } from "sonner";
-import { useCreateManyProducts } from "@/features/inventory";
-import { useCreateManyMovements } from "@/features/movements";
-import { useAuthStore } from "@/features/auth";
-import { isExistingBatchItem, isNewBatchItem, type BatchItem } from "../types";
-import { MODAL_SUBMISSION_ERROR_MESSAGES } from "@/components/modals/shared/submission-messages";
+import { useConfirmInventoryEntry } from "@/features/inventory";
+import { useCan } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
+import type { BatchItem } from "../types";
 
 type UseSubmitBatchProps = {
   pendingBatchItems: BatchItem[];
@@ -12,58 +12,40 @@ type UseSubmitBatchProps = {
 };
 
 export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSuccess }: UseSubmitBatchProps) {
-  const currentUser = useAuthStore((state) => state.user);
-  const createManyProductsMutation = useCreateManyProducts();
-  const createManyMovementsMutation = useCreateManyMovements();
-
-  const isSubmissionPending = createManyProductsMutation.isPending || createManyMovementsMutation.isPending;
+  const canConfirm = useCan("operations.use");
+  const businessId = useBusinessStore((state) => state.activeBusinessId);
+  const confirmation = useConfirmInventoryEntry();
+  const intent = useRef<{ items: BatchItem[]; requestId: string } | null>(null);
 
   const submitPendingBatchItems = async () => {
-    const hasNoItems = pendingBatchItems.length === 0;
-    if (!currentUser || hasNoItems) return;
+    if (!canConfirm || !businessId || !pendingBatchItems.length) return;
 
-    const newBatchItems = pendingBatchItems.filter(isNewBatchItem);
-    const existingBatchItems = pendingBatchItems.filter(isExistingBatchItem);
-
-    const batchOperations: Promise<unknown>[] = [];
-
-    if (newBatchItems.length > 0) {
-      const newProductsPayload = newBatchItems.map((item) => ({
-        code: item.code,
-        description: item.description,
-        price_usd: item.priceUsd,
-        stock: item.initialStock,
-      }));
-
-      batchOperations.push(createManyProductsMutation.mutateAsync(newProductsPayload));
+    if (intent.current?.items !== pendingBatchItems) {
+      intent.current = { items: pendingBatchItems, requestId: crypto.randomUUID() };
     }
-
-    if (existingBatchItems.length > 0) {
-      const movementsPayload = existingBatchItems.map((item) => ({
-        product_id: item.productId,
-        quantity: item.addedQuantity,
-        type: "entry" as const,
-        user_id: currentUser.id,
-        stock_before: item.currentStock,
-        price_usd: item.priceUsd ?? item.currentPriceUsd,
-      }));
-      batchOperations.push(createManyMovementsMutation.mutateAsync(movementsPayload));
-    }
-
-    const totalItemsCount = pendingBatchItems.length;
-    const isMultipleProducts = totalItemsCount > 1;
-    const batchPromises = Promise.all(batchOperations);
-
-    toast.promise(batchPromises, {
-      loading: `Cargando ${totalItemsCount} producto${isMultipleProducts ? "s" : ""}...`,
-      success: `${totalItemsCount} producto${isMultipleProducts ? "s" : ""} cargado${isMultipleProducts ? "s" : ""} correctamente`,
-      error: MODAL_SUBMISSION_ERROR_MESSAGES.inventoryLoad,
-    });
-
-    await batchPromises;
-    clearPendingBatchItems();
-    onSuccess();
+    await confirmation.mutateAsync(
+      {
+        businessId,
+        requestId: intent.current.requestId,
+        lines: pendingBatchItems.map((item) =>
+          item.kind === "new"
+            ? { code: item.code, description: item.description, price_usd: item.priceUsd, quantity: item.initialStock }
+            : { product_id: item.productId, quantity: item.addedQuantity },
+        ),
+      },
+      {
+        onSuccess: (entry) => {
+          intent.current = null;
+          toast.success(
+            `Entrada registrada · ${pendingBatchItems.length} ${pendingBatchItems.length === 1 ? "producto" : "productos"}`,
+            { description: entry.entry_id },
+          );
+          clearPendingBatchItems();
+          onSuccess();
+        },
+      },
+    );
   };
 
-  return { submitPendingBatchItems, isSubmissionPending };
+  return { submitPendingBatchItems, isSubmissionPending: confirmation.isPending };
 }

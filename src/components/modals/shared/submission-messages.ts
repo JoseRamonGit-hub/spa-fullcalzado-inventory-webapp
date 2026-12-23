@@ -1,7 +1,7 @@
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
 
 export const MODAL_SUBMISSION_ERROR_MESSAGES = {
-  inventoryLoad: "No se completó toda la carga. Revisa el inventario antes de intentarlo de nuevo.",
+  inventoryLoad: "No recibimos la confirmación. Revisa la conexión y reintenta sin modificar el lote.",
   sale: "No se pudo registrar la venta. Revisa la conexión e intenta de nuevo.",
   refund: "No se pudo registrar la devolución. Revisa la conexión e intenta de nuevo.",
   exchange: "No se pudo registrar el cambio. Revisa la conexión e intenta de nuevo.",

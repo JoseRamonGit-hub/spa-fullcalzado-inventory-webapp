@@ -1,9 +1,8 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import type {
-  Product,
   EntryProduct,
-  ProductCreateInput,
+  ConfirmInventoryEntry,
   AdjustProductStockPayload,
   CalendarDateRange,
   InventoryProduct,
@@ -120,12 +119,15 @@ export const productsService = {
     };
   },
 
-  createMany: async (businessId: string, payload: ProductCreateInput[]): Promise<Product[]> => {
+  confirmEntry: async ({ businessId, requestId, lines }: ConfirmInventoryEntry) => {
     const { data, error } = await supabase
-      .from("products")
-      .insert(payload.map((product) => ({ ...product, business_id: businessId })))
-      .select();
-
+      .schema("api")
+      .rpc("confirm_inventory_entry", {
+        p_business_id: businessId,
+        p_request_id: requestId,
+        p_lines: lines,
+      })
+      .single();
     if (error) throw toServiceError(error);
     return data;
   },

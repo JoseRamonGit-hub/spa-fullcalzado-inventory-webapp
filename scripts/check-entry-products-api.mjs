@@ -60,3 +60,60 @@ for (const businessId of [fullCalzado, estilos]) {
   ids.add(sharedCode.id);
 }
 assert.equal(ids.size, 2, "The same code must identify distinct products in different businesses");
+
+async function confirmEntry(token, requestId, lines, expectedStatus = 200) {
+  const response = await fetch(`${API_URL}/rest/v1/rpc/confirm_inventory_entry`, {
+    method: "POST",
+    headers: {
+      ...headers,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "Content-Profile": "api",
+    },
+    body: JSON.stringify({ p_business_id: fullCalzado, p_request_id: requestId, p_lines: lines }),
+  });
+  const data = await response.json();
+  assert.equal(response.status, expectedStatus, JSON.stringify(data));
+  return data;
+}
+
+const requestId = crypto.randomUUID();
+const code = `TEST-${requestId.slice(0, 12)}`;
+const initial = [{ code, description: "Recepción de prueba", price_usd: 12.5, quantity: 1 }];
+await confirmEntry(inactive, requestId, initial, 400);
+const [[receipt], replay] = await Promise.all([
+  confirmEntry(operator, requestId, initial),
+  confirmEntry(operator, requestId, initial),
+]);
+assert.deepEqual(replay, [receipt]);
+const productId = receipt.lines[0].product_id;
+const restock = [{ product_id: productId, quantity: 2 }];
+const nextRequestId = crypto.randomUUID();
+const [[second], [third], repeated] = await Promise.all([
+  confirmEntry(operator, nextRequestId, restock),
+  confirmEntry(operator, crypto.randomUUID(), restock),
+  confirmEntry(operator, nextRequestId, restock),
+]);
+assert.deepEqual(repeated, [second]);
+assert.notEqual(second.entry_id, third.entry_id);
+const product = (await readProducts(operator, "api", fullCalzado)).find(({ id }) => id === productId);
+assert.equal(product.stock, 5);
+
+const movements = await fetch(
+  `${API_URL}/rest/v1/inventory_movements?business_id=eq.${fullCalzado}&product_id=eq.${productId}&select=id,stock_before,quantity&order=stock_before`,
+  { headers: { ...headers, Authorization: `Bearer ${operator}` } },
+);
+assert.ok(movements.ok);
+const history = await movements.json();
+assert.deepEqual(
+  history.map(({ stock_before, quantity }) => [stock_before, quantity]),
+  [
+    [0, 1],
+    [1, 2],
+    [3, 2],
+  ],
+);
+assert.deepEqual(
+  new Set(history.map(({ id }) => id)),
+  new Set([receipt, second, third].map(({ lines }) => lines[0].movement_id)),
+);

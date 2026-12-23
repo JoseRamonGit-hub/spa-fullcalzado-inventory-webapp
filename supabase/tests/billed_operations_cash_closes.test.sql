@@ -7,6 +7,7 @@ WHERE business_id IN (
   '10000000-0000-0000-0000-000000000001',
   '10000000-0000-0000-0000-000000000002'
 )
+  AND (sale_id IS NOT NULL OR return_id IS NOT NULL)
   AND date = (now() AT TIME ZONE 'America/Caracas')::date;
 
 DELETE FROM public.transactions

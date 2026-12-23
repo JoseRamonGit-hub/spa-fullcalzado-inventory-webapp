@@ -7,16 +7,21 @@ import { useBusinessStore } from "@/features/business";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
 import type { ReactNode } from "react";
 import type { User } from "@/types";
-import { inventoryMovementsService } from "@/services/inventory-movements-service";
+import { productKeys } from "@/features/inventory";
+import { dashboardKeys } from "@/features/dashboard";
+import { movementKeys } from "@/features/movements";
 import { productsService } from "@/services/products-service";
 
 const mockUser = {
   id: "user-123",
   email: "test@test.com",
   fullname: "Test",
-  role: "admin",
-  created_at: "",
-} as User;
+  role: "employee",
+  is_active: true,
+  created_at: null,
+  updated_at: null,
+  default_business_id: "business-1",
+} satisfies User;
 const BUSINESS_ID = "business-1";
 
 const newItem: NewBatchItem = {
@@ -39,82 +44,79 @@ const existingItem: ExistingBatchItem = {
   currentPriceUsd: 100,
 };
 
-function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
-  };
+const receipt = { entry_id: "entry-1", user_id: mockUser.id, business_id: BUSINESS_ID, created_at: "", lines: [] };
+
+function renderSubmitBatch(items: BatchItem[]) {
+  const client = new QueryClient();
+  const clearPendingBatchItems = vi.fn();
+  const onSuccess = vi.fn();
+  const hook = renderHook(
+    (pendingBatchItems) => useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSuccess }),
+    {
+      initialProps: items,
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  return { ...hook, client, clearPendingBatchItems, onSuccess };
 }
 
 describe("useSubmitBatch", () => {
-  const clearPendingBatchItems = vi.fn();
-  const onSuccess = vi.fn();
-
-  let mockCreateManyProducts: ReturnType<typeof vi.spyOn>;
-  let mockCreateManyMovements: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockCreateManyProducts = vi.spyOn(productsService, "createMany").mockResolvedValue([]);
-    mockCreateManyMovements = vi.spyOn(inventoryMovementsService, "createMany").mockResolvedValue([]);
-    useAuthStore.setState({ user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
+    useAuthStore.setState({
+      user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID, "other"] },
+    });
     useBusinessStore.setState({ activeBusinessId: BUSINESS_ID });
   });
 
-  function renderSubmitBatch(pendingBatchItems: BatchItem[]) {
-    return renderHook(() => useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSuccess }), {
-      wrapper: createWrapper(),
+  it("reintenta la misma Entrada mixta y reserva una clave nueva para otra recepción idéntica", async () => {
+    const confirm = vi
+      .spyOn(productsService, "confirmEntry")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(receipt);
+    const { result, clearPendingBatchItems, rerender } = renderSubmitBatch([existingItem, newItem]);
+    await act(async () => {
+      await expect(result.current.submitPendingBatchItems()).rejects.toThrow("offline");
     });
-  }
-
-  it("no hace nada si no hay items pendientes", async () => {
-    const { result } = renderSubmitBatch([]);
-
-    await act(() => result.current.submitPendingBatchItems());
-
-    expect(mockCreateManyProducts).not.toHaveBeenCalled();
-    expect(mockCreateManyMovements).not.toHaveBeenCalled();
     expect(clearPendingBatchItems).not.toHaveBeenCalled();
+    await act(() => result.current.submitPendingBatchItems());
+    expect(clearPendingBatchItems).toHaveBeenCalled();
+    const [first, retry] = confirm.mock.calls;
+    expect(first[0]).toEqual({
+      businessId: BUSINESS_ID,
+      requestId: expect.any(String),
+      lines: [
+        { product_id: "prod-1", quantity: 3 },
+        { code: "SHO-01", description: "Zapatos Nike", price_usd: 120, quantity: 5 },
+      ],
+    });
+    expect(retry).toEqual(first);
+    rerender([existingItem, newItem]);
+    await act(() => result.current.submitPendingBatchItems());
+    expect(confirm.mock.calls[2][0].requestId).not.toBe(first[0].requestId);
   });
 
-  it("separa productos nuevos y movimientos existentes respetando el precio editado o actual", async () => {
-    const itemWithPrice: ExistingBatchItem = {
-      ...existingItem,
-      tempId: "temp-3",
-      productId: "prod-2",
-      priceUsd: 150,
-      originalPriceUsd: 100,
-    };
-    mockCreateManyProducts.mockResolvedValue([]);
-    mockCreateManyMovements.mockResolvedValue([]);
-    const { result } = renderSubmitBatch([newItem, existingItem, itemWithPrice]);
-
-    await act(() => result.current.submitPendingBatchItems());
-
-    expect(mockCreateManyProducts).toHaveBeenCalledWith(BUSINESS_ID, [
-      { code: "SHO-01", description: "Zapatos Nike", price_usd: 120, stock: 5 },
-    ]);
-    expect(mockCreateManyMovements).toHaveBeenCalledWith(BUSINESS_ID, [
-      {
-        product_id: "prod-1",
-        quantity: 3,
-        type: "entry",
-        user_id: "user-123",
-        stock_before: 10,
-        price_usd: 100,
-      },
-      {
-        product_id: "prod-2",
-        quantity: 3,
-        type: "entry",
-        user_id: "user-123",
-        stock_before: 10,
-        price_usd: 150,
-      },
-    ]);
-    expect(clearPendingBatchItems).toHaveBeenCalled();
-    expect(onSuccess).toHaveBeenCalled();
+  it("una respuesta tardía solo invalida las consultas de origen y deja abierto el nuevo borrador", async () => {
+    const confirm = vi.spyOn(productsService, "confirmEntry").mockResolvedValue(receipt);
+    const { result, client, onSuccess, unmount } = renderSubmitBatch([existingItem]);
+    const keys = (businessId: string) => [
+      productKeys.entry(businessId),
+      productKeys.list(businessId),
+      productKeys.history(businessId, "prod-1", null),
+      movementKeys.list(businessId),
+      dashboardKeys.dailyMetrics(businessId),
+    ];
+    for (const key of [...keys(BUSINESS_ID), ...keys("other")]) client.setQueryData(key, []);
+    await act(async () => {
+      const pending = result.current.submitPendingBatchItems();
+      unmount();
+      useBusinessStore.setState({ activeBusinessId: "other" });
+      await pending;
+    });
+    expect(confirm.mock.calls[0][0].businessId).toBe(BUSINESS_ID);
+    for (const key of keys(BUSINESS_ID)) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    for (const key of keys("other")) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 });

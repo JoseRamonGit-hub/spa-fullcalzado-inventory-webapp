@@ -19,6 +19,12 @@ CREATE SCHEMA IF NOT EXISTS "api";
 ALTER SCHEMA "api" OWNER TO "postgres";
 
 
+CREATE SCHEMA IF NOT EXISTS "inventory";
+
+
+ALTER SCHEMA "inventory" OWNER TO "postgres";
+
+
 CREATE SCHEMA IF NOT EXISTS "private";
 
 
@@ -107,6 +113,143 @@ CREATE TYPE "public"."roles" AS ENUM (
 
 
 ALTER TYPE "public"."roles" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "lines" "jsonb")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select * from inventory.confirm_entry(p_business_id, p_request_id, p_lines);
+$$;
+
+
+ALTER FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
+
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "inventory"."entries" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "requested_lines" "jsonb" NOT NULL
+);
+
+
+ALTER TABLE "inventory"."entries" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."apply_entry_line"("p_entry" "inventory"."entries", "p_number" integer, "p_line" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_product_id uuid;
+  v_movement_id uuid;
+begin
+  if jsonb_typeof(p_line->'quantity') is distinct from 'number'
+     or p_line->>'quantity' !~ '^[1-9][0-9]*$' then
+    raise exception 'La cantidad debe ser un entero positivo.';
+  end if;
+
+  if p_line ? 'product_id' then
+    if p_line - 'product_id' - 'quantity' <> '{}' or p_line->>'product_id' is null then
+      raise exception 'La reposición solo admite el Producto y la cantidad.';
+    end if;
+    v_product_id := (p_line->>'product_id')::uuid;
+  else
+    if jsonb_typeof(p_line->'code') is distinct from 'string' or btrim(p_line->>'code') = ''
+       or jsonb_typeof(p_line->'description') is distinct from 'string' or btrim(p_line->>'description') = ''
+       or jsonb_typeof(p_line->'price_usd') is distinct from 'number' or (p_line->>'price_usd')::numeric < 0 then
+      raise exception 'Revisa el código, la descripción y el precio del Producto nuevo.';
+    end if;
+
+    insert into public.products (business_id, code, description, price_usd, stock)
+    values (p_entry.business_id, btrim(p_line->>'code'), btrim(p_line->>'description'),
+            (p_line->>'price_usd')::numeric, 0)
+    on conflict (business_id, code) do nothing
+    returning id into v_product_id;
+    if not found then
+      raise exception 'El código % ya existe.', btrim(p_line->>'code');
+    end if;
+  end if;
+
+  -- The existing entry movement trigger locks the product and applies the stock change.
+  insert into public.inventory_movements (business_id, product_id, type, quantity, user_id)
+  values (p_entry.business_id, v_product_id, 'entry', (p_line->>'quantity')::integer, p_entry.user_id)
+  returning id into v_movement_id;
+
+  insert into inventory.entry_lines (business_id, entry_id, line_number, movement_id, code, description)
+  select p_entry.business_id, p_entry.id, p_number, v_movement_id, p.code, p.description
+  from public.products p where p.business_id = p_entry.business_id and p.id = v_product_id;
+exception
+  when raise_exception then
+    raise exception 'Renglón %: %', p_number, sqlerrm;
+  when data_exception then
+    raise exception 'Renglón %: Revisa el formato y los límites de los datos.', p_number;
+end;
+$_$;
+
+
+ALTER FUNCTION "inventory"."apply_entry_line"("p_entry" "inventory"."entries", "p_number" integer, "p_line" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "lines" "jsonb")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := auth.uid();
+  v_entry inventory.entries%rowtype;
+  v_line jsonb;
+  v_number integer;
+begin
+  perform private.require_business_permission(p_business_id, 'operations.use');
+  if p_request_id is null then
+    raise exception 'Falta la clave de confirmación de la Entrada.';
+  end if;
+
+  if jsonb_typeof(p_lines) is distinct from 'array' or p_lines = '[]'::jsonb then
+    raise exception 'La Entrada debe tener al menos un renglón.';
+  end if;
+
+  insert into inventory.entries (business_id, user_id, request_id, requested_lines)
+  values (p_business_id, v_actor, p_request_id, p_lines)
+  on conflict on constraint entry_request do nothing
+  returning * into v_entry;
+
+  if not found then
+    select e.* into strict v_entry from inventory.entries e
+    where e.business_id = p_business_id and e.user_id = v_actor and e.request_id = p_request_id;
+    if v_entry.requested_lines is distinct from p_lines then
+      raise exception 'La clave de confirmación ya se usó con otra Entrada.';
+    end if;
+  else
+    for v_line, v_number in
+      select value, ordinality from jsonb_array_elements(p_lines) with ordinality
+    loop
+      perform inventory.apply_entry_line(v_entry, v_number, v_line);
+    end loop;
+  end if;
+
+  return query
+    select v_entry.id, p_business_id, v_actor, v_entry.created_at,
+      jsonb_agg(jsonb_build_object(
+        'movement_id', m.id, 'product_id', m.product_id, 'quantity', m.quantity,
+        'code', l.code, 'description', l.description, 'price_usd', m.price_usd
+      ) order by l.line_number)
+    from inventory.entry_lines l
+    join public.inventory_movements m on m.business_id = l.business_id and m.id = l.movement_id
+    where l.business_id = p_business_id and l.entry_id = v_entry.id;
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."accessible_business_ids"() RETURNS "uuid"[]
@@ -384,10 +527,6 @@ $$;
 
 
 ALTER FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") OWNER TO "postgres";
-
-SET default_tablespace = '';
-
-SET default_table_access_method = "heap";
 
 
 CREATE TABLE IF NOT EXISTS "public"."users" (
@@ -4771,6 +4910,19 @@ CREATE OR REPLACE VIEW "api"."entry_products" WITH ("security_invoker"='true') A
 ALTER VIEW "api"."entry_products" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "inventory"."entry_lines" (
+    "business_id" "uuid" NOT NULL,
+    "entry_id" "uuid" NOT NULL,
+    "line_number" integer NOT NULL,
+    "movement_id" "uuid" NOT NULL,
+    "code" "text" NOT NULL,
+    "description" "text" NOT NULL
+);
+
+
+ALTER TABLE "inventory"."entry_lines" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "private"."cashea_historical_groups" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "business_id" "uuid" NOT NULL,
@@ -5157,6 +5309,31 @@ CREATE TABLE IF NOT EXISTS "public"."user_business_access" (
 ALTER TABLE "public"."user_business_access" OWNER TO "postgres";
 
 
+ALTER TABLE ONLY "inventory"."entries"
+    ADD CONSTRAINT "entries_business_id_id_key" UNIQUE ("business_id", "id");
+
+
+
+ALTER TABLE ONLY "inventory"."entries"
+    ADD CONSTRAINT "entries_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "inventory"."entry_lines"
+    ADD CONSTRAINT "entry_lines_movement_id_key" UNIQUE ("movement_id");
+
+
+
+ALTER TABLE ONLY "inventory"."entry_lines"
+    ADD CONSTRAINT "entry_lines_pkey" PRIMARY KEY ("business_id", "entry_id", "line_number");
+
+
+
+ALTER TABLE ONLY "inventory"."entries"
+    ADD CONSTRAINT "entry_request" UNIQUE ("business_id", "user_id", "request_id");
+
+
+
 ALTER TABLE ONLY "private"."cashea_historical_groups"
     ADD CONSTRAINT "cashea_historical_groups_business_id_sale_date_source_sha25_key" UNIQUE ("business_id", "sale_date", "source_sha256");
 
@@ -5229,6 +5406,11 @@ ALTER TABLE ONLY "public"."cashea_orders"
 
 ALTER TABLE ONLY "public"."exchange_rates"
     ADD CONSTRAINT "exchange_rates_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."inventory_movements"
+    ADD CONSTRAINT "inventory_movements_business_id_id_key" UNIQUE ("business_id", "id");
 
 
 
@@ -5509,6 +5691,26 @@ CREATE OR REPLACE TRIGGER "remember_cashea_order_deposit" AFTER UPDATE ON "publi
 
 
 
+ALTER TABLE ONLY "inventory"."entries"
+    ADD CONSTRAINT "entries_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id");
+
+
+
+ALTER TABLE ONLY "inventory"."entries"
+    ADD CONSTRAINT "entries_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id");
+
+
+
+ALTER TABLE ONLY "inventory"."entry_lines"
+    ADD CONSTRAINT "entry_lines_business_id_entry_id_fkey" FOREIGN KEY ("business_id", "entry_id") REFERENCES "inventory"."entries"("business_id", "id");
+
+
+
+ALTER TABLE ONLY "inventory"."entry_lines"
+    ADD CONSTRAINT "entry_lines_business_id_movement_id_fkey" FOREIGN KEY ("business_id", "movement_id") REFERENCES "public"."inventory_movements"("business_id", "id");
+
+
+
 ALTER TABLE ONLY "private"."cashea_historical_groups"
     ADD CONSTRAINT "cashea_historical_groups_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id");
 
@@ -5749,6 +5951,12 @@ ALTER TABLE ONLY "public"."users"
 
 
 
+ALTER TABLE "inventory"."entries" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "inventory"."entry_lines" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "private"."cashea_historical_groups" ENABLE ROW LEVEL SECURITY;
 
 
@@ -5891,6 +6099,10 @@ GRANT USAGE ON SCHEMA "api" TO "authenticated";
 
 
 
+GRANT USAGE ON SCHEMA "inventory" TO "authenticated";
+
+
+
 GRANT USAGE ON SCHEMA "private" TO "authenticated";
 GRANT USAGE ON SCHEMA "private" TO "service_role";
 
@@ -5900,6 +6112,20 @@ GRANT USAGE ON SCHEMA "public" TO "postgres";
 GRANT USAGE ON SCHEMA "public" TO "anon";
 GRANT USAGE ON SCHEMA "public" TO "authenticated";
 GRANT USAGE ON SCHEMA "public" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."apply_entry_line"("p_entry" "inventory"."entries", "p_number" integer, "p_line" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") TO "authenticated";
 
 
 

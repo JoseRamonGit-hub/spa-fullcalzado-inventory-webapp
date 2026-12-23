@@ -1,5 +1,5 @@
 import type { User } from "./core";
-import type { Database, Tables, TablesInsert, TablesUpdate } from "./supabase";
+import type { Database, Tables, TablesUpdate } from "./supabase";
 
 export type Product = Tables<"products">;
 type EntryProductRow = Omit<Tables<{ schema: "api" }, "entry_products">, "business_id" | "created_at">;
@@ -11,11 +11,14 @@ export type InventoryProduct = Product & {
 };
 export type InventoryMovement = Tables<"inventory_movements">;
 
-export type ProductInsert = TablesInsert<"products">;
-export type InventoryMovementInsert = TablesInsert<"inventory_movements">;
-
-export type ProductCreateInput = Omit<ProductInsert, "business_id">;
-export type InventoryMovementCreateInput = Omit<InventoryMovementInsert, "business_id">;
+export type ConfirmInventoryEntry = {
+  businessId: string;
+  requestId: string;
+  lines: (
+    | { product_id: string; quantity: number }
+    | { code: string; description: string; price_usd: number; quantity: number }
+  )[];
+};
 
 export type ProductUpdate = TablesUpdate<"products">;
 export type InventoryMovementUpdate = TablesUpdate<"inventory_movements">;

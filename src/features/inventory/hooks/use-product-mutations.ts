@@ -2,19 +2,20 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { productsService } from "@/services/products-service";
 import { productKeys } from "./use-product-queries";
 import { movementKeys } from "@/features/movements";
-import type { AdjustProductStockPayload, ProductCreateInput, UpdateProductCatalogPayload } from "@/types";
+import type { AdjustProductStockPayload, UpdateProductCatalogPayload } from "@/types";
 import { activeBusinessMutationOptions } from "@/features/business";
 import { dashboardKeys } from "@/features/dashboard";
 
-export function useCreateManyProducts() {
+export function useConfirmInventoryEntry() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    ...activeBusinessMutationOptions((businessId, payload: ProductCreateInput[]) =>
-      productsService.createMany(businessId, payload),
-    ),
-    onSuccess: (_, __, { businessId }) => {
-      queryClient.invalidateQueries({ queryKey: productKeys.lists(businessId) });
+    mutationFn: productsService.confirmEntry,
+    onError: (_, { businessId }) => {
+      queryClient.invalidateQueries({ queryKey: productKeys.entry(businessId) });
+    },
+    onSuccess: (_, { businessId }) => {
+      queryClient.invalidateQueries({ queryKey: productKeys.business(businessId) });
       queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
       queryClient.invalidateQueries({ queryKey: dashboardKeys.business(businessId) });
     },

@@ -50,6 +50,17 @@ WHERE business_id IN (
   '10000000-0000-0000-0000-000000000002'
 );
 
+WITH seeded_lines AS (
+  DELETE FROM inventory.entry_lines
+  WHERE entry_id IN (SELECT id FROM inventory.entries WHERE user_id IN (SELECT id FROM seed_actor_ids))
+  RETURNING movement_id
+)
+DELETE FROM public.inventory_movements
+WHERE id IN (SELECT movement_id FROM seeded_lines);
+
+DELETE FROM inventory.entries
+WHERE user_id IN (SELECT id FROM seed_actor_ids);
+
 DELETE FROM public.inventory_movements
 WHERE product_id IN (
   'b0000000-0000-0000-0000-000000000001',
