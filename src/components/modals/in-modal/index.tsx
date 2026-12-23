@@ -4,6 +4,7 @@ import { useBatch } from "./hooks/use-batch";
 import { useSubmitBatch } from "./hooks/use-submit-batch";
 import { UnifiedEntryForm } from "./components/unified-entry-form";
 import { ConfirmBatchDialog } from "./components/confirm-batch-dialog";
+import { EntryReceipt } from "./components/entry-receipt";
 import { BatchSummaryFooter } from "./components/batch-summary-footer";
 import { useModalKeyboardShortcuts } from "@/components/modals/shared/use-modal-keyboard-shortcuts";
 import { PendingBatchPanel } from "./components/pending-batch-panel";
@@ -19,19 +20,15 @@ export function InModal({ isOpen, onOpenChange }: InModalProps) {
 
   const { pendingBatchItems, addPendingBatchItem, removePendingBatchItem, clearPendingBatchItems } = useBatch();
 
-  const handleSubmissionSuccess = () => {
-    setIsConfirmDialogOpen(false);
-    onOpenChange(false);
-  };
-
-  const { submitPendingBatchItems, isSubmissionPending } = useSubmitBatch({
+  const { submitPendingBatchItems, isSubmissionPending, receipt, submissionError, resetSubmission } = useSubmitBatch({
     pendingBatchItems,
     clearPendingBatchItems,
-    onSuccess: handleSubmissionSuccess,
+    onSuccess: () => setIsConfirmDialogOpen(false),
   });
 
   const handleModalOpenChange = (isCurrentlyOpen: boolean) => {
     if (!isCurrentlyOpen) {
+      resetSubmission();
       clearPendingBatchItems();
     }
     onOpenChange(isCurrentlyOpen);
@@ -48,6 +45,10 @@ export function InModal({ isOpen, onOpenChange }: InModalProps) {
   ];
 
   useModalKeyboardShortcuts({ enabled: isOpen, shortcuts: keyboardShortcuts });
+
+  if (receipt) {
+    return <EntryReceipt receipt={receipt} isOpen={isOpen} onOpenChange={handleModalOpenChange} />;
+  }
 
   return (
     <>
@@ -67,12 +68,26 @@ export function InModal({ isOpen, onOpenChange }: InModalProps) {
         }
       >
         <section className="flex flex-col gap-3 md:gap-4">
-          <UnifiedEntryForm pendingBatchItems={pendingBatchItems} onAddPendingBatchItem={addPendingBatchItem} />
+          <UnifiedEntryForm
+            pendingBatchItems={pendingBatchItems}
+            onAddPendingBatchItem={(item) => {
+              resetSubmission();
+              addPendingBatchItem(item);
+            }}
+          />
 
+          {!isConfirmDialogOpen && submissionError && (
+            <p role="alert" className="text-destructive text-xs">
+              {submissionError}
+            </p>
+          )}
           <div className="grid min-h-0 gap-3 md:grid-cols-[minmax(0,1fr)_17rem]">
             <PendingBatchPanel
               pendingBatchItems={pendingBatchItems}
-              onRemovePendingBatchItem={removePendingBatchItem}
+              onRemovePendingBatchItem={(id) => {
+                resetSubmission();
+                removePendingBatchItem(id);
+              }}
             />
             <BatchSummaryBlock pendingBatchItems={pendingBatchItems} />
           </div>

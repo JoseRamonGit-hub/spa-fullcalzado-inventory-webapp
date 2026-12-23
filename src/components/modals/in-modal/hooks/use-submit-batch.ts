@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { toast } from "sonner";
+import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { useConfirmInventoryEntry } from "@/features/inventory";
 import { useCan } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
@@ -34,12 +34,8 @@ export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSu
         ),
       },
       {
-        onSuccess: (entry) => {
+        onSuccess: () => {
           pendingEntryRequest.current = null;
-          toast.success(
-            `Entrada registrada · ${pendingBatchItems.length} ${pendingBatchItems.length === 1 ? "producto" : "productos"}`,
-            { description: entry.entry_id },
-          );
           clearPendingBatchItems();
           onSuccess();
         },
@@ -47,5 +43,11 @@ export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSu
     );
   };
 
-  return { submitPendingBatchItems, isSubmissionPending: confirmEntryMutation.isPending };
+  return {
+    submitPendingBatchItems,
+    isSubmissionPending: confirmEntryMutation.isPending,
+    receipt: confirmEntryMutation.data,
+    submissionError: getBusinessRuleErrorMessage(confirmEntryMutation.error, ""),
+    resetSubmission: confirmEntryMutation.reset,
+  };
 }

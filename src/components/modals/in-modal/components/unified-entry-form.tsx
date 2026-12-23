@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Plus, Pencil, Lock, LockOpen } from "lucide-react";
 import { useAppForm } from "@/hooks/form";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +8,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { ProductSearchResult } from "@/components/product-search/types";
 import { useEntryProducts } from "@/features/inventory";
+import { useCan } from "@/features/auth";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
 
 const REQUIRED = "Requerido";
@@ -37,9 +38,11 @@ const EMPTY_ENTRY_DRAFT: UnifiedEntryDraft = {
 
 export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: UnifiedEntryFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
+  const canEditExistingProduct = useCan("products.manage");
   const { data: products } = useEntryProducts();
   const [selectedProduct, setSelectedProduct] = useState<ProductSearchResult | null>(null);
   const [searchText, setSearchText] = useState("");
+  const [isUnlocked, setIsUnlocked] = useState(false);
   const [formResetKey, setFormResetKey] = useState(0);
 
   const isExistingMode = selectedProduct !== null;
@@ -63,6 +66,15 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
         const product = products?.find(({ id }) => id === value.selectedProductId);
         if (!product) return;
 
+        const description = value.description.trim();
+        const preview =
+          canEditExistingProduct &&
+          isUnlocked &&
+          value.priceUsd !== null &&
+          (description !== product.description || value.priceUsd !== product.price_usd)
+            ? { description, priceUsd: value.priceUsd }
+            : undefined;
+
         const item: ExistingBatchItem = {
           tempId: crypto.randomUUID(),
           kind: "existing",
@@ -72,6 +84,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
           addedQuantity: value.quantityOrInitialStock,
           currentStock: product.stock,
           currentPriceUsd: product.price_usd,
+          preview,
         };
         onAddPendingBatchItem(item);
       } else {
@@ -96,6 +109,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
       form.reset();
       setSelectedProduct(null);
       setSearchText("");
+      setIsUnlocked(false);
       setFormResetKey((k) => k + 1);
 
       requestAnimationFrame(() => {
@@ -123,6 +137,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
     setSearchText("");
     form.setFieldValue("description", product.description);
     form.setFieldValue("priceUsd", product.price_usd);
+    setIsUnlocked(false);
 
     focusField("quantityOrInitialStock");
   };
@@ -132,6 +147,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
     setSearchText("");
     form.setFieldValue("description", "");
     form.setFieldValue("priceUsd", null);
+    setIsUnlocked(false);
   };
 
   const handleFormSubmit = (event: React.FormEvent) => {
@@ -139,6 +155,8 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
     event.stopPropagation();
     form.handleSubmit();
   };
+
+  const isFieldLocked = isExistingMode && (!canEditExistingProduct || !isUnlocked);
 
   return (
     <form ref={formRef} onSubmit={handleFormSubmit}>
@@ -176,7 +194,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
             name="description"
             validators={{
               onChange: ({ value }) => {
-                if (isExistingMode) return undefined;
+                if (isFieldLocked) return undefined;
                 return !value.trim() ? REQUIRED : undefined;
               },
             }}
@@ -186,8 +204,8 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
                 label="Descripción"
                 compact
                 placeholder="Zapato deportivo negro T42"
-                required={!isExistingMode}
-                disabled={isExistingMode}
+                required={!isFieldLocked}
+                disabled={isFieldLocked}
                 className="h-8 text-sm"
                 autoComplete="off"
               />
@@ -200,7 +218,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
             name="priceUsd"
             validators={{
               onChange: ({ value }) => {
-                if (isExistingMode) return undefined;
+                if (isFieldLocked) return undefined;
                 if (value === null) return REQUIRED;
                 if (value < MIN_PRICE) return INVALID;
                 return undefined;
@@ -213,8 +231,8 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
                 compact
                 decimalScale={2}
                 placeholder="0.00"
-                required={!isExistingMode}
-                disabled={isExistingMode}
+                required={!isFieldLocked}
+                disabled={isFieldLocked}
                 className="h-8 text-sm"
               />
             )}
@@ -247,6 +265,57 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
         </div>
 
         <div className="col-span-2 flex items-end gap-2 md:col-span-1">
+          {isExistingMode && canEditExistingProduct && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={isUnlocked ? "secondary" : "outline"}
+                  size="icon"
+                  className="size-8 shrink-0 max-sm:h-9 max-sm:w-auto max-sm:flex-1 max-sm:gap-1.5 max-sm:px-3"
+                  onClick={() => setIsUnlocked((prev) => !prev)}
+                  aria-label={isUnlocked ? "Bloquear datos del producto" : "Editar datos del producto"}
+                >
+                  {isUnlocked ? (
+                    <LockOpen className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <>
+                      <Pencil className="size-3.5 sm:hidden" aria-hidden="true" />
+                      <Lock className="hidden size-3.5 sm:block" aria-hidden="true" />
+                    </>
+                  )}
+                  <span className="text-xs sm:hidden">{isUnlocked ? "Bloquear" : "Editar"}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={4} className="hidden md:block">
+                {isUnlocked ? "Bloquear" : "Editar datos"}
+              </TooltipContent>
+            </Tooltip>
+          )}
+
+          {isExistingMode && !canEditExistingProduct && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="max-sm:flex-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-8 shrink-0 max-sm:h-9 max-sm:w-full max-sm:gap-1.5 max-sm:px-3"
+                    disabled
+                    aria-label="Solo administradores pueden editar datos del producto"
+                  >
+                    <Lock className="size-3.5" aria-hidden="true" />
+                    <span className="text-xs sm:hidden">Bloqueado</span>
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={4} className="hidden md:block">
+                Solo admin puede editar descripción o precio
+              </TooltipContent>
+            </Tooltip>
+          )}
+
           <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
             {([canSubmit, isSubmitting]) => (
               <Tooltip>
@@ -271,6 +340,11 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
           </form.Subscribe>
         </div>
       </fieldset>
+      {isExistingMode && !isFieldLocked && (
+        <p className="text-muted-foreground mt-2 text-xs">
+          Vista previa del lote. La reposición conserva el precio y la descripción del catálogo.
+        </p>
+      )}
     </form>
   );
 }

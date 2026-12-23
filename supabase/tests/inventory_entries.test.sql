@@ -99,6 +99,8 @@ select throws_ok(
 )
 from receipt cross join (values
   ('{"code":"ENTRY-1","description":"Duplicado","quantity":2,"price_usd":10}'::jsonb, 'El código ENTRY-1 ya existe.'),
+  ('{"code":"ENTRY-6","description":"Extra","quantity":1,"price_usd":10,"active":false}', 'El Producto nuevo contiene campos no admitidos.'),
+  ('{"code":"ENTRY-6","description":"Precisión","quantity":1,"price_usd":10.555}', 'El precio admite hasta dos decimales.'),
   ('{"product_id":"13700000-0000-0000-0000-000000000001","quantity":2}', 'No se puede agregar existencia a un producto inactivo'),
   ('{"product_id":"13700000-0000-0000-0000-000000000003","quantity":2}', 'Producto inexistente o perteneciente a otro negocio'),
   ('{"product_id":"13700000-0000-0000-0000-000000000001","quantity":0}', 'La cantidad debe ser un entero positivo.')

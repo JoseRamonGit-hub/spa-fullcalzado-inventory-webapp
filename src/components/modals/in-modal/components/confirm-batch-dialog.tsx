@@ -35,6 +35,7 @@ export function ConfirmBatchDialog({
   isSubmissionPending,
   onConfirmSubmit,
 }: ConfirmBatchDialogProps) {
+  const hasPreview = pendingBatchItems.some((item) => item.kind === "existing" && item.preview);
   const isMultipleProducts = pendingBatchItems.length !== 1;
   const productLabel = pendingBatchItems.length === 1 ? "producto" : "productos";
 
@@ -53,6 +54,11 @@ export function ConfirmBatchDialog({
       onConfirmSubmit={onConfirmSubmit}
       contentClassName="data-[size=default]:sm:max-w-2xl"
     >
+      {hasPreview && (
+        <p className="text-muted-foreground text-xs">
+          Solo se sumarán las unidades. Los cambios de la vista previa no se guardarán en el catálogo.
+        </p>
+      )}
       <ConfirmDialogTableSection className="bg-card border-border/80 sm:max-h-64">
         <ConfirmDialogLineTable
           header={

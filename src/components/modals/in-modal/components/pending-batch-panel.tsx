@@ -43,6 +43,14 @@ function BatchPrice({ item }: { item: BatchItem }) {
     return <p className="data-value text-muted-foreground text-xs">{formatCurrencyUSD(item.priceUsd)}</p>;
   }
 
+  if (item.preview) {
+    return (
+      <p className="data-value text-xs">
+        <span className="text-muted-foreground">{formatCurrencyUSD(item.currentPriceUsd)}</span> →{" "}
+        {formatCurrencyUSD(item.preview.priceUsd)}
+      </p>
+    );
+  }
   return <p className="text-muted-foreground text-xs">Precio sin cambio</p>;
 }
 
@@ -70,7 +78,7 @@ export function PendingBatchPanel({ pendingBatchItems, onRemovePendingBatchItem 
           <Table density="compact" className="min-w-[40rem]" scrollAreaLabel="Productos del lote de carga">
             <TableHeader className="bg-muted/20 sticky top-0 z-10">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-20">Acción</TableHead>
+                <TableHead className="w-28">Acción</TableHead>
                 <TableHead>Código</TableHead>
                 <TableHead>Descripción</TableHead>
                 <TableHead className="w-28 text-right">Cantidad</TableHead>
@@ -81,16 +89,21 @@ export function PendingBatchPanel({ pendingBatchItems, onRemovePendingBatchItem 
               </TableRow>
             </TableHeader>
             <TableBody>
-              {pendingBatchItems.map((item) => (
+              {pendingBatchItems.map((item, index) => (
                 <TableRow key={item.tempId} className="hover:bg-muted/25">
                   <TableCell>
+                    <span className="tabular-value text-muted-foreground mr-1">{index + 1}.</span>
                     <BatchActionBadge item={item} />
                   </TableCell>
                   <TableCell>
                     <span className="product-code uppercase">{item.code}</span>
                   </TableCell>
                   <TableCell className="max-w-72">
-                    <OverflowTooltip className="font-medium">{item.description}</OverflowTooltip>
+                    <OverflowTooltip className="font-medium">
+                      {item.kind === "existing" && item.preview
+                        ? `Vista previa · ${item.preview.description}`
+                        : item.description}
+                    </OverflowTooltip>
                   </TableCell>
                   <TableCell className="text-right">
                     <BatchQuantity item={item} />

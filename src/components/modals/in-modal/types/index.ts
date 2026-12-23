@@ -16,6 +16,7 @@ export type ExistingBatchItem = {
   addedQuantity: number;
   currentStock: number;
   currentPriceUsd: number;
+  preview?: { description: string; priceUsd: number };
 };
 
 export type BatchItem = NewBatchItem | ExistingBatchItem;

@@ -61,16 +61,16 @@ for (const businessId of [fullCalzado, estilos]) {
 }
 assert.equal(ids.size, 2, "The same code must identify distinct products in different businesses");
 
-async function confirmEntry(token, requestId, lines, expectedStatus = 200) {
+async function confirmEntry(token, requestId, lines, expectedStatus = 200, businessId = fullCalzado) {
   const response = await fetch(`${API_URL}/rest/v1/rpc/confirm_inventory_entry`, {
     method: "POST",
     headers: {
       ...headers,
-      Authorization: `Bearer ${token}`,
+      ...(token && { Authorization: `Bearer ${token}` }),
       "Content-Type": "application/json",
       "Content-Profile": "api",
     },
-    body: JSON.stringify({ p_business_id: fullCalzado, p_request_id: requestId, p_lines: lines }),
+    body: JSON.stringify({ p_business_id: businessId, p_request_id: requestId, p_lines: lines }),
   });
   const data = await response.json();
   assert.equal(response.status, expectedStatus, JSON.stringify(data));
@@ -80,7 +80,9 @@ async function confirmEntry(token, requestId, lines, expectedStatus = 200) {
 const requestId = crypto.randomUUID();
 const code = `TEST-${requestId.slice(0, 12)}`;
 const initial = [{ code, description: "Recepción de prueba", price_usd: 12.5, quantity: 1 }];
+await confirmEntry(null, requestId, initial, 401);
 await confirmEntry(inactive, requestId, initial, 400);
+await confirmEntry(operator, requestId, initial, 400, estilos);
 const [[receipt], replay] = await Promise.all([
   confirmEntry(operator, requestId, initial),
   confirmEntry(operator, requestId, initial),
@@ -88,6 +90,32 @@ const [[receipt], replay] = await Promise.all([
 assert.deepEqual(replay, [receipt]);
 const productId = receipt.lines[0].product_id;
 const restock = [{ product_id: productId, quantity: 2 }];
+const mixedCode = `MIX-${requestId.slice(0, 12)}`;
+const mixed = [...restock, { ...initial[0], code: mixedCode }];
+const mixedRequestId = crypto.randomUUID();
+const conflict = await confirmEntry(operator, mixedRequestId, [...mixed, initial[0]], 400);
+assert.match(conflict.message, /Renglón 3/);
+const afterConflict = await readProducts(operator, "api", fullCalzado);
+assert.equal(
+  afterConflict.some((item) => item.code === mixedCode),
+  false,
+);
+assert.equal(afterConflict.find((item) => item.id === productId).stock, 1);
+
+const [[mixedReceipt], mixedReplay] = await Promise.all([
+  confirmEntry(operator, mixedRequestId, mixed),
+  confirmEntry(operator, mixedRequestId, mixed),
+]);
+assert.deepEqual(mixedReplay, [mixedReceipt]);
+assert.deepEqual(
+  mixedReceipt.lines.map((line) => [line.code, line.quantity, line.price_usd]),
+  [
+    [code, 2, 12.5],
+    [mixedCode, 1, 12.5],
+  ],
+);
+await confirmEntry(operator, mixedRequestId, restock, 400);
+
 const nextRequestId = crypto.randomUUID();
 const [[second], [third], repeated] = await Promise.all([
   confirmEntry(operator, nextRequestId, restock),
@@ -97,7 +125,7 @@ const [[second], [third], repeated] = await Promise.all([
 assert.deepEqual(repeated, [second]);
 assert.notEqual(second.entry_id, third.entry_id);
 const product = (await readProducts(operator, "api", fullCalzado)).find(({ id }) => id === productId);
-assert.equal(product.stock, 5);
+assert.equal(product.stock, 7);
 
 const movements = await fetch(
   `${API_URL}/rest/v1/inventory_movements?business_id=eq.${fullCalzado}&product_id=eq.${productId}&select=id,stock_before,quantity&order=stock_before`,
@@ -111,9 +139,10 @@ assert.deepEqual(
     [0, 1],
     [1, 2],
     [3, 2],
+    [5, 2],
   ],
 );
 assert.deepEqual(
   new Set(history.map(({ id }) => id)),
-  new Set([receipt, second, third].map(({ lines }) => lines[0].movement_id)),
+  new Set([receipt, mixedReceipt, second, third].map(({ lines }) => lines[0].movement_id)),
 );

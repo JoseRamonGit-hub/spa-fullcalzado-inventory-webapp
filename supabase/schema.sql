@@ -168,6 +168,13 @@ begin
       raise exception 'Revisa el código, la descripción y el precio del Producto nuevo.';
     end if;
 
+    if p_line - array['code', 'description', 'quantity', 'price_usd'] <> '{}' then
+      raise exception 'El Producto nuevo contiene campos no admitidos.';
+    end if;
+    if (p_line->>'price_usd')::numeric <> round((p_line->>'price_usd')::numeric, 2) then
+      raise exception 'El precio admite hasta dos decimales.';
+    end if;
+
     insert into public.products (business_id, code, description, price_usd, stock)
     values (p_entry.business_id, btrim(p_line->>'code'), btrim(p_line->>'description'),
             (p_line->>'price_usd')::numeric, 0)
@@ -250,6 +257,69 @@ $$;
 
 
 ALTER FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."log_product_entry"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_quantity integer;
+begin
+  if pg_trigger_depth() > 1 or current_setting('app.suppress_log_entry', true) = 'true' then
+    return new;
+  end if;
+
+  perform private.require_business_permission(new.business_id, 'operations.use');
+  v_quantity := new.stock - case when tg_op = 'INSERT' then 0 else old.stock end;
+  if v_quantity > 0 then
+    insert into public.inventory_movements (business_id, product_id, type, quantity, user_id)
+    values (new.business_id, new.id, 'entry', v_quantity, auth.uid());
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."log_product_entry"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."sync_stock_on_entry_movement"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_product public.products%rowtype;
+begin
+  if new.type <> 'entry' then
+    return new;
+  end if;
+
+  select * into v_product from public.products
+  where business_id = new.business_id and id = new.product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto inexistente o perteneciente a otro negocio';
+  end if;
+
+  new.price_usd := coalesce(new.price_usd, v_product.price_usd);
+  if pg_trigger_depth() > 1 then
+    new.stock_before := v_product.stock - new.quantity;
+  else
+    if not v_product.active then
+      raise exception 'No se puede agregar existencia a un producto inactivo';
+    end if;
+    new.stock_before := v_product.stock;
+    update public.products set stock = stock + new.quantity, updated_at = now()
+    where business_id = new.business_id and id = new.product_id;
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."sync_stock_on_entry_movement"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."accessible_business_ids"() RETURNS "uuid"[]
@@ -2625,71 +2695,6 @@ $$;
 ALTER FUNCTION "private"."list_managed_users"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."log_product_entry"() RETURNS "trigger"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  v_actor uuid := (select auth.uid());
-  v_quantity integer;
-begin
-  if current_setting('app.suppress_log_entry', true) = 'true' then
-    return new;
-  end if;
-
-  if pg_trigger_depth() > 1 then
-    return new;
-  end if;
-
-  if v_actor is null then
-    raise exception 'Usuario no autenticado para registrar la entrada';
-  end if;
-
-  if not private.can_write_business(new.business_id) then
-    raise exception 'Negocio inexistente, inactivo o no autorizado';
-  end if;
-
-  if tg_op = 'INSERT' then
-    v_quantity := new.stock;
-  else
-    v_quantity := new.stock - old.stock;
-  end if;
-
-  if v_quantity > 0 then
-    insert into public.inventory_movements (
-      business_id,
-      type,
-      product_id,
-      quantity,
-      user_id,
-      date,
-      time,
-      created_at,
-      stock_before,
-      price_usd
-    )
-    values (
-      new.business_id,
-      'entry',
-      new.id,
-      v_quantity,
-      v_actor,
-      (now() at time zone 'America/Caracas')::date,
-      (now() at time zone 'America/Caracas')::time,
-      now(),
-      case when tg_op = 'INSERT' then 0 else old.stock end,
-      new.price_usd
-    );
-  end if;
-
-  return new;
-end;
-$$;
-
-
-ALTER FUNCTION "private"."log_product_entry"() OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "private"."my_access"() RETURNS TABLE("profile" "public"."users", "permissions" "public"."app_permission"[], "business_ids" "uuid"[])
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -4016,55 +4021,6 @@ $$;
 
 
 ALTER FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "private"."sync_stock_on_entry_movement"() RETURNS "trigger"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  v_product public.products%rowtype;
-begin
-  if new.type <> 'entry' then
-    return new;
-  end if;
-
-  -- A movement emitted by log_product_entry already represents stock that is
-  -- present on the product; do not add it twice.
-  if pg_trigger_depth() > 1 then
-    return new;
-  end if;
-
-  select *
-  into v_product
-  from public.products
-  where business_id = new.business_id
-    and id = new.product_id
-  for update;
-
-  if not found then
-    raise exception 'Producto inexistente o perteneciente a otro negocio';
-  end if;
-
-  if not v_product.active then
-    raise exception 'No se puede agregar existencia a un producto inactivo';
-  end if;
-
-  new.stock_before := v_product.stock;
-  new.price_usd := coalesce(new.price_usd, v_product.price_usd);
-
-  update public.products
-  set stock = stock + new.quantity,
-      updated_at = now()
-  where business_id = new.business_id
-    and id = new.product_id;
-
-  return new;
-end;
-$$;
-
-
-ALTER FUNCTION "private"."sync_stock_on_entry_movement"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) RETURNS integer
@@ -5671,11 +5627,11 @@ CREATE OR REPLACE TRIGGER "check_historical_cashea_group" BEFORE INSERT OR UPDAT
 
 
 
-CREATE OR REPLACE TRIGGER "on_entry_movement_sync_stock" BEFORE INSERT ON "public"."inventory_movements" FOR EACH ROW EXECUTE FUNCTION "private"."sync_stock_on_entry_movement"();
+CREATE OR REPLACE TRIGGER "on_entry_movement_sync_stock" BEFORE INSERT ON "public"."inventory_movements" FOR EACH ROW EXECUTE FUNCTION "inventory"."sync_stock_on_entry_movement"();
 
 
 
-CREATE OR REPLACE TRIGGER "on_product_stock_entry" AFTER INSERT OR UPDATE OF "stock" ON "public"."products" FOR EACH ROW EXECUTE FUNCTION "private"."log_product_entry"();
+CREATE OR REPLACE TRIGGER "on_product_stock_entry" AFTER INSERT OR UPDATE OF "stock" ON "public"."products" FOR EACH ROW EXECUTE FUNCTION "inventory"."log_product_entry"();
 
 
 
@@ -6129,6 +6085,14 @@ GRANT ALL ON FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_req
 
 
 
+REVOKE ALL ON FUNCTION "inventory"."log_product_entry"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."sync_stock_on_entry_movement"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."accessible_business_ids"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "authenticated";
 GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "service_role";
@@ -6333,10 +6297,6 @@ GRANT ALL ON FUNCTION "private"."list_managed_users"() TO "authenticated";
 
 
 
-REVOKE ALL ON FUNCTION "private"."log_product_entry"() FROM PUBLIC;
-
-
-
 REVOKE ALL ON FUNCTION "private"."my_access"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."my_access"() TO "authenticated";
 
@@ -6411,10 +6371,6 @@ GRANT ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", 
 REVOKE ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
 GRANT ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "private"."sync_stock_on_entry_movement"() FROM PUBLIC;
 
 
 
