@@ -5,7 +5,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { CasheaOrderLinkBadge } from "@/features/cashea";
-import { MovementStockChange, MovementTypeBadge, getMovementSignedQuantity } from "@/features/movements";
+import {
+  EntryDetailButton,
+  MovementStockChange,
+  MovementTypeBadge,
+  getMovementSignedQuantity,
+} from "@/features/movements";
 import { cn } from "@/lib/utils";
 import type { ProductHistoryEvent } from "@/types";
 import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
@@ -73,6 +78,7 @@ export const productHistoryColumns = columnHelper.columns([
     cell: ({ row }) => (
       <div className="flex min-w-0 items-center gap-2">
         <MovementTypeBadge movement={row.original} labelBy="reason" />
+        {row.original.type === "entry" && <EntryDetailButton movement={row.original} />}
         {row.original.type === "edit" ? <EditContext event={row.original} /> : null}
         {row.original.cashea_order_id && row.original.cashea_order_number ? (
           <CasheaOrderLinkBadge

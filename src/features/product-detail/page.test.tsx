@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { inventoryMovementsService } from "@/services/inventory-movements-service";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ProductDetailPage } from "./page";
 import { useBusinessStore } from "@/features/business";
@@ -72,7 +74,8 @@ vi.mock("@/features/exchange-rates", async (importOriginal) => ({
 
 vi.mock("@/features/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/auth")>()),
-  useCan: (permission: string) => permission === "products.manage" && userRole === "admin",
+  useCan: (permission: string) =>
+    permission === "operations.use" || (permission === "products.manage" && userRole === "admin"),
 }));
 
 vi.mock("@/features/product-detail/hooks/use-product-history", () => ({
@@ -202,6 +205,49 @@ describe("ProductDetailPage", () => {
 
     expect(goBack).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith({ to: "/inventory" });
+  });
+
+  it("abre la Entrada completa desde una recepción del historial sin requerir permiso de edición", async () => {
+    userRole = "employee";
+    history = [historyEvent, { ...historyEvent, id: "entry-line", type: "entry", return_id: null }];
+    vi.spyOn(inventoryMovementsService, "getEntry").mockImplementation(async (businessId, movementId) => {
+      if (businessId !== "business-1" || movementId !== "entry-line") throw new Error("Recepción desconocida");
+      return {
+        business_id: businessId,
+        entry_id: "entry-1",
+        created_at: "2026-08-08T14:30:00Z",
+        author_name: "María Pérez",
+        lines: [
+          {
+            movement_id: movementId,
+            product_id: "product-1",
+            code: "FC-001",
+            description: "Bota",
+            quantity: 2,
+            price_usd: 25,
+          },
+          {
+            movement_id: "other-line",
+            product_id: "product-2",
+            code: "S1",
+            description: "Sandalia",
+            quantity: 1,
+            price_usd: 12,
+          },
+        ],
+      };
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ProductDetailPage />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Ver entrada/ }));
+    expect(await screen.findByText(/Entrada entry-1/)).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("FC-001");
+    expect(dialog).toHaveTextContent("Sandalia");
   });
 
   it("shows the recorded catalog change even after a later rename", () => {
