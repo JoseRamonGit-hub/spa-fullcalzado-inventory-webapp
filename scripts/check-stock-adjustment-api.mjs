@@ -11,19 +11,26 @@ assert.ifError(error);
 
 const api = client.schema("api");
 const businessId = "10000000-0000-0000-0000-000000000001";
-const requestId = crypto.randomUUID();
+const sharedRequestIdAcrossOperations = crypto.randomUUID();
 const { data: entry } = await api
   .rpc("confirm_inventory_entry", {
     p_business_id: businessId,
-    p_request_id: requestId,
-    p_lines: [{ code: `ADJ-${requestId.slice(0, 12)}`, description: "Conteo", quantity: 8, price_usd: 10 }],
+    p_request_id: sharedRequestIdAcrossOperations,
+    p_lines: [
+      {
+        code: `ADJ-${sharedRequestIdAcrossOperations.slice(0, 12)}`,
+        description: "Conteo",
+        quantity: 8,
+        price_usd: 10,
+      },
+    ],
   })
   .single()
   .throwOnError();
 const productId = entry.lines[0].product_id;
 const adjustment = {
   p_business_id: businessId,
-  p_request_id: requestId,
+  p_request_id: sharedRequestIdAcrossOperations,
   p_product_id: productId,
   p_expected_stock: 8,
   p_new_stock: 5,
@@ -34,7 +41,7 @@ const [first, repeated] = await Promise.all([confirm(), confirm()]);
 assert.deepEqual(repeated.data, first.data);
 assert.equal(first.data.quantity, -3);
 
-const [sale, count] = await Promise.all([
+const [sale, concurrentAdjustment] = await Promise.all([
   client
     .rpc("create_sale", {
       p_business_id: businessId,
@@ -51,7 +58,7 @@ const [sale, count] = await Promise.all([
     })
     .single(),
 ]);
-if (count.error) assert.equal(count.error.code, "40001");
+if (concurrentAdjustment.error) assert.equal(concurrentAdjustment.error.code, "40001");
 assert.deepEqual((await confirm()).data, first.data);
 
 const { data: history } = await api
@@ -60,7 +67,12 @@ const { data: history } = await api
 assert.equal(history[0].sale_id, sale.data);
 assert.deepEqual(
   history.map(({ type, stock_before, quantity }) => [type, stock_before, quantity]),
-  [["exit", count.error ? 5 : 4, 2], ...(count.error ? [] : [["edit", 5, -1]]), ["edit", 8, -3], ["entry", 0, 8]],
+  [
+    ["exit", concurrentAdjustment.error ? 5 : 4, 2],
+    ...(concurrentAdjustment.error ? [] : [["edit", 5, -1]]),
+    ["edit", 8, -3],
+    ["entry", 0, 8],
+  ],
 );
 const { data: product } = await api
   .from("entry_products")
@@ -69,4 +81,4 @@ const { data: product } = await api
   .eq("id", productId)
   .single()
   .throwOnError();
-assert.equal(product.stock, count.error ? 3 : 2);
+assert.equal(product.stock, concurrentAdjustment.error ? 3 : 2);

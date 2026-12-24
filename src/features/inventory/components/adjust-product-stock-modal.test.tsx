@@ -163,6 +163,24 @@ describe("AdjustProductStockModal", () => {
     expect(retry[0]).toEqual(first[0]);
   });
 
+  it("starts a fresh count when a different product replaces the one under review", async () => {
+    const { rerender } = renderModal();
+    fireEvent.change(screen.getByLabelText("Nuevo total"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revisar ajuste" }));
+    await screen.findByRole("button", { name: "Aplicar ajuste" });
+
+    rerender(
+      <AdjustProductStockModal
+        open
+        onOpenChange={vi.fn()}
+        product={{ ...product, id: "product-2", code: "FC-102", stock: 11 }}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Aplicar ajuste" })).not.toBeInTheDocument();
+    expect(screen.getByText("FC-102")).toBeInTheDocument();
+    expect(screen.getByLabelText("Nuevo total")).toHaveValue("11");
+  });
+
   it("disables review when the total remains unchanged", () => {
     renderModal();
 

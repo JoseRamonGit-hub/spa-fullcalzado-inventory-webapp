@@ -88,7 +88,8 @@ describe("product detail presentation", () => {
       { type: "edit", quantity: -1, stock_before: 5, created_at: "2026-11-03T13:10:00.946111Z" },
     ];
 
-    expect(buildStockSeries(events, 2).map((point) => point.stock)).toEqual([5, 4, 2, 2]);
+    const now = Date.parse("2026-11-03T15:00:00Z");
+    expect(buildStockSeries(events, 2, undefined, now).map((point) => point.stock)).toEqual([5, 4, 2, 2]);
   });
 
   it("orders same-timestamp return before exit so replacement stock never spikes backwards", () => {

@@ -212,7 +212,6 @@ export function ProductDetailPage() {
 
       {canManageProducts && productQuery.data && isAdjustStockOpen ? (
         <AdjustProductStockModal
-          key={productQuery.data.product.id}
           open={isAdjustStockOpen}
           onOpenChange={setIsAdjustStockOpen}
           product={productQuery.data.product}

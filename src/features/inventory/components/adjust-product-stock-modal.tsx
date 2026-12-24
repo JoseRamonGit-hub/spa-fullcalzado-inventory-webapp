@@ -72,7 +72,11 @@ function getStockChangeSurfaceClass(currentStock: number, nextStock: number) {
   return nextStock > currentStock ? "bg-success/10" : "bg-destructive/10";
 }
 
-export function AdjustProductStockModal({ open, onOpenChange, product: initialProduct }: AdjustProductStockModalProps) {
+export function AdjustProductStockModal(props: AdjustProductStockModalProps) {
+  return props.open ? <StockAdjustmentForm key={props.product.id} {...props} /> : null;
+}
+
+function StockAdjustmentForm({ open, onOpenChange, product: initialProduct }: AdjustProductStockModalProps) {
   const [product] = useState(initialProduct);
   const adjustStock = useAdjustProductStock();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -98,11 +102,6 @@ export function AdjustProductStockModal({ open, onOpenChange, product: initialPr
 
   const handleModalOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && adjustStock.isPending) return;
-    if (!nextOpen) {
-      form.reset();
-      setPendingAdjustment(null);
-      setConfirmOpen(false);
-    }
     onOpenChange(nextOpen);
   };
 
@@ -127,11 +126,7 @@ export function AdjustProductStockModal({ open, onOpenChange, product: initialPr
           p_reason: pendingAdjustment.reason,
         },
         {
-          onSuccess: () => {
-            setConfirmOpen(false);
-            setPendingAdjustment(null);
-            onOpenChange(false);
-          },
+          onSuccess: () => onOpenChange(false),
         },
       )
       .finally(() => {
@@ -140,8 +135,6 @@ export function AdjustProductStockModal({ open, onOpenChange, product: initialPr
 
     void promise.catch((error: unknown) => {
       if (error instanceof Error && error.message.startsWith("Las existencias cambiaron")) {
-        setConfirmOpen(false);
-        setPendingAdjustment(null);
         onOpenChange(false);
       }
     });
