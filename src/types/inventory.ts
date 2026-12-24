@@ -87,9 +87,4 @@ export type ProductHistoryRange = {
 export type UpdateProductCatalogPayload = Database["api"]["Functions"]["edit_product"]["Args"];
 export type SetProductActivePayload = Database["api"]["Functions"]["set_product_active"]["Args"];
 
-export type AdjustProductStockPayload = {
-  p_product_id: string;
-  p_expected_stock: number;
-  p_new_stock: number;
-  p_reason: string;
-};
+export type AdjustProductStockPayload = Database["api"]["Functions"]["adjust_product_stock"]["Args"];

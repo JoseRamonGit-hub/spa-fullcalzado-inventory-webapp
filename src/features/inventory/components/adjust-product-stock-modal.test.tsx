@@ -62,6 +62,7 @@ vi.mock("@/components/modals/shared/confirmation-modal", () => ({
     cancelLabel,
     children,
     onConfirm,
+    onOpenChange,
   }: {
     open: boolean;
     title: string;
@@ -70,12 +71,15 @@ vi.mock("@/components/modals/shared/confirmation-modal", () => ({
     cancelLabel?: string;
     children: React.ReactNode;
     onConfirm: () => void;
+    onOpenChange: (open: boolean) => void;
   }) =>
     open ? (
       <section aria-label={title}>
         <p>{description}</p>
         {children}
-        <button type="button">{cancelLabel ?? "Volver a editar"}</button>
+        <button type="button" onClick={() => onOpenChange(false)}>
+          {cancelLabel ?? "Volver a editar"}
+        </button>
         <button type="button" onClick={onConfirm}>
           {confirmLabel}
         </button>
@@ -130,6 +134,8 @@ describe("AdjustProductStockModal", () => {
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith(
         {
+          p_business_id: "business-1",
+          p_request_id: expect.any(String),
           p_product_id: "product-1",
           p_expected_stock: 8,
           p_new_stock: 10,
@@ -140,6 +146,23 @@ describe("AdjustProductStockModal", () => {
     );
   });
 
+  it("retries the reviewed count even when a refresh shows the accepted stock", async () => {
+    mutateAsync.mockRejectedValueOnce(new Error("Respuesta perdida"));
+    const { rerender } = renderModal();
+    fireEvent.change(screen.getByLabelText("Nuevo total"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revisar ajuste" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Aplicar ajuste" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+
+    rerender(<AdjustProductStockModal open onOpenChange={vi.fn()} product={{ ...product, stock: 3 }} />);
+    expect(screen.getByLabelText("Confirmar ajuste de existencias")).toHaveTextContent("de 8 a 3 (−5)");
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar ajuste" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+    const [first, retry] = mutateAsync.mock.calls;
+    expect(first[0].p_request_id).toEqual(expect.any(String));
+    expect(retry[0]).toEqual(first[0]);
+  });
+
   it("disables review when the total remains unchanged", () => {
     renderModal();
 
@@ -147,6 +170,22 @@ describe("AdjustProductStockModal", () => {
     expect(screen.getByText("Cambia el total para continuar.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Revisar ajuste" })).toBeDisabled();
     expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("uses a new confirmation when correcting the reason after a failed request", async () => {
+    mutateAsync.mockRejectedValueOnce(new Error("Respuesta perdida"));
+    renderModal();
+    fireEvent.change(screen.getByLabelText("Nuevo total"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revisar ajuste" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Aplicar ajuste" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Volver a editar" }));
+    fireEvent.change(screen.getByLabelText("Motivo (opcional)"), { target: { value: "Conteo de cierre" } });
+    fireEvent.click(screen.getByRole("button", { name: "Revisar ajuste" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Aplicar ajuste" }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2));
+    const [first, corrected] = mutateAsync.mock.calls;
+    expect(corrected[0].p_request_id).not.toBe(first[0].p_request_id);
   });
 
   it("allows an empty reason and records the database-compatible fallback", async () => {
@@ -167,6 +206,8 @@ describe("AdjustProductStockModal", () => {
     await waitFor(() =>
       expect(mutateAsync).toHaveBeenCalledWith(
         {
+          p_business_id: "business-1",
+          p_request_id: expect.any(String),
           p_product_id: "product-1",
           p_expected_stock: 8,
           p_new_stock: 7,

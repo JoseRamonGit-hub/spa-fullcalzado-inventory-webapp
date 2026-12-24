@@ -144,12 +144,10 @@ export const productsService = {
     if (error) throw toServiceError(error);
   },
 
-  adjustStock: async (businessId: string, payload: AdjustProductStockPayload): Promise<void> => {
-    const { error } = await supabase.rpc("adjust_product_stock", {
-      p_business_id: businessId,
-      ...payload,
-    });
+  adjustStock: async (payload: AdjustProductStockPayload) => {
+    const { data, error } = await supabase.schema("api").rpc("adjust_product_stock", payload).single();
     if (error) throw toServiceError(error);
+    return data;
   },
 
   toggleActive: async (payload: SetProductActivePayload): Promise<void> => {

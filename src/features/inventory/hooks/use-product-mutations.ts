@@ -2,10 +2,8 @@ import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-q
 import { productsService } from "@/services/products-service";
 import { productKeys } from "./use-product-queries";
 import { movementKeys } from "@/features/movements";
-import type { AdjustProductStockPayload } from "@/types";
 import { transactionKeys } from "@/features/transactions";
 import { returnKeys } from "@/features/returns";
-import { activeBusinessMutationOptions } from "@/features/business";
 import { dashboardKeys } from "@/features/dashboard";
 
 function invalidateCatalogReferences(queryClient: QueryClient, businessId: string) {
@@ -32,6 +30,13 @@ export function useConfirmInventoryEntry() {
   });
 }
 
+function invalidateProduct(queryClient: QueryClient, businessId: string, productId: string) {
+  queryClient.invalidateQueries({ queryKey: productKeys.lists(businessId) });
+  queryClient.invalidateQueries({ queryKey: productKeys.detail(businessId, productId) });
+  queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: dashboardKeys.business(businessId) });
+}
+
 function useCatalogMutation<Payload extends { p_business_id: string; p_product_id: string }>(
   mutationFn: (payload: Payload) => Promise<void>,
 ) {
@@ -40,10 +45,7 @@ function useCatalogMutation<Payload extends { p_business_id: string; p_product_i
   return useMutation({
     mutationFn,
     onSuccess: (_, { p_business_id: businessId, p_product_id: productId }) => {
-      queryClient.invalidateQueries({ queryKey: productKeys.lists(businessId) });
-      queryClient.invalidateQueries({ queryKey: productKeys.detail(businessId, productId) });
-      queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
-      queryClient.invalidateQueries({ queryKey: dashboardKeys.business(businessId) });
+      invalidateProduct(queryClient, businessId, productId);
       invalidateCatalogReferences(queryClient, businessId);
     },
   });
@@ -61,20 +63,9 @@ export function useAdjustProductStock() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    ...activeBusinessMutationOptions((businessId, payload: AdjustProductStockPayload) =>
-      productsService.adjustStock(businessId, payload),
-    ),
-    onSuccess: (_, payload, { businessId }) => {
-      queryClient.invalidateQueries({ queryKey: productKeys.lists(businessId) });
-      queryClient.invalidateQueries({ queryKey: productKeys.detail(businessId, payload.p_product_id) });
-      queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
-      queryClient.invalidateQueries({ queryKey: dashboardKeys.business(businessId) });
-    },
-    onError: (_, payload, context) => {
-      if (!context) return;
-      const { businessId } = context;
-      queryClient.invalidateQueries({ queryKey: productKeys.lists(businessId) });
-      queryClient.invalidateQueries({ queryKey: productKeys.detail(businessId, payload.p_product_id) });
+    mutationFn: productsService.adjustStock,
+    onSettled: (_data, _error, { p_business_id, p_product_id }) => {
+      invalidateProduct(queryClient, p_business_id, p_product_id);
     },
   });
 }

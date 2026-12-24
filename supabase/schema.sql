@@ -115,6 +115,19 @@ CREATE TYPE "public"."roles" AS ENUM (
 ALTER TYPE "public"."roles" OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS TABLE("movement_id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "stock_before" integer, "stock_after" integer, "quantity" integer, "reason" "text")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select m.id, m.business_id, m.product_id, m.user_id, m.created_at,
+    m.stock_before, m.stock_before + m.quantity, m.quantity, m.adjustment_reason
+  from inventory.adjust_product_stock($1, $2, $3, $4, $5, $6) m;
+$_$;
+
+
+ALTER FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "lines" "jsonb")
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -172,6 +185,130 @@ ALTER FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id"
 SET default_tablespace = '';
 
 SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."inventory_movements" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "type" "public"."movement_types" NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "quantity" integer NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "return_id" "uuid",
+    "stock_before" integer,
+    "price_usd" numeric(12,2),
+    "price_usd_before" numeric(12,2),
+    "description_before" "text",
+    "business_id" "uuid" NOT NULL,
+    "adjustment_reason" "text",
+    "sale_id" "uuid",
+    "code_before" "text",
+    "code_after" "text",
+    "description_after" "text",
+    CONSTRAINT "inventory_movements_adjustment_reason_length_check" CHECK ((("adjustment_reason" IS NULL) OR (("char_length"("btrim"("adjustment_reason")) >= 3) AND ("char_length"("btrim"("adjustment_reason")) <= 240)))),
+    CONSTRAINT "inventory_movements_adjustment_reason_type_check" CHECK ((("adjustment_reason" IS NULL) OR ("type" = 'edit'::"public"."movement_types"))),
+    CONSTRAINT "inventory_movements_quantity_check" CHECK ((("quantity" > 0) OR ("type" = ANY (ARRAY['edit'::"public"."movement_types", 'activation'::"public"."movement_types", 'deactivation'::"public"."movement_types"])))),
+    CONSTRAINT "inventory_movements_sale_type_check" CHECK ((("sale_id" IS NULL) OR (("type" = 'exit'::"public"."movement_types") AND ("return_id" IS NULL))))
+);
+
+
+ALTER TABLE "public"."inventory_movements" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."inventory_movements"."adjustment_reason" IS 'Motivo operativo obligatorio para los ajustes manuales de existencias.';
+
+
+
+CREATE OR REPLACE FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS "public"."inventory_movements"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_previous_suppression text := current_setting('app.suppress_log_entry', true);
+  v_actor uuid := auth.uid();
+  v_product public.products%rowtype;
+  v_movement public.inventory_movements%rowtype;
+  v_reason text := btrim(p_reason);
+  v_recorded_at timestamptz := now();
+begin
+  perform private.require_business_permission(
+    p_business_id, 'products.manage', 'Solo un administrador puede ajustar existencias'
+  );
+
+  if p_request_id is null then
+    raise exception using errcode = '22023', message = 'Falta la clave de confirmación del ajuste';
+  end if;
+  if p_expected_stock is null or p_expected_stock < 0 then
+    raise exception using errcode = '22023', message = 'El stock esperado no es válido';
+  end if;
+  if p_new_stock is null or p_new_stock < 0 then
+    raise exception using errcode = '22023', message = 'Las existencias no pueden ser negativas';
+  end if;
+  if v_reason is null or char_length(v_reason) < 3 then
+    raise exception using errcode = '22023', message = 'Indica un motivo de al menos 3 caracteres';
+  end if;
+  if char_length(v_reason) > 240 then
+    raise exception using errcode = '22023', message = 'El motivo no puede superar 240 caracteres';
+  end if;
+
+  select * into v_product from public.products
+  where business_id = p_business_id and id = p_product_id
+  for update;
+  if not found then
+    raise exception 'Producto no encontrado';
+  end if;
+
+  select m.* into v_movement
+  from inventory.stock_adjustment_requests r
+  join public.inventory_movements m on m.business_id = r.business_id and m.id = r.movement_id
+  where r.business_id = p_business_id and r.user_id = v_actor and r.request_id = p_request_id;
+  if found then
+    if v_movement.product_id <> p_product_id or v_movement.stock_before <> p_expected_stock
+      or v_movement.stock_before + v_movement.quantity <> p_new_stock
+      or v_movement.adjustment_reason <> v_reason then
+      raise exception 'La clave de confirmación ya se usó con otro ajuste.';
+    end if;
+    return v_movement;
+  end if;
+
+  if v_product.stock <> p_expected_stock then
+    raise exception using errcode = '40001', message = format(
+      'Las existencias cambiaron de %s a %s mientras revisabas el ajuste. Actualiza el producto e inténtalo nuevamente.',
+      p_expected_stock, v_product.stock
+    );
+  end if;
+  if p_new_stock = v_product.stock then
+    raise exception using errcode = '22023', message = 'Las nuevas existencias deben ser diferentes a las actuales';
+  end if;
+
+  if v_product.updated_at > v_recorded_at then
+    v_recorded_at := clock_timestamp();
+  end if;
+  perform set_config('app.suppress_log_entry', 'true', true);
+  update public.products set stock = p_new_stock, updated_at = v_recorded_at
+  where business_id = p_business_id and id = p_product_id;
+  perform set_config('app.suppress_log_entry', v_previous_suppression, true);
+
+  insert into public.inventory_movements (
+    business_id, type, product_id, quantity, user_id, stock_before, price_usd, adjustment_reason,
+    created_at, date, time
+  ) values (
+    p_business_id, 'edit', p_product_id, p_new_stock - v_product.stock, v_actor,
+    v_product.stock, v_product.price_usd, v_reason, v_recorded_at,
+    (v_recorded_at at time zone 'America/Caracas')::date, (v_recorded_at at time zone 'America/Caracas')::time
+  ) returning * into v_movement;
+
+  insert into inventory.stock_adjustment_requests (business_id, user_id, request_id, movement_id)
+  values (p_business_id, v_actor, p_request_id, v_movement.id);
+
+  return v_movement;
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "inventory"."entries" (
@@ -853,113 +990,6 @@ $$;
 
 
 ALTER FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  v_actor uuid := (select auth.uid());
-  v_old public.products%rowtype;
-  v_reason text := btrim(p_reason);
-  v_date date := (now() at time zone 'America/Caracas')::date;
-  v_time time := (now() at time zone 'America/Caracas')::time;
-begin
-  perform private.require_business_permission(
-    p_business_id, 'products.manage',
-    'Solo un administrador puede ajustar existencias'
-  );
-
-  if p_expected_stock is null or p_expected_stock < 0 then
-    raise exception using errcode = '22023', message = 'El stock esperado no es válido';
-  end if;
-
-  if p_new_stock is null or p_new_stock < 0 then
-    raise exception using errcode = '22023', message = 'Las existencias no pueden ser negativas';
-  end if;
-
-  if v_reason is null or char_length(v_reason) < 3 then
-    raise exception using errcode = '22023', message = 'Indica un motivo de al menos 3 caracteres';
-  end if;
-
-  if char_length(v_reason) > 240 then
-    raise exception using errcode = '22023', message = 'El motivo no puede superar 240 caracteres';
-  end if;
-
-  select *
-  into v_old
-  from public.products
-  where business_id = p_business_id
-    and id = p_product_id
-  for update;
-
-  if not found then
-    raise exception 'Producto no encontrado';
-  end if;
-
-  if v_old.stock <> p_expected_stock then
-    raise exception using
-      errcode = '40001',
-      message = format(
-        'Las existencias cambiaron de %s a %s mientras revisabas el ajuste. Actualiza el producto e inténtalo nuevamente.',
-        p_expected_stock,
-        v_old.stock
-      );
-  end if;
-
-  if p_new_stock = v_old.stock then
-    raise exception using errcode = '22023', message = 'Las nuevas existencias deben ser diferentes a las actuales';
-  end if;
-
-  perform set_config('app.suppress_log_entry', 'true', true);
-
-  update public.products
-  set stock = p_new_stock,
-      updated_at = now()
-  where business_id = p_business_id
-    and id = p_product_id;
-
-  insert into public.inventory_movements (
-    business_id,
-    type,
-    product_id,
-    quantity,
-    user_id,
-    date,
-    time,
-    created_at,
-    stock_before,
-    price_usd,
-    adjustment_reason
-  )
-  values (
-    p_business_id,
-    'edit',
-    p_product_id,
-    p_new_stock - v_old.stock,
-    v_actor,
-    v_date,
-    v_time,
-    now(),
-    v_old.stock,
-    v_old.price_usd,
-    v_reason
-  );
-
-  return jsonb_build_object(
-    'id', p_product_id,
-    'business_id', p_business_id,
-    'stock_before', v_old.stock,
-    'stock_after', p_new_stock,
-    'quantity', p_new_stock - v_old.stock,
-    'reason', v_reason
-  );
-end;
-$$;
-
-
-ALTER FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."users" (
@@ -3578,57 +3608,32 @@ CREATE OR REPLACE FUNCTION "private"."process_sale_transaction"() RETURNS "trigg
     AS $$
 declare
   v_product public.products%rowtype;
+  v_recorded_at timestamptz := new.created_at;
 begin
-  select *
-  into v_product
-  from public.products
-  where business_id = new.business_id
-    and id = new.product_id
+  select * into v_product from public.products
+  where business_id = new.business_id and id = new.product_id
   for update;
-
   if not found then
     raise exception 'Producto inexistente o perteneciente a otro negocio';
   end if;
-
   if v_product.stock < new.quantity then
     raise exception 'Existencia insuficiente para el producto %', v_product.code;
   end if;
 
-  update public.products
-  set stock = stock - new.quantity,
-      updated_at = now()
-  where business_id = new.business_id
-    and id = new.product_id;
+  -- Una Venta puede empezar antes que el ajuste que obtuvo primero el bloqueo.
+  if v_product.updated_at > now() then
+    v_recorded_at := clock_timestamp();
+  end if;
+  update public.products set stock = stock - new.quantity, updated_at = greatest(now(), v_recorded_at)
+  where business_id = new.business_id and id = new.product_id;
 
   insert into public.inventory_movements (
-    business_id,
-    type,
-    product_id,
-    quantity,
-    user_id,
-    date,
-    time,
-    created_at,
-    sale_id,
-    return_id,
-    stock_before,
-    price_usd
-  )
-  values (
-    new.business_id,
-    'exit',
-    new.product_id,
-    new.quantity,
-    new.user_id,
-    new.date,
-    new.time,
-    new.created_at,
-    new.sale_id,
-    new.return_id,
-    v_product.stock,
-    new.price_usd
+    business_id, type, product_id, quantity, user_id, date, time, created_at,
+    sale_id, return_id, stock_before, price_usd
+  ) values (
+    new.business_id, 'exit', new.product_id, new.quantity, new.user_id, new.date, new.time, v_recorded_at,
+    new.sale_id, new.return_id, v_product.stock, new.price_usd
   );
-
   return new;
 end;
 $$;
@@ -4580,7 +4585,10 @@ CREATE OR REPLACE FUNCTION "public"."adjust_product_stock"("p_business_id" "uuid
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $_$
-  select private.adjust_product_stock($1, $2, $3, $4, $5)
+  select jsonb_build_object(
+    'id', a.product_id, 'business_id', a.business_id, 'stock_before', a.stock_before,
+    'stock_after', a.stock_after, 'quantity', a.quantity, 'reason', a.reason
+  ) from api.adjust_product_stock($1, gen_random_uuid(), $2, $3, $4, $5) a;
 $_$;
 
 
@@ -4971,6 +4979,17 @@ CREATE TABLE IF NOT EXISTS "inventory"."entry_lines" (
 ALTER TABLE "inventory"."entry_lines" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "inventory"."stock_adjustment_requests" (
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "movement_id" "uuid" NOT NULL
+);
+
+
+ALTER TABLE "inventory"."stock_adjustment_requests" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "private"."cashea_historical_groups" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "business_id" "uuid" NOT NULL,
@@ -5208,40 +5227,6 @@ CREATE TABLE IF NOT EXISTS "public"."exchange_rates" (
 ALTER TABLE "public"."exchange_rates" OWNER TO "postgres";
 
 
-CREATE TABLE IF NOT EXISTS "public"."inventory_movements" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "type" "public"."movement_types" NOT NULL,
-    "product_id" "uuid" NOT NULL,
-    "quantity" integer NOT NULL,
-    "user_id" "uuid" NOT NULL,
-    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
-    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"(),
-    "return_id" "uuid",
-    "stock_before" integer,
-    "price_usd" numeric(12,2),
-    "price_usd_before" numeric(12,2),
-    "description_before" "text",
-    "business_id" "uuid" NOT NULL,
-    "adjustment_reason" "text",
-    "sale_id" "uuid",
-    "code_before" "text",
-    "code_after" "text",
-    "description_after" "text",
-    CONSTRAINT "inventory_movements_adjustment_reason_length_check" CHECK ((("adjustment_reason" IS NULL) OR (("char_length"("btrim"("adjustment_reason")) >= 3) AND ("char_length"("btrim"("adjustment_reason")) <= 240)))),
-    CONSTRAINT "inventory_movements_adjustment_reason_type_check" CHECK ((("adjustment_reason" IS NULL) OR ("type" = 'edit'::"public"."movement_types"))),
-    CONSTRAINT "inventory_movements_quantity_check" CHECK ((("quantity" > 0) OR ("type" = ANY (ARRAY['edit'::"public"."movement_types", 'activation'::"public"."movement_types", 'deactivation'::"public"."movement_types"])))),
-    CONSTRAINT "inventory_movements_sale_type_check" CHECK ((("sale_id" IS NULL) OR (("type" = 'exit'::"public"."movement_types") AND ("return_id" IS NULL))))
-);
-
-
-ALTER TABLE "public"."inventory_movements" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."inventory_movements"."adjustment_reason" IS 'Motivo operativo obligatorio para los ajustes manuales de existencias.';
-
-
-
 CREATE SEQUENCE IF NOT EXISTS "public"."new_user_fallback_seq"
     START WITH 1
     INCREMENT BY 1
@@ -5386,6 +5371,16 @@ ALTER TABLE ONLY "inventory"."entry_lines"
 
 ALTER TABLE ONLY "inventory"."entries"
     ADD CONSTRAINT "entry_request" UNIQUE ("business_id", "user_id", "request_id");
+
+
+
+ALTER TABLE ONLY "inventory"."stock_adjustment_requests"
+    ADD CONSTRAINT "stock_adjustment_requests_movement_id_key" UNIQUE ("movement_id");
+
+
+
+ALTER TABLE ONLY "inventory"."stock_adjustment_requests"
+    ADD CONSTRAINT "stock_adjustment_requests_pkey" PRIMARY KEY ("business_id", "user_id", "request_id");
 
 
 
@@ -5774,6 +5769,16 @@ ALTER TABLE ONLY "inventory"."entry_lines"
 
 
 
+ALTER TABLE ONLY "inventory"."stock_adjustment_requests"
+    ADD CONSTRAINT "stock_adjustment_requests_business_id_movement_id_fkey" FOREIGN KEY ("business_id", "movement_id") REFERENCES "public"."inventory_movements"("business_id", "id");
+
+
+
+ALTER TABLE ONLY "inventory"."stock_adjustment_requests"
+    ADD CONSTRAINT "stock_adjustment_requests_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id");
+
+
+
 ALTER TABLE ONLY "private"."cashea_historical_groups"
     ADD CONSTRAINT "cashea_historical_groups_business_id_fkey" FOREIGN KEY ("business_id") REFERENCES "public"."businesses"("id");
 
@@ -6020,6 +6025,9 @@ ALTER TABLE "inventory"."entries" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "inventory"."entry_lines" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "inventory"."stock_adjustment_requests" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "private"."cashea_historical_groups" ENABLE ROW LEVEL SECURITY;
 
 
@@ -6179,6 +6187,12 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") TO "authenticated";
 
@@ -6201,6 +6215,17 @@ GRANT ALL ON FUNCTION "api"."get_product_history"("p_business_id" "uuid", "p_pro
 
 REVOKE ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."inventory_movements" TO "service_role";
+GRANT SELECT,INSERT ON TABLE "public"."inventory_movements" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
 
 
 
@@ -6261,12 +6286,6 @@ GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "service_role";
 REVOKE ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "authenticated";
 GRANT ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "private"."adjust_product_stock"("p_business_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
 
 
 
@@ -6792,11 +6811,6 @@ GRANT ALL ON TABLE "public"."cashea_orders" TO "service_role";
 
 GRANT ALL ON TABLE "public"."exchange_rates" TO "service_role";
 GRANT SELECT,INSERT ON TABLE "public"."exchange_rates" TO "authenticated";
-
-
-
-GRANT ALL ON TABLE "public"."inventory_movements" TO "service_role";
-GRANT SELECT,INSERT ON TABLE "public"."inventory_movements" TO "authenticated";
 
 
 

@@ -250,6 +250,25 @@ describe("ProductDetailPage", () => {
     expect(dialog).toHaveTextContent("Sandalia");
   });
 
+  it("explica un ajuste con sus saldos, diferencia, motivo y responsable en el Historial", () => {
+    history = [
+      {
+        ...historyEvent,
+        type: "edit",
+        quantity: -2,
+        stock_before: 10,
+        return_id: null,
+        adjustment_reason: "Conteo físico de cierre",
+      },
+    ];
+    render(<ProductDetailPage />);
+
+    const row = screen.getByRole("row", { name: /María Pérez/ });
+    expect(row).toHaveTextContent("−2");
+    expect(row).toHaveTextContent("10→8");
+    expect(row).toHaveTextContent("Conteo físico de cierre");
+  });
+
   it("shows the recorded catalog change even after a later rename", () => {
     history = [
       {

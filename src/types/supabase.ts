@@ -41,6 +41,27 @@ export type Database = {
       };
     };
     Functions: {
+      adjust_product_stock: {
+        Args: {
+          p_business_id: string;
+          p_expected_stock: number;
+          p_new_stock: number;
+          p_product_id: string;
+          p_reason: string;
+          p_request_id: string;
+        };
+        Returns: {
+          business_id: string;
+          created_at: string;
+          movement_id: string;
+          product_id: string;
+          quantity: number;
+          reason: string;
+          stock_after: number;
+          stock_before: number;
+          user_id: string;
+        }[];
+      };
       confirm_inventory_entry: {
         Args: { p_business_id: string; p_lines: Json; p_request_id: string };
         Returns: {

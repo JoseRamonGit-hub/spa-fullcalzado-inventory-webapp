@@ -26,6 +26,7 @@ type AdjustProductStockModalProps = {
 };
 
 type PendingAdjustment = {
+  requestId: string;
   stock: number;
   reason: string;
 };
@@ -71,7 +72,8 @@ function getStockChangeSurfaceClass(currentStock: number, nextStock: number) {
   return nextStock > currentStock ? "bg-success/10" : "bg-destructive/10";
 }
 
-export function AdjustProductStockModal({ open, onOpenChange, product }: AdjustProductStockModalProps) {
+export function AdjustProductStockModal({ open, onOpenChange, product: initialProduct }: AdjustProductStockModalProps) {
+  const [product] = useState(initialProduct);
   const adjustStock = useAdjustProductStock();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingAdjustment, setPendingAdjustment] = useState<PendingAdjustment | null>(null);
@@ -86,7 +88,10 @@ export function AdjustProductStockModal({ open, onOpenChange, product }: AdjustP
     defaultValues,
     onSubmit: async ({ value }) => {
       if (value.stock === null || value.stock === product.stock) return;
-      setPendingAdjustment({ stock: value.stock, reason: normalizeReason(value.reason) });
+      const reason = normalizeReason(value.reason);
+      if (pendingAdjustment?.stock !== value.stock || pendingAdjustment.reason !== reason) {
+        setPendingAdjustment({ requestId: crypto.randomUUID(), stock: value.stock, reason });
+      }
       setConfirmOpen(true);
     },
   });
@@ -114,6 +119,8 @@ export function AdjustProductStockModal({ open, onOpenChange, product }: AdjustP
     const promise = adjustStock
       .mutateAsync(
         {
+          p_business_id: product.business_id,
+          p_request_id: pendingAdjustment.requestId,
           p_product_id: product.id,
           p_expected_stock: product.stock,
           p_new_stock: pendingAdjustment.stock,

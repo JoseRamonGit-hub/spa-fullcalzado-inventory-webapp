@@ -82,6 +82,15 @@ describe("product detail presentation", () => {
     expect(series.at(-1)).toEqual({ time: Date.parse("2026-12-01T03:59:59.999Z"), stock: 12 });
   });
 
+  it("preserves the adjustment before a sale recorded within the same millisecond", () => {
+    const events: SeriesEvent[] = [
+      { type: "exit", quantity: 2, stock_before: 4, created_at: "2026-11-03T13:10:00.946242Z" },
+      { type: "edit", quantity: -1, stock_before: 5, created_at: "2026-11-03T13:10:00.946111Z" },
+    ];
+
+    expect(buildStockSeries(events, 2).map((point) => point.stock)).toEqual([5, 4, 2, 2]);
+  });
+
   it("orders same-timestamp return before exit so replacement stock never spikes backwards", () => {
     const events: SeriesEvent[] = [
       { type: "exit", quantity: 1, stock_before: 6, created_at: "2026-11-03T13:10:00Z" },
