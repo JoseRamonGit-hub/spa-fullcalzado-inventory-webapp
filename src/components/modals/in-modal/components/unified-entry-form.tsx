@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import type { ProductSearchResult } from "@/components/product-search/types";
+import type { EntryCatalogEdit } from "@/types";
 import { useEntryProducts } from "@/features/inventory";
 import { useCan } from "@/features/auth";
 import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
@@ -66,14 +67,14 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
         const product = products?.find(({ id }) => id === value.selectedProductId);
         if (!product) return;
 
-        const description = value.description.trim();
-        const preview =
-          canEditExistingProduct &&
-          isUnlocked &&
-          value.priceUsd !== null &&
-          (description !== product.description || value.priceUsd !== product.price_usd)
-            ? { description, priceUsd: value.priceUsd }
-            : undefined;
+        const changes: EntryCatalogEdit = {};
+        if (canEditExistingProduct && isUnlocked) {
+          const description = value.description.trim();
+          if (description !== selectedProduct.description.trim()) changes.description = description;
+          if (value.priceUsd !== null && value.priceUsd !== selectedProduct.price_usd) {
+            changes.price_usd = value.priceUsd;
+          }
+        }
 
         const item: ExistingBatchItem = {
           tempId: crypto.randomUUID(),
@@ -84,7 +85,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
           addedQuantity: value.quantityOrInitialStock,
           currentStock: product.stock,
           currentPriceUsd: product.price_usd,
-          preview,
+          catalogEdit: Object.keys(changes).length ? changes : undefined,
         };
         onAddPendingBatchItem(item);
       } else {
@@ -273,7 +274,13 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
                   variant={isUnlocked ? "secondary" : "outline"}
                   size="icon"
                   className="size-8 shrink-0 max-sm:h-9 max-sm:w-auto max-sm:flex-1 max-sm:gap-1.5 max-sm:px-3"
-                  onClick={() => setIsUnlocked((prev) => !prev)}
+                  onClick={() => {
+                    if (isUnlocked) {
+                      form.setFieldValue("description", selectedProduct.description);
+                      form.setFieldValue("priceUsd", selectedProduct.price_usd);
+                    }
+                    setIsUnlocked(!isUnlocked);
+                  }}
                   aria-label={isUnlocked ? "Bloquear datos del producto" : "Editar datos del producto"}
                 >
                   {isUnlocked ? (
@@ -342,7 +349,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
       </fieldset>
       {isExistingMode && !isFieldLocked && (
         <p className="text-muted-foreground mt-2 text-xs">
-          Vista previa del lote. La reposición conserva el precio y la descripción del catálogo.
+          Al confirmar la entrada, los cambios de precio o descripción se guardarán en el catálogo.
         </p>
       )}
     </form>

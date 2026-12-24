@@ -32,11 +32,13 @@ export type InventoryEntryDetail = Omit<EntryDetailRow, "entry_id" | "lines"> & 
   lines: (Omit<EntryLine, "price_usd"> & { price_usd: number | null })[];
 };
 
+export type EntryCatalogEdit = Partial<Pick<EntryLine, "description" | "price_usd">>;
+
 export type ConfirmInventoryEntryPayload = {
   businessId: string;
   requestId: string;
   lines: (
-    | { product_id: string; quantity: number }
+    | { product_id: string; quantity: number; catalog_edit?: EntryCatalogEdit }
     | { code: string; description: string; price_usd: number; quantity: number }
   )[];
 };

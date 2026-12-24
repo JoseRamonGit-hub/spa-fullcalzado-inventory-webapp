@@ -1,3 +1,5 @@
+import type { EntryCatalogEdit } from "@/types";
+
 export type NewBatchItem = {
   kind: "new";
   tempId: string;
@@ -16,7 +18,7 @@ export type ExistingBatchItem = {
   addedQuantity: number;
   currentStock: number;
   currentPriceUsd: number;
-  preview?: { description: string; priceUsd: number };
+  catalogEdit?: EntryCatalogEdit;
 };
 
 export type BatchItem = NewBatchItem | ExistingBatchItem;

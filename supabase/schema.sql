@@ -192,6 +192,7 @@ CREATE OR REPLACE FUNCTION "inventory"."apply_entry_line"("p_entry" "inventory".
     SET "search_path" TO ''
     AS $_$
 declare
+  v_edit jsonb := p_line->'catalog_edit';
   v_product_id uuid;
   v_movement_id uuid;
 begin
@@ -201,10 +202,25 @@ begin
   end if;
 
   if p_line ? 'product_id' then
-    if p_line - 'product_id' - 'quantity' <> '{}' or p_line->>'product_id' is null then
-      raise exception 'La reposición solo admite el Producto y la cantidad.';
+    if p_line - array['product_id', 'quantity', 'catalog_edit'] <> '{}' or p_line->>'product_id' is null then
+      raise exception 'La reposición contiene campos no admitidos.';
     end if;
     v_product_id := (p_line->>'product_id')::uuid;
+
+    if v_edit is not null then
+      if jsonb_typeof(v_edit) <> 'object' or v_edit = '{}'
+         or v_edit - array['description', 'price_usd'] <> '{}'
+         or (v_edit ? 'description' and jsonb_typeof(v_edit->'description') <> 'string')
+         or (v_edit ? 'price_usd' and jsonb_typeof(v_edit->'price_usd') <> 'number') then
+        raise exception 'Revisa los cambios de descripción y precio del Producto.';
+      end if;
+
+      perform inventory.edit_product(
+        p_entry.business_id, v_product_id,
+        p_description => v_edit->>'description',
+        p_price_usd => (v_edit->>'price_usd')::numeric
+      );
+    end if;
   else
     if jsonb_typeof(p_line->'code') is distinct from 'string' or btrim(p_line->>'code') = ''
        or jsonb_typeof(p_line->'description') is distinct from 'string' or btrim(p_line->>'description') = ''
@@ -238,7 +254,7 @@ begin
   select p_entry.business_id, p_entry.id, p_number, v_movement_id, p.code, p.description
   from public.products p where p.business_id = p_entry.business_id and p.id = v_product_id;
 exception
-  when raise_exception then
+  when raise_exception or invalid_parameter_value then
     raise exception 'Renglón %: %', p_number, sqlerrm;
   when data_exception then
     raise exception 'Renglón %: Revisa el formato y los límites de los datos.', p_number;

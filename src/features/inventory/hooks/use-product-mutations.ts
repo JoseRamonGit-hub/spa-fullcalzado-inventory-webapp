@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { productsService } from "@/services/products-service";
 import { productKeys } from "./use-product-queries";
 import { movementKeys } from "@/features/movements";
@@ -8,6 +8,11 @@ import { returnKeys } from "@/features/returns";
 import { activeBusinessMutationOptions } from "@/features/business";
 import { dashboardKeys } from "@/features/dashboard";
 
+function invalidateCatalogReferences(queryClient: QueryClient, businessId: string) {
+  queryClient.invalidateQueries({ queryKey: transactionKeys.business(businessId) });
+  queryClient.invalidateQueries({ queryKey: returnKeys.business(businessId) });
+}
+
 export function useConfirmInventoryEntry() {
   const queryClient = useQueryClient();
 
@@ -16,10 +21,13 @@ export function useConfirmInventoryEntry() {
     onError: (_, { businessId }) => {
       queryClient.invalidateQueries({ queryKey: productKeys.entry(businessId) });
     },
-    onSuccess: (_, { businessId }) => {
+    onSuccess: (_, { businessId, lines }) => {
       queryClient.invalidateQueries({ queryKey: productKeys.business(businessId) });
       queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
       queryClient.invalidateQueries({ queryKey: dashboardKeys.business(businessId) });
+      if (lines.some((line) => "catalog_edit" in line && line.catalog_edit)) {
+        invalidateCatalogReferences(queryClient, businessId);
+      }
     },
   });
 }
@@ -36,8 +44,7 @@ function useCatalogMutation<Payload extends { p_business_id: string; p_product_i
       queryClient.invalidateQueries({ queryKey: productKeys.detail(businessId, productId) });
       queryClient.invalidateQueries({ queryKey: movementKeys.business(businessId) });
       queryClient.invalidateQueries({ queryKey: dashboardKeys.business(businessId) });
-      queryClient.invalidateQueries({ queryKey: transactionKeys.business(businessId) });
-      queryClient.invalidateQueries({ queryKey: returnKeys.business(businessId) });
+      invalidateCatalogReferences(queryClient, businessId);
     },
   });
 }

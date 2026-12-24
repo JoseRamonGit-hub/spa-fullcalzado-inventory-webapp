@@ -195,3 +195,29 @@ assert.deepEqual(
   new Set(history.map(({ id }) => id)),
   new Set([receipt, mixedReceipt, second, third].map(({ lines }) => lines[0].movement_id)),
 );
+
+const administrator = await signIn("maria@tienda.com");
+const editRequestId = crypto.randomUUID();
+const edit = [{ ...restock[0], catalog_edit: { description: "Bota de cuero", price_usd: 20 } }];
+const denied = await confirmEntry(operator, editRequestId, edit, 400);
+assert.match(denied.message, /Renglón 1: Solo un administrador/);
+const [[edited], retried] = await Promise.all([
+  confirmEntry(administrator, editRequestId, edit),
+  confirmEntry(administrator, editRequestId, edit),
+]);
+assert.deepEqual(retried, [edited]);
+assert.deepEqual(edited.lines[0], {
+  movement_id: edited.lines[0].movement_id,
+  product_id: productId,
+  code,
+  description: "Bota de cuero",
+  price_usd: 20,
+  quantity: 2,
+});
+const [ordinary] = await confirmEntry(operator, crypto.randomUUID(), restock);
+assert.equal(ordinary.lines[0].price_usd, 20);
+assert.equal(ordinary.lines[0].description, "Bota de cuero");
+const updated = (await readProducts(operator, "api", fullCalzado)).find(({ id }) => id === productId);
+assert.equal(updated.stock, 11);
+assert.equal(updated.price_usd, 20);
+assert.equal(updated.description, "Bota de cuero");

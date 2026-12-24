@@ -154,7 +154,7 @@ select throws_ok(
   format('select * from api.confirm_inventory_entry(%L, %L, %L)',
     '10000000-0000-0000-0000-000000000001', '13700000-0000-0000-0000-000000000011',
     jsonb_build_array(jsonb_build_object('product_id', lines->0->>'product_id', 'quantity', 1, 'price_usd', 0))),
-  'P0001', 'Renglón 1: La reposición solo admite el Producto y la cantidad.',
+  'P0001', 'Renglón 1: La reposición contiene campos no admitidos.',
   'La reposición ordinaria no puede imponer otro precio'
 ) from receipt;
 
@@ -164,5 +164,55 @@ select ok((select user_id = auth.uid() and entry_id <> (select entry_id from rec
     '13700000-0000-0000-0000-000000000010',
     '[{"code":"ENTRY-5","description":"Bota","quantity":1,"price_usd":18}]')),
   'La misma clave de otro actor identifica otra Entrada');
+
+select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+select throws_ok(
+  $$select * from api.confirm_inventory_entry('10000000-0000-0000-0000-000000000001',
+    '14000000-0000-0000-0000-000000000001',
+    '[{"product_id":"13700000-0000-0000-0000-000000000001","quantity":1,"catalog_edit":{"price_usd":0}}]')$$,
+  'P0001', 'Renglón 1: No se puede agregar existencia a un producto inactivo',
+  'Una edición no permite reponer un Producto desactivado'
+);
+select is((select price_usd from api.entry_products where code = 'ENTRY-RENAMED'), 42::numeric,
+  'El Producto inactivo conserva su precio');
+
+select throws_ok(
+  format('select * from api.confirm_inventory_entry(%L, %L, %L)',
+    business_id, '14000000-0000-0000-0000-000000000001',
+    jsonb_build_array(
+      jsonb_build_object('product_id', lines->0->>'product_id', 'quantity', 2,
+        'catalog_edit', '{"price_usd":0,"description":"Sandalia azul"}'::jsonb),
+      '{"code":"ENTRY-2","description":"Duplicado","price_usd":10,"quantity":1}'::jsonb
+    )),
+  'P0001', 'Renglón 2: El código ENTRY-2 ya existe.', 'Un conflicto posterior revierte también la edición'
+) from receipt;
+select results_eq(
+  $$select description::text, price_usd, stock from api.entry_products where code = 'ENTRY-2'$$,
+  $$values ('Sandalia',23::numeric,3)$$, 'Se conservan los valores del catálogo y las existencias'
+);
+select is_empty(
+  $$select h.id from receipt r cross join lateral api.get_product_history(
+    r.business_id, (r.lines->0->>'product_id')::uuid) h where h.type = 'edit'$$,
+  'El Historial no registra la edición rechazada'
+);
+
+create temporary table corrected as
+select r.business_id, jsonb_build_array(jsonb_build_object(
+  'product_id', r.lines->0->>'product_id', 'quantity', 2, 'catalog_edit', '{"price_usd":0}'::jsonb
+)) as items from receipt r;
+select ok((select e.lines->0 @> '{"code":"ENTRY-2","description":"Sandalia","price_usd":0,"quantity":2}'
+  from corrected c cross join lateral api.confirm_inventory_entry(
+    c.business_id, '14000000-0000-0000-0000-000000000001', c.items) e),
+  'La Entrada corregida aplica un precio cero y conserva la descripción vigente');
+select * from api.confirm_inventory_entry(
+  '10000000-0000-0000-0000-000000000001', '14000000-0000-0000-0000-000000000001', (select items from corrected)
+);
+select results_eq(
+  $$select h.type::text, h.quantity, h.stock_before, h.price_usd_before, h.price_usd
+    from receipt r cross join lateral api.get_product_history(r.business_id, (r.lines->0->>'product_id')::uuid) h
+    where h.user_id = auth.uid() order by h.type::text$$,
+  $$values ('edit',0,3,23::numeric,0::numeric), ('entry',2,3,null,0::numeric)$$,
+  'El reintento conserva una sola edición auditada y una sola variación de existencias'
+);
 select * from finish();
 rollback;

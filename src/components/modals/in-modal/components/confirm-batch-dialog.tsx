@@ -1,5 +1,6 @@
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
-import { Badge } from "@/components/ui/badge";
+import { useCan } from "@/features/auth";
+import { BatchActionBadge } from "./batch-action-badge";
 import { TableHead } from "@/components/ui/table";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { BatchItem } from "../types";
@@ -11,14 +12,6 @@ import {
   ModalConfirmDialog,
   ModalProductIdentity,
 } from "@/components/modals/shared/modal-ui";
-
-function BatchActionBadge({ item }: { item: BatchItem }) {
-  return (
-    <Badge variant="outline" className="px-1.5 py-0.5 text-[11px]">
-      {item.kind === "new" ? "Nuevo" : "Reposición"}
-    </Badge>
-  );
-}
 
 type ConfirmBatchDialogProps = {
   isOpen: boolean;
@@ -35,7 +28,9 @@ export function ConfirmBatchDialog({
   isSubmissionPending,
   onConfirmSubmit,
 }: ConfirmBatchDialogProps) {
-  const hasPreview = pendingBatchItems.some((item) => item.kind === "existing" && item.preview);
+  const hasCatalogEdits = pendingBatchItems.some((item) => item.kind === "existing" && item.catalogEdit);
+  const canEditCatalog = useCan("products.manage");
+  const permissionLost = hasCatalogEdits && !canEditCatalog;
   const isMultipleProducts = pendingBatchItems.length !== 1;
   const productLabel = pendingBatchItems.length === 1 ? "producto" : "productos";
 
@@ -51,13 +46,21 @@ export function ConfirmBatchDialog({
         getBusinessRuleErrorMessage(error, MODAL_SUBMISSION_ERROR_MESSAGES.inventoryLoad)
       }
       isSubmissionPending={isSubmissionPending}
+      confirmDisabled={permissionLost}
       onConfirmSubmit={onConfirmSubmit}
       contentClassName="data-[size=default]:sm:max-w-2xl"
     >
-      {hasPreview && (
-        <p className="text-muted-foreground text-xs">
-          Solo se sumarán las unidades. Los cambios de la vista previa no se guardarán en el catálogo.
+      {permissionLost ? (
+        <p role="alert" className="text-destructive text-xs">
+          Ya no tienes permiso para editar el catálogo. Vuelve al lote y agrega de nuevo los productos marcados «Reponer
+          y editar» sin cambiar sus datos.
         </p>
+      ) : (
+        hasCatalogEdits && (
+          <p className="text-muted-foreground text-xs">
+            Los cambios de precio o descripción se guardarán en el catálogo junto con la entrada.
+          </p>
+        )
       )}
       <ConfirmDialogTableSection className="bg-card border-border/80 sm:max-h-64">
         <ConfirmDialogLineTable
@@ -87,7 +90,12 @@ export function ConfirmBatchDialog({
               <td className="min-w-0 p-0 align-middle">
                 <div className="flex items-baseline gap-1">
                   <span className="tabular-value text-muted-foreground">{index + 1}.</span>
-                  <ModalProductIdentity code={item.code} description={item.description} />
+                  <ModalProductIdentity
+                    code={item.code}
+                    description={
+                      item.kind === "existing" ? (item.catalogEdit?.description ?? item.description) : item.description
+                    }
+                  />
                 </div>
                 <div className="mt-1 sm:hidden">
                   <BatchActionBadge item={item} />
@@ -109,7 +117,9 @@ export function ConfirmBatchDialog({
                 )}
               </td>
               <td className="data-value p-0 text-right align-middle font-semibold whitespace-nowrap">
-                {formatCurrencyUSD(item.kind === "new" ? item.priceUsd : item.currentPriceUsd)}
+                {formatCurrencyUSD(
+                  item.kind === "new" ? item.priceUsd : (item.catalogEdit?.price_usd ?? item.currentPriceUsd),
+                )}
               </td>
             </ConfirmDialogLineRow>
           ))}

@@ -30,7 +30,7 @@ export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSu
         lines: pendingBatchItems.map((item) =>
           item.kind === "new"
             ? { code: item.code, description: item.description, price_usd: item.priceUsd, quantity: item.initialStock }
-            : { product_id: item.productId, quantity: item.addedQuantity },
+            : { product_id: item.productId, quantity: item.addedQuantity, catalog_edit: item.catalogEdit },
         ),
       },
       {

@@ -1,5 +1,5 @@
 import { PackageOpen, Trash2 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { BatchActionBadge } from "./batch-action-badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
@@ -10,18 +10,6 @@ type PendingBatchPanelProps = {
   pendingBatchItems: BatchItem[];
   onRemovePendingBatchItem: (tempId: string) => void;
 };
-
-function BatchActionBadge({ item }: { item: BatchItem }) {
-  return item.kind === "new" ? (
-    <Badge variant="outline" className="px-1.5 py-0.5 text-[11px] uppercase">
-      Nuevo
-    </Badge>
-  ) : (
-    <Badge variant="outline" className="px-1.5 py-0.5 text-[11px] uppercase" title="Reposición de inventario">
-      Reposición
-    </Badge>
-  );
-}
 
 function BatchQuantity({ item }: { item: BatchItem }) {
   if (item.kind === "new") {
@@ -43,11 +31,11 @@ function BatchPrice({ item }: { item: BatchItem }) {
     return <p className="data-value text-muted-foreground text-xs">{formatCurrencyUSD(item.priceUsd)}</p>;
   }
 
-  if (item.preview) {
+  if (item.catalogEdit?.price_usd !== undefined) {
     return (
       <p className="data-value text-xs">
         <span className="text-muted-foreground">{formatCurrencyUSD(item.currentPriceUsd)}</span> →{" "}
-        {formatCurrencyUSD(item.preview.priceUsd)}
+        {formatCurrencyUSD(item.catalogEdit.price_usd)}
       </p>
     );
   }
@@ -100,8 +88,8 @@ export function PendingBatchPanel({ pendingBatchItems, onRemovePendingBatchItem 
                   </TableCell>
                   <TableCell className="max-w-72">
                     <OverflowTooltip className="font-medium">
-                      {item.kind === "existing" && item.preview
-                        ? `Vista previa · ${item.preview.description}`
+                      {item.kind === "existing"
+                        ? (item.catalogEdit?.description ?? item.description)
                         : item.description}
                     </OverflowTooltip>
                   </TableCell>
