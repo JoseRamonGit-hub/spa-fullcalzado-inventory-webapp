@@ -82,6 +82,25 @@ select results_eq(
 
 reset role;
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+set local role authenticated;
+select public.create_sale(business_id, jsonb_build_array(jsonb_build_object(
+  'product_id', product_id, 'quantity', 2, 'price_usd', 15, 'price_ves', 600)), 40)
+from adjustment;
+select api.adjust_product_stock(business_id, gen_random_uuid(), product_id, 6, 4, 'Conteo tras Venta')
+from adjustment;
+
+select results_eq(
+  $$select h.type::text, h.stock_before, h.quantity from adjustment a
+    cross join lateral api.get_product_history(a.business_id, a.product_id) h$$,
+  $$values ('edit',6,-2), ('exit',8,2), ('edit',3,5), ('edit',8,-5)$$,
+  'Con el mismo inicio de transacción el Historial respeta el orden ajuste, Venta, ajuste');
+select ok((select count(distinct m.created_at) = 4
+    and bool_and(m.date + m.time = (m.created_at at time zone 'America/Caracas'))
+  from adjustment a join public.inventory_movements m
+    on m.business_id = a.business_id and m.product_id = a.product_id
+  where m.type in ('edit', 'exit')), 'Los Movimientos tienen instantes distintos y hora local coherente');
+
+reset role;
 update public.users set is_active = false where id = auth.uid();
 set local role authenticated;
 select throws_ok(

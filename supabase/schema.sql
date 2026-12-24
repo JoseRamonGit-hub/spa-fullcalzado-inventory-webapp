@@ -231,7 +231,7 @@ declare
   v_product public.products%rowtype;
   v_movement public.inventory_movements%rowtype;
   v_reason text := btrim(p_reason);
-  v_recorded_at timestamptz := now();
+  v_recorded_at timestamptz;
 begin
   perform private.require_business_permission(
     p_business_id, 'products.manage', 'Solo un administrador puede ajustar existencias'
@@ -283,9 +283,7 @@ begin
     raise exception using errcode = '22023', message = 'Las nuevas existencias deben ser diferentes a las actuales';
   end if;
 
-  if v_product.updated_at > v_recorded_at then
-    v_recorded_at := clock_timestamp();
-  end if;
+  v_recorded_at := inventory.stock_movement_time(p_business_id, p_product_id, now());
   perform set_config('app.suppress_log_entry', 'true', true);
   update public.products set stock = p_new_stock, updated_at = v_recorded_at
   where business_id = p_business_id and id = p_product_id;
@@ -301,7 +299,11 @@ begin
   ) returning * into v_movement;
 
   insert into inventory.stock_adjustment_requests (business_id, user_id, request_id, movement_id)
-  values (p_business_id, v_actor, p_request_id, v_movement.id);
+  values (p_business_id, v_actor, p_request_id, v_movement.id)
+  on conflict (business_id, user_id, request_id) do nothing;
+  if not found then
+    raise exception 'La clave de confirmación ya se usó con otro ajuste.';
+  end if;
 
   return v_movement;
 end;
@@ -782,6 +784,25 @@ $$;
 
 
 ALTER FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."stock_movement_time"("p_business_id" "uuid", "p_product_id" "uuid", "p_requested_at" timestamp with time zone) RETURNS timestamp with time zone
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select coalesce((
+    select greatest(clock_timestamp(), m.created_at + interval '1 microsecond')
+    from public.inventory_movements m
+    where m.business_id = p_business_id and m.product_id = p_product_id
+      and m.created_at >= p_requested_at
+      and (m.type = 'exit' or m.adjustment_reason is not null)
+    order by m.created_at desc
+    limit 1
+  ), p_requested_at);
+$$;
+
+
+ALTER FUNCTION "inventory"."stock_movement_time"("p_business_id" "uuid", "p_product_id" "uuid", "p_requested_at" timestamp with time zone) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "inventory"."sync_stock_on_entry_movement"() RETURNS "trigger"
@@ -3608,7 +3629,8 @@ CREATE OR REPLACE FUNCTION "private"."process_sale_transaction"() RETURNS "trigg
     AS $$
 declare
   v_product public.products%rowtype;
-  v_recorded_at timestamptz := new.created_at;
+  v_recorded_at timestamptz;
+  v_local_time timestamp;
 begin
   select * into v_product from public.products
   where business_id = new.business_id and id = new.product_id
@@ -3620,10 +3642,9 @@ begin
     raise exception 'Existencia insuficiente para el producto %', v_product.code;
   end if;
 
-  -- Una Venta puede empezar antes que el ajuste que obtuvo primero el bloqueo.
-  if v_product.updated_at > now() then
-    v_recorded_at := clock_timestamp();
-  end if;
+  v_recorded_at := inventory.stock_movement_time(new.business_id, new.product_id, new.created_at);
+  v_local_time := case when v_recorded_at = new.created_at then new.date + new.time
+    else v_recorded_at at time zone 'America/Caracas' end;
   update public.products set stock = stock - new.quantity, updated_at = greatest(now(), v_recorded_at)
   where business_id = new.business_id and id = new.product_id;
 
@@ -3631,7 +3652,8 @@ begin
     business_id, type, product_id, quantity, user_id, date, time, created_at,
     sale_id, return_id, stock_before, price_usd
   ) values (
-    new.business_id, 'exit', new.product_id, new.quantity, new.user_id, new.date, new.time, v_recorded_at,
+    new.business_id, 'exit', new.product_id, new.quantity, new.user_id,
+    v_local_time::date, v_local_time::time, v_recorded_at,
     new.sale_id, new.return_id, v_product.stock, new.price_usd
   );
   return new;
@@ -6270,6 +6292,10 @@ REVOKE ALL ON FUNCTION "inventory"."log_product_entry"() FROM PUBLIC;
 REVOKE ALL ON FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
 GRANT ALL ON FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."stock_movement_time"("p_business_id" "uuid", "p_product_id" "uuid", "p_requested_at" timestamp with time zone) FROM PUBLIC;
 
 
 

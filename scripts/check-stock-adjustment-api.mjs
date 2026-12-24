@@ -23,6 +23,12 @@ const { data: entry } = await api
         quantity: 8,
         price_usd: 10,
       },
+      ...["A", "B"].map((suffix) => ({
+        code: `KEY-${sharedRequestIdAcrossOperations.slice(0, 12)}-${suffix}`,
+        description: "Conflicto de clave",
+        quantity: 8,
+        price_usd: 10,
+      })),
     ],
   })
   .single()
@@ -82,3 +88,24 @@ const { data: product } = await api
   .single()
   .throwOnError();
 assert.equal(product.stock, concurrentAdjustment.error ? 3 : 2);
+
+const conflictingRequestId = crypto.randomUUID();
+const conflictingProducts = entry.lines.slice(1).map((line) => line.product_id);
+const attempts = await Promise.all(
+  conflictingProducts.map((id) =>
+    api.rpc("adjust_product_stock", { ...adjustment, p_request_id: conflictingRequestId, p_product_id: id }).single(),
+  ),
+);
+const accepted = attempts.find((attempt) => !attempt.error);
+const rejected = attempts.find((attempt) => attempt.error);
+assert.ok(accepted);
+assert.equal(rejected?.error.code, "P0001");
+assert.equal(rejected.error.message, "La clave de confirmación ya se usó con otro ajuste.");
+const { data: balances } = await api
+  .from("entry_products")
+  .select("id,stock")
+  .eq("business_id", businessId)
+  .in("id", conflictingProducts)
+  .throwOnError();
+assert.equal(balances.length, 2);
+for (const balance of balances) assert.equal(balance.stock, balance.id === accepted.data.product_id ? 5 : 8);
