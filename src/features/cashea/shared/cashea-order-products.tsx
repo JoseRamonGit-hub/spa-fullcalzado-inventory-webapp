@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { useSaleLines } from "@/features/transactions";
 import type { TransactionWithRelations } from "@/types";
-import { formatCurrencyUSD, formatInteger, formatDocumentProductDescription } from "@/utils/formatters";
+import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
+import { formatDocumentProductDescription } from "@/utils/document-product";
 import { fromCents, toCents } from "@/utils/money";
 
 type SaleProductLine = Pick<TransactionWithRelations, "id" | "quantity" | "products"> & {

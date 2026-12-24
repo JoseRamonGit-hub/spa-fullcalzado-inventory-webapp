@@ -5,12 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { narrowActionsColumn } from "@/components/ui/data-table-actions-column";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
-import {
-  formatCurrencyUSD,
-  formatCurrencyVES,
-  formatDateTime,
-  formatDocumentProductDescription,
-} from "@/utils/formatters";
+import { formatCurrencyUSD, formatCurrencyVES, formatDateTime } from "@/utils/formatters";
+import { formatDocumentProductDescription } from "@/utils/document-product";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, IterationCcw } from "lucide-react";
 import { CasheaLogoIcon, CasheaOrderLinkBadge } from "@/features/cashea";

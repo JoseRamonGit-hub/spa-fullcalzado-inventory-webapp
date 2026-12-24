@@ -62,8 +62,10 @@ export type UnclosedCashCloseDay = {
   summary: CashCloseSummary;
 };
 
+export type DocumentProduct = Pick<Product, "code" | "description"> & { currentReference?: boolean };
+
 type DocumentLine<Row> = Omit<Row, "product_code" | "product_description"> & {
-  products: Pick<Product, "code" | "description"> & { currentReference?: boolean };
+  products: DocumentProduct;
 };
 
 export type TransactionWithRelations = DocumentLine<Transaction> & {

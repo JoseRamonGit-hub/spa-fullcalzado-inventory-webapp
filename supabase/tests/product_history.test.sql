@@ -2,7 +2,7 @@ begin;
 
 set local search_path = public, extensions;
 
-select plan(17);
+select plan(18);
 select set_config('app.suppress_log_entry', 'true', true);
 
 insert into public.products (id, business_id, code, description, stock, price_usd)
@@ -290,6 +290,14 @@ select is(
      and sale_id is not null),
   4,
   'Every sale exit movement persists its sale_id'
+);
+
+select results_eq(
+  $$select to_jsonb(h) - array['code_before', 'code_after', 'description_after']
+    from api.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004') h$$,
+  $$select to_jsonb(h)
+    from public.get_product_history('10000000-0000-0000-0000-000000000001', '34000000-0000-0000-0000-000000000004') h$$,
+  'Ambos contratos conservan el mismo orden, los datos de la Venta y los vínculos Cashea'
 );
 
 select * from finish();

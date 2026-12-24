@@ -10,7 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ReturnMovementBadge } from "@/features/returns/components/return-movement-badge";
 import { CasheaLogoIcon, CasheaOrderNumber } from "@/features/cashea";
 import { cn } from "@/lib/utils";
-import { formatCurrencyUSD, formatCurrencyVES, formatDocumentProductDescription } from "@/utils/formatters";
+import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { formatDocumentProductDescription } from "@/utils/document-product";
 import { convertUsdToVes } from "@/utils/money";
 import { getCasheaReturnCredit, getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
 import { SplitReturnOutcome } from "./split-return-outcome";

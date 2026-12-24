@@ -10,13 +10,8 @@ import { useSaleLines } from "@/features/transactions";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { CasheaReturnMode } from "@/types";
-import {
-  formatCurrencyUSD,
-  formatCurrencyVES,
-  formatDateForBackend,
-  formatInteger,
-  formatDocumentProductDescription,
-} from "@/utils/formatters";
+import { formatCurrencyUSD, formatCurrencyVES, formatDateForBackend, formatInteger } from "@/utils/formatters";
+import { formatDocumentProductDescription } from "@/utils/document-product";
 import { useProcessCasheaReturn, useProcessLiveCasheaReturn } from "../data/use-cashea-mutations";
 import { useCasheaSaleReturns } from "../data/use-cashea-queries";
 import { useConfirmableCasheaOrderForm } from "../order-form/use-cashea-order-form";

@@ -25,7 +25,7 @@ function EditContext({ event }: { event: ProductHistoryEvent }) {
       : null;
   const summary =
     event.adjustment_reason ||
-    [codeChange, event.description_before && "Descripción", priceChange].filter(Boolean).join(" · ");
+    [codeChange && "Código", event.description_before && "Descripción", priceChange].filter(Boolean).join(" · ");
   if (!summary)
     return <span className="text-muted-foreground truncate">{event.quantity ? "Existencias" : "Catálogo"}</span>;
 
@@ -43,7 +43,7 @@ function EditContext({ event }: { event: ProductHistoryEvent }) {
         {codeChange ? (
           <p>
             <span className="text-muted-foreground block text-xs">Código</span>
-            {codeChange}
+            <span className="product-code">{codeChange}</span>
           </p>
         ) : null}
         {event.description_before ? (

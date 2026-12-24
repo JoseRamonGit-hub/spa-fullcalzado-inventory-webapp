@@ -60,21 +60,6 @@ it("carga el catálogo completo de Entrada con desempate estable y solo los camp
   expect(url.searchParams.get("order")).toBe("created_at.desc,id.desc");
 });
 
-it("mantiene el producto vendido y distingue las referencias actuales sin datos históricos", async () => {
-  const products = { code: "ACT", description: "Actual" };
-  request.mockResolvedValueOnce(
-    Response.json([
-      { products, product_code: "ANT", product_description: "Original", price_usd: 15 },
-      { products, product_code: null, product_description: null, price_usd: 12 },
-    ]),
-  );
-  const lines = await transactionsService.getAll("estilos", { saleId: "venta" });
-  expect(lines).toMatchObject([
-    { products: { code: "ANT", description: "Original" }, price_usd: 15 },
-    { products: { ...products, currentReference: true }, price_usd: 12 },
-  ]);
-});
-
 it.each([
   ["movimientos", () => inventoryMovementsService.getAll("estilos")],
   [

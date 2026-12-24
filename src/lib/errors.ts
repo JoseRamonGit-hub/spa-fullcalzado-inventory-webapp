@@ -16,6 +16,10 @@ export function toServiceError(error: { message: string; code?: string }): Servi
   return new ServiceError(error.message, error.code || undefined);
 }
 
+export function isUniqueViolation(error: unknown): error is ServiceError {
+  return error instanceof ServiceError && error.code === "23505";
+}
+
 /**
  * Mensaje para el usuario: el del servidor cuando una regla de negocio rechazó la operación,
  * y el genérico en cualquier otro caso (fallo de red, error inesperado).

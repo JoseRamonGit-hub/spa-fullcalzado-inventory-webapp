@@ -9,7 +9,7 @@ import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { ConfirmDialogSummarySection } from "@/components/modals/shared/modal-ui";
 import { ConfirmationModal, ConfirmationProductIdentity } from "@/components/modals/shared/confirmation-modal";
 import { useAppForm } from "@/hooks/form";
-import { ServiceError } from "@/lib/errors";
+import { isUniqueViolation } from "@/lib/errors";
 import { useUpdateProductCatalog } from "@/features/inventory/hooks/use-product-mutations";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { Product } from "@/types";
@@ -126,7 +126,7 @@ export function EditProductModal({ open, onOpenChange, product }: EditProductMod
         },
         {
           onError: (error) => {
-            if (error instanceof ServiceError && error.code === "23505") {
+            if (isUniqueViolation(error)) {
               setConfirmOpen(false);
               form.setFieldMeta("code", (meta) => ({
                 ...meta,
