@@ -4,7 +4,7 @@ import { useBatch } from "./hooks/use-batch";
 import { useSubmitBatch } from "./hooks/use-submit-batch";
 import { UnifiedEntryForm } from "./components/unified-entry-form";
 import { ConfirmBatchDialog } from "./components/confirm-batch-dialog";
-import { EntryReceipt } from "./components/entry-receipt";
+import { EntryReceipt } from "@/components/modals/shared/entry-receipt";
 import { BatchSummaryFooter } from "./components/batch-summary-footer";
 import { useModalKeyboardShortcuts } from "@/components/modals/shared/use-modal-keyboard-shortcuts";
 import { PendingBatchPanel } from "./components/pending-batch-panel";

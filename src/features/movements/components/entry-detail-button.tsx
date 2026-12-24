@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { FileText } from "lucide-react";
-import { EntryLines } from "@/components/modals/shared/entry-lines";
-import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
+import { EntryReceipt } from "@/components/modals/shared/entry-receipt";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
 import type { InventoryMovementWithRelations } from "@/types";
-import { formatDateTime } from "@/utils/formatters";
 import { useInventoryEntry } from "../hooks/use-movement-queries";
 
 export function EntryDetailButton({ movement }: { movement: InventoryMovementWithRelations }) {
@@ -41,46 +39,13 @@ function EntryDetail({
   movementId: string;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { data, isPending, isError, refetch } = useInventoryEntry(businessId, movementId);
+  const { data, isError, refetch } = useInventoryEntry(businessId, movementId);
   return (
-    <ResponsiveModal
-      open
+    <EntryReceipt
+      receipt={isError ? undefined : data}
+      isOpen
       onOpenChange={onOpenChange}
-      title={data?.entry_id === null ? "Movimiento de entrada" : "Entrada de inventario"}
-      description="Detalle de la recepción de mercancía."
-      headerSubtitle={
-        data && (
-          <span className="tabular-value">
-            {formatDateTime(data.created_at)} · {data.author_name}
-          </span>
-        )
-      }
-      dialogClassName="sm:max-w-2xl"
-      footer={<Button onClick={() => onOpenChange(false)}>Listo</Button>}
-    >
-      {isPending && <p role="status">Cargando entrada…</p>}
-      {isError && (
-        <div role="alert" className="flex items-center justify-between gap-2 text-sm">
-          No pudimos cargar la entrada.
-          <Button variant="outline" onClick={() => refetch()}>
-            Reintentar
-          </Button>
-        </div>
-      )}
-      {data && (
-        <>
-          <p className="text-muted-foreground mb-3 text-xs break-all">
-            {data.entry_id === null ? `Movimiento ${movementId}` : `Entrada ${data.entry_id}`}
-          </p>
-          {data.entry_id === null && (
-            <p className="mb-3 text-sm">
-              Este movimiento no tiene un documento asociado. El código y la descripción corresponden al catálogo
-              actual.
-            </p>
-          )}
-          <EntryLines lines={data.lines} />
-        </>
-      )}
-    </ResponsiveModal>
+      onRetry={isError ? () => refetch() : undefined}
+    />
   );
 }
