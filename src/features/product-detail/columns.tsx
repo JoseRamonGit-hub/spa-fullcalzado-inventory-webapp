@@ -13,13 +13,16 @@ import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 const columnHelper = createColumnHelper<DataTableFeatures, ProductHistoryEvent>();
 
 function EditContext({ event }: { event: ProductHistoryEvent }) {
+  const codeChange = event.code_before && event.code_after ? `${event.code_before} → ${event.code_after}` : null;
   const priceChange =
     event.price_usd_before != null && event.price_usd != null
       ? `${formatCurrencyUSD(event.price_usd_before)} → ${formatCurrencyUSD(event.price_usd)}`
       : null;
   const summary =
-    event.adjustment_reason || [event.description_before && "Descripción", priceChange].filter(Boolean).join(" · ");
-  if (!summary) return <span className="text-muted-foreground truncate">Existencias</span>;
+    event.adjustment_reason ||
+    [codeChange, event.description_before && "Descripción", priceChange].filter(Boolean).join(" · ");
+  if (!summary)
+    return <span className="text-muted-foreground truncate">{event.quantity ? "Existencias" : "Catálogo"}</span>;
 
   return (
     <Popover>
@@ -32,10 +35,19 @@ function EditContext({ event }: { event: ProductHistoryEvent }) {
       </PopoverTrigger>
       <PopoverContent align="start" aria-label="Detalle del ajuste" className="space-y-2 p-3 text-sm wrap-anywhere">
         {event.adjustment_reason ? <p>{event.adjustment_reason}</p> : null}
+        {codeChange ? (
+          <p>
+            <span className="text-muted-foreground block text-xs">Código</span>
+            {codeChange}
+          </p>
+        ) : null}
         {event.description_before ? (
           <p>
-            <span className="text-muted-foreground block text-xs">Descripción anterior</span>
+            <span className="text-muted-foreground block text-xs">
+              {event.description_after ? "Descripción" : "Descripción anterior"}
+            </span>
             {event.description_before}
+            {event.description_after && ` → ${event.description_after}`}
           </p>
         ) : null}
         {priceChange ? (

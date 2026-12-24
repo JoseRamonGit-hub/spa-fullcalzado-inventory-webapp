@@ -12,6 +12,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import type { CalendarDateRange, Product } from "@/types";
 import { getSingleCalendarDate } from "@/utils/formatters";
 import { useCan } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
 import { useExchangeRate } from "@/features/exchange-rates";
 import { Route } from "@/routes/_app/inventory";
 import { useNavigate } from "@tanstack/react-router";
@@ -19,6 +20,12 @@ import type { SortingState } from "@tanstack/react-table";
 import { InventoryAlertContext } from "./components/inventory-alert-context";
 
 export function InventoryPage() {
+  const businessId = useBusinessStore((state) => state.activeBusinessId);
+  const canManageProducts = useCan("products.manage");
+  return <BusinessInventory key={`${businessId}-${canManageProducts}`} canManageProducts={canManageProducts} />;
+}
+
+function BusinessInventory({ canManageProducts }: { canManageProducts: boolean }) {
   const { from, to, status } = Route.useSearch();
   const effectiveRange: CalendarDateRange = status ? {} : { from, to };
   const hasDateFilter = Boolean(effectiveRange.from || effectiveRange.to);
@@ -42,7 +49,6 @@ export function InventoryPage() {
   });
   const { data: exchangeRateData, isLoading: isExchangeRateLoading, isError: isExchangeRateError } = useExchangeRate();
   const isMobile = useIsMobile();
-  const canManageProducts = useCan("products.manage");
 
   const { searchInput, setSearchInput, filteredProducts } = useProductSearch(products);
   const hasActiveFilters = Boolean(searchInput.trim() || hasDateFilter || status);

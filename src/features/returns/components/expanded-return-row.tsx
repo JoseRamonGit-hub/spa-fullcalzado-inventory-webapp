@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ReturnMovementBadge } from "@/features/returns/components/return-movement-badge";
 import { CasheaLogoIcon, CasheaOrderNumber } from "@/features/cashea";
 import { cn } from "@/lib/utils";
-import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { formatCurrencyUSD, formatCurrencyVES, formatDocumentProductDescription } from "@/utils/formatters";
 import { convertUsdToVes } from "@/utils/money";
 import { getCasheaReturnCredit, getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
 import { SplitReturnOutcome } from "./split-return-outcome";
@@ -113,7 +113,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="product-code shrink-0 text-xs uppercase">{movement.product.code}</span>
                         <OverflowTooltip focusable={false} className="text-muted-foreground">
-                          {movement.product.description}
+                          {formatDocumentProductDescription(movement.product)}
                         </OverflowTooltip>
                       </div>
                     </TableCell>

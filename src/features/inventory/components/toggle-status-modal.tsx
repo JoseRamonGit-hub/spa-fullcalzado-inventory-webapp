@@ -20,7 +20,7 @@ export function ToggleStatusModal({ open, onOpenChange, product }: ToggleStatusM
 
   const handleConfirm = () => {
     const promise = toggleActive.mutateAsync(
-      { id: product.id, active: !product.active },
+      { p_business_id: product.business_id, p_product_id: product.id, p_active: !product.active },
       { onSuccess: () => onOpenChange(false) },
     );
 

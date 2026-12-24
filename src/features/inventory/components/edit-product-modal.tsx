@@ -9,6 +9,7 @@ import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { ConfirmDialogSummarySection } from "@/components/modals/shared/modal-ui";
 import { ConfirmationModal, ConfirmationProductIdentity } from "@/components/modals/shared/confirmation-modal";
 import { useAppForm } from "@/hooks/form";
+import { ServiceError } from "@/lib/errors";
 import { useUpdateProductCatalog } from "@/features/inventory/hooks/use-product-mutations";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { Product } from "@/types";
@@ -117,12 +118,23 @@ export function EditProductModal({ open, onOpenChange, product }: EditProductMod
     const promise = updateProduct
       .mutateAsync(
         {
+          p_business_id: product.business_id,
           p_product_id: product.id,
           p_code: pendingValues.code.trim(),
           p_description: pendingValues.description.trim(),
           p_price_usd: pendingValues.priceUsd,
         },
         {
+          onError: (error) => {
+            if (error instanceof ServiceError && error.code === "23505") {
+              setConfirmOpen(false);
+              form.setFieldMeta("code", (meta) => ({
+                ...meta,
+                isTouched: true,
+                errorMap: { ...meta.errorMap, onChange: error.message },
+              }));
+            }
+          },
           onSuccess: () => {
             setConfirmOpen(false);
             setPendingValues(null);

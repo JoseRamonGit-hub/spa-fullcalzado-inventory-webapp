@@ -5,7 +5,12 @@ import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { narrowActionsColumn } from "@/components/ui/data-table-actions-column";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
-import { formatCurrencyUSD, formatCurrencyVES, formatDateTime } from "@/utils/formatters";
+import {
+  formatCurrencyUSD,
+  formatCurrencyVES,
+  formatDateTime,
+  formatDocumentProductDescription,
+} from "@/utils/formatters";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, IterationCcw } from "lucide-react";
 import { CasheaLogoIcon, CasheaOrderLinkBadge } from "@/features/cashea";
@@ -98,7 +103,9 @@ export const columns = columnHelper.columns([
       row.original.lines ? (
         <span className="text-muted-foreground text-xs">{row.getIsExpanded() ? null : getValue()}</span>
       ) : (
-        <OverflowTooltip className="max-w-table-row">{getValue() || "—"}</OverflowTooltip>
+        <OverflowTooltip className="max-w-table-row">
+          {formatDocumentProductDescription(row.original.products)}
+        </OverflowTooltip>
       ),
   }),
   columnHelper.accessor("quantity", {

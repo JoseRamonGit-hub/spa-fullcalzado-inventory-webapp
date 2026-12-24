@@ -204,6 +204,28 @@ describe("ProductDetailPage", () => {
     expect(navigate).toHaveBeenCalledWith({ to: "/inventory" });
   });
 
+  it("shows the recorded catalog change even after a later rename", () => {
+    history = [
+      {
+        ...historyEvent,
+        type: "edit",
+        quantity: 0,
+        return_id: null,
+        code_before: "FC-001",
+        code_after: "FC-002",
+        description_before: "Original",
+        description_after: "Primera revisión",
+      },
+    ];
+    render(<ProductDetailPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver detalle del ajuste" }));
+    const detail = screen.getByLabelText("Detalle del ajuste");
+    expect(detail).toHaveTextContent("FC-001 → FC-002");
+    expect(detail).toHaveTextContent("Original → Primera revisión");
+    expect(detail).not.toHaveTextContent("FC-101");
+  });
+
   it("paginates the history in the client without changing the product summary", () => {
     history = Array.from({ length: 101 }, (_, index) => ({
       ...historyEvent,

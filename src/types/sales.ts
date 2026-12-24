@@ -62,8 +62,11 @@ export type UnclosedCashCloseDay = {
   summary: CashCloseSummary;
 };
 
-export type TransactionWithRelations = Transaction & {
-  products: Pick<Product, "code" | "description">;
+type DocumentLine<Row> = Omit<Row, "product_code" | "product_description"> & {
+  products: Pick<Product, "code" | "description"> & { currentReference?: boolean };
+};
+
+export type TransactionWithRelations = DocumentLine<Transaction> & {
   users: Pick<User, "fullname">;
   sales: {
     cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">[];
@@ -72,22 +75,17 @@ export type TransactionWithRelations = Transaction & {
   } | null;
 };
 
-export type ReturnItemWithProduct = ReturnItem & {
-  products: Pick<Product, "code" | "description">;
-};
-
-export type ReturnTransactionWithProduct = Transaction & {
-  products: Pick<Product, "code" | "description">;
-};
+export type ReturnItemWithProduct = DocumentLine<ReturnItem>;
+export type ReturnTransactionWithProduct = DocumentLine<Transaction>;
 
 type ReturnCasheaOrder = Pick<
   CasheaOrder,
   "id" | "order_number" | "paid_today_usd" | "financed_usd" | "initial_coupon_usd" | "total_usd" | "void_exchange_rate"
 >;
 
-export type ReturnReplacementTransaction = Pick<Transaction, "id" | "quantity" | "total_usd" | "total_ves"> & {
-  products: Pick<Product, "code" | "description">;
-};
+export type ReturnReplacementTransaction = DocumentLine<
+  Pick<Transaction, "id" | "quantity" | "total_usd" | "total_ves">
+>;
 
 type ReturnOriginSale = Pick<Tables<"sales">, "id" | "date"> & {
   cashea_order: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason"> | null;

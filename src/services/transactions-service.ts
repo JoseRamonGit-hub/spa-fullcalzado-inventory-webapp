@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./read-all-pages";
+import { withDocumentProduct } from "./document-product";
 import type { CalendarDateRange, ProcessSalePayload, SalesSummaryMetrics, TransactionWithRelations } from "@/types";
 import type { Json } from "@/types/supabase";
 import { formatDateForBackend, normalizeCalendarDateRange } from "@/utils/formatters";
@@ -22,14 +23,14 @@ export const transactionsService = {
   getSaleLines: async (businessId: string, saleId: string, signal: AbortSignal) => {
     const query = supabase
       .from("transactions")
-      .select("id, product_id, quantity, price_usd, products(code, description)")
+      .select("id, product_id, quantity, price_usd, product_code, product_description, products(code, description)")
       .eq("business_id", businessId)
       .eq("sale_id", saleId)
       .order("created_at")
       .order("id")
       .abortSignal(signal);
 
-    return readAllPages(query);
+    return (await readAllPages(query)).map(withDocumentProduct);
   },
 
   getAll: async (businessId: string, filter?: TransactionsFilter): Promise<TransactionWithRelations[]> => {
@@ -39,17 +40,17 @@ export const transactionsService = {
       .eq("business_id", businessId)
       .order("created_at", { ascending: false });
 
-    if (filter?.saleId) return readAllPages(query.eq("sale_id", filter.saleId).order("id"));
-
     const { from, to } = normalizeCalendarDateRange(filter);
-    if (from || to) {
+    if (filter?.saleId) {
+      query = query.eq("sale_id", filter.saleId);
+    } else if (from || to) {
       if (from) query = query.gte("date", from);
       if (to) query = query.lte("date", to);
     } else {
       query = query.eq("date", formatDateForBackend(new Date()));
     }
 
-    return readAllPages(query.order("id"));
+    return (await readAllPages(query.order("id"))).map(withDocumentProduct);
   },
 
   getSummary: async (businessId: string, range?: CalendarDateRange): Promise<SalesSummaryMetrics> => {

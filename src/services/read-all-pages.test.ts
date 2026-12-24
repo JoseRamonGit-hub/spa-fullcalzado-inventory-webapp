@@ -21,6 +21,8 @@ vi.mock("@/lib/supabase", async () => {
 const rows = Array.from({ length: 3160 }, (_, index) => ({
   id: String(index),
   product_id: String(index),
+  return_items: [],
+  transactions: [],
   code: index === 1016 ? "JORDAN" : String(index),
   total_usd: 1,
 }));
@@ -56,6 +58,21 @@ it("carga el catálogo completo de Entrada con desempate estable y solo los camp
   expect(new Headers(init?.headers).get("Accept-Profile")).toBe("api");
   expect(url.searchParams.get("select")).toBe("id,code,description,price_usd,stock,active");
   expect(url.searchParams.get("order")).toBe("created_at.desc,id.desc");
+});
+
+it("mantiene el producto vendido y distingue las referencias actuales sin datos históricos", async () => {
+  const products = { code: "ACT", description: "Actual" };
+  request.mockResolvedValueOnce(
+    Response.json([
+      { products, product_code: "ANT", product_description: "Original", price_usd: 15 },
+      { products, product_code: null, product_description: null, price_usd: 12 },
+    ]),
+  );
+  const lines = await transactionsService.getAll("estilos", { saleId: "venta" });
+  expect(lines).toMatchObject([
+    { products: { code: "ANT", description: "Original" }, price_usd: 15 },
+    { products: { ...products, currentReference: true }, price_usd: 12 },
+  ]);
 });
 
 it.each([

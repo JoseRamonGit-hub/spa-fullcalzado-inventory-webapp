@@ -9,6 +9,7 @@ import type {
   InventoryProduct,
   ProductDetail,
   ProductStockAlertType,
+  SetProductActivePayload,
   UpdateProductCatalogPayload,
 } from "@/types";
 import { getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
@@ -138,11 +139,8 @@ export const productsService = {
     return data;
   },
 
-  updateCatalog: async (businessId: string, payload: UpdateProductCatalogPayload): Promise<void> => {
-    const { error } = await supabase.rpc("edit_product", {
-      p_business_id: businessId,
-      ...payload,
-    });
+  updateCatalog: async (payload: UpdateProductCatalogPayload): Promise<void> => {
+    const { error } = await supabase.schema("api").rpc("edit_product", payload);
     if (error) throw toServiceError(error);
   },
 
@@ -154,12 +152,8 @@ export const productsService = {
     if (error) throw toServiceError(error);
   },
 
-  toggleActive: async (businessId: string, id: string, active: boolean): Promise<void> => {
-    const { error } = await supabase.rpc("set_product_active", {
-      p_business_id: businessId,
-      p_product_id: id,
-      p_active: active,
-    });
+  toggleActive: async (payload: SetProductActivePayload): Promise<void> => {
+    const { error } = await supabase.schema("api").rpc("set_product_active", payload);
     if (error) throw toServiceError(error);
   },
 };

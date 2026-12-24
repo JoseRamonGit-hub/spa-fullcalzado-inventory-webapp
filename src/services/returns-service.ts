@@ -11,6 +11,7 @@ import type { Json } from "@/types/supabase";
 import { formatDateForBackend, getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
 import { readAllPages } from "./read-all-pages";
+import { withDocumentProduct } from "./document-product";
 import type { QueryData } from "@supabase/supabase-js";
 
 const RETURN_WITH_RELATIONS_SELECT = `
@@ -27,7 +28,9 @@ const RETURN_WITH_RELATIONS_SELECT = `
   ),
   replacement_sale:sales!returns_business_replacement_sale_fkey(
     id, date,
-    transactions!transactions_business_sale_fkey(id, quantity, total_usd, total_ves, products(code, description)),
+    transactions!transactions_business_sale_fkey(
+      id, quantity, total_usd, total_ves, product_code, product_description, products(code, description)
+    ),
     cashea_orders!cashea_orders_business_sale_fkey(
       id, order_number, status, void_reason, paid_today_usd, exchange_rate,
       cashea_order_adjustments!cashea_order_adjustments_business_order_fkey(previous_paid_today_usd)
@@ -54,8 +57,13 @@ function selectReturns(businessId: string) {
 function mapReturnRecord({
   origin_sale: originSale,
   replacement_sale: sale,
-  ...record
+  ...row
 }: QueryData<ReturnType<typeof selectReturns>>[number]): ReturnWithRelations {
+  const record = {
+    ...row,
+    return_items: row.return_items.map(withDocumentProduct),
+    transactions: row.transactions.map(withDocumentProduct),
+  };
   const mappedOriginSale = originSale
     ? {
         id: originSale.id,
@@ -88,7 +96,7 @@ function mapReturnRecord({
       date: sale.date,
       total_usd: fromCents(totals.usd),
       total_ves: fromCents(totals.ves),
-      transactions: sale.transactions,
+      transactions: sale.transactions.map(withDocumentProduct),
       cashea_order: order
         ? {
             id: order.id,

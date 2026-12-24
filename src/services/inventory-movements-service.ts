@@ -42,7 +42,7 @@ export const inventoryMovementsService = {
     productId: string,
     range: ProductHistoryRange,
   ): Promise<ProductHistoryEvent[]> => {
-    const query = supabase.rpc("get_product_history", {
+    const query = supabase.schema("api").rpc("get_product_history", {
       p_business_id: businessId,
       p_product_id: productId,
       p_start_date: range.startDate,

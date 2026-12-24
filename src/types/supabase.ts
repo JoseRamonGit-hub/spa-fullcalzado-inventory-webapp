@@ -51,6 +51,16 @@ export type Database = {
           user_id: string;
         }[];
       };
+      edit_product: {
+        Args: {
+          p_business_id: string;
+          p_code?: string;
+          p_description?: string;
+          p_price_usd?: number;
+          p_product_id: string;
+        };
+        Returns: undefined;
+      };
       get_inventory_entry: {
         Args: { p_business_id: string; p_movement_id: string };
         Returns: {
@@ -60,6 +70,46 @@ export type Database = {
           entry_id: string;
           lines: Json;
         }[];
+      };
+      get_product_history: {
+        Args: {
+          p_business_id: string;
+          p_end_date?: string;
+          p_product_id: string;
+          p_show_all?: boolean;
+          p_start_date?: string;
+        };
+        Returns: {
+          adjustment_reason: string;
+          business_id: string;
+          cashea_order_id: string;
+          cashea_order_number: string;
+          cashea_order_status: Database["public"]["Enums"]["cashea_order_status"];
+          cashea_order_void_reason: Database["public"]["Enums"]["cashea_void_reason"];
+          code_after: string;
+          code_before: string;
+          created_at: string;
+          date: string;
+          description_after: string;
+          description_before: string;
+          id: string;
+          is_replacement_exit: boolean;
+          price_usd: number;
+          price_usd_before: number;
+          product_id: string;
+          quantity: number;
+          return_id: string;
+          sale_id: string;
+          stock_before: number;
+          time: string;
+          type: Database["public"]["Enums"]["movement_types"];
+          user_fullname: string;
+          user_id: string;
+        }[];
+      };
+      set_product_active: {
+        Args: { p_active: boolean; p_business_id: string; p_product_id: string };
+        Returns: undefined;
       };
     };
     Enums: {
@@ -685,8 +735,11 @@ export type Database = {
         Row: {
           adjustment_reason: string | null;
           business_id: string;
+          code_after: string | null;
+          code_before: string | null;
           created_at: string | null;
           date: string;
+          description_after: string | null;
           description_before: string | null;
           id: string;
           price_usd: number | null;
@@ -703,8 +756,11 @@ export type Database = {
         Insert: {
           adjustment_reason?: string | null;
           business_id: string;
+          code_after?: string | null;
+          code_before?: string | null;
           created_at?: string | null;
           date?: string;
+          description_after?: string | null;
           description_before?: string | null;
           id?: string;
           price_usd?: number | null;
@@ -721,8 +777,11 @@ export type Database = {
         Update: {
           adjustment_reason?: string | null;
           business_id?: string;
+          code_after?: string | null;
+          code_before?: string | null;
           created_at?: string | null;
           date?: string;
+          description_after?: string | null;
           description_before?: string | null;
           id?: string;
           price_usd?: number | null;
@@ -824,6 +883,8 @@ export type Database = {
           id: string;
           price_usd: number;
           price_ves: number;
+          product_code: string | null;
+          product_description: string | null;
           product_id: string;
           quantity: number;
           return_id: string;
@@ -833,6 +894,8 @@ export type Database = {
           id?: string;
           price_usd: number;
           price_ves: number;
+          product_code?: string | null;
+          product_description?: string | null;
           product_id: string;
           quantity: number;
           return_id: string;
@@ -842,6 +905,8 @@ export type Database = {
           id?: string;
           price_usd?: number;
           price_ves?: number;
+          product_code?: string | null;
+          product_description?: string | null;
           product_id?: string;
           quantity?: number;
           return_id?: string;
@@ -1014,6 +1079,8 @@ export type Database = {
           id: string;
           price_usd: number;
           price_ves: number;
+          product_code: string | null;
+          product_description: string | null;
           product_id: string;
           quantity: number;
           return_id: string | null;
@@ -1031,6 +1098,8 @@ export type Database = {
           id?: string;
           price_usd: number;
           price_ves: number;
+          product_code?: string | null;
+          product_description?: string | null;
           product_id: string;
           quantity: number;
           return_id?: string | null;
@@ -1048,6 +1117,8 @@ export type Database = {
           id?: string;
           price_usd?: number;
           price_ves?: number;
+          product_code?: string | null;
+          product_description?: string | null;
           product_id?: string;
           quantity?: number;
           return_id?: string | null;

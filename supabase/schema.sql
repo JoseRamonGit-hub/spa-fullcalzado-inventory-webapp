@@ -126,6 +126,17 @@ $$;
 ALTER FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying DEFAULT NULL::character varying, "p_description" character varying DEFAULT NULL::character varying, "p_price_usd" numeric DEFAULT NULL::numeric) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select inventory.edit_product($1, $2, $3, $4, $5);
+$_$;
+
+
+ALTER FUNCTION "api"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "created_at" timestamp with time zone, "author_name" "text", "lines" "jsonb")
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -135,6 +146,35 @@ $$;
 
 
 ALTER FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date" DEFAULT NULL::"date", "p_end_date" "date" DEFAULT NULL::"date", "p_show_all" boolean DEFAULT false) RETURNS TABLE("id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "type" "public"."movement_types", "quantity" integer, "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "sale_id" "uuid", "return_id" "uuid", "stock_before" integer, "price_usd" numeric, "price_usd_before" numeric, "description_before" "text", "adjustment_reason" "text", "user_fullname" "text", "is_replacement_exit" boolean, "cashea_order_id" "uuid", "cashea_order_number" "text", "cashea_order_status" "public"."cashea_order_status", "cashea_order_void_reason" "public"."cashea_void_reason", "code_before" "text", "code_after" "text", "description_after" "text")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $_$
+  select h.id, h.business_id, h.product_id, h.user_id, h.type, h.quantity, h.date, h.time,
+    h.created_at, h.sale_id, h.return_id, h.stock_before, h.price_usd, h.price_usd_before,
+    h.description_before, h.adjustment_reason, h.user_fullname, h.is_replacement_exit,
+    h.cashea_order_id, h.cashea_order_number, h.cashea_order_status, h.cashea_order_void_reason,
+    m.code_before, m.code_after, m.description_after
+  from public.get_product_history($1, $2, $3, $4, $5) with ordinality h
+  join public.inventory_movements m on m.business_id = h.business_id and m.id = h.id
+  order by h.ordinality;
+$_$;
+
+
+ALTER FUNCTION "api"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $_$
+  select inventory.set_product_active($1, $2, $3);
+$_$;
+
+
+ALTER FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
 
 SET default_tablespace = '';
 
@@ -216,6 +256,24 @@ $_$;
 ALTER FUNCTION "inventory"."apply_entry_line"("p_entry" "inventory"."entries", "p_number" integer, "p_line" "jsonb") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "inventory"."capture_product_identity"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  select p.code, p.description into new.product_code, new.product_description
+  from public.products p
+  where p.business_id = new.business_id and p.id = new.product_id
+  for update;
+
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."capture_product_identity"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "lines" "jsonb")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -261,6 +319,82 @@ $$;
 
 
 ALTER FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying DEFAULT NULL::character varying, "p_description" character varying DEFAULT NULL::character varying, "p_price_usd" numeric DEFAULT NULL::numeric, "p_stock" integer DEFAULT NULL::integer) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_old public.products%rowtype;
+  v_code text;
+  v_description text;
+  v_price numeric;
+begin
+  perform private.require_business_permission(
+    p_business_id, 'products.manage', 'Solo un administrador puede editar productos'
+  );
+
+  select * into v_old from public.products
+  where business_id = p_business_id and id = p_product_id for update;
+  if not found then
+    raise exception 'Producto no encontrado';
+  end if;
+
+  if p_stock is not null and p_stock <> v_old.stock then
+    raise exception using errcode = '22023',
+      message = 'Las existencias deben modificarse mediante un ajuste de inventario';
+  end if;
+
+  v_code := coalesce(btrim(p_code), v_old.code);
+  v_description := coalesce(btrim(p_description), v_old.description);
+  v_price := coalesce(p_price_usd, v_old.price_usd);
+
+  if v_code = '' then
+    raise exception using errcode = '22023', message = 'El código es obligatorio';
+  elsif char_length(v_code) > 20 then
+    raise exception using errcode = '22023', message = 'El código no puede superar 20 caracteres';
+  elsif v_description = '' then
+    raise exception using errcode = '22023', message = 'La descripción es obligatoria';
+  elsif char_length(v_description) > 120 then
+    raise exception using errcode = '22023', message = 'La descripción no puede superar 120 caracteres';
+  elsif v_price < 0 then
+    raise exception using errcode = '22023', message = 'El precio no puede ser negativo';
+  elsif v_price > 9999999999.99 or v_price <> round(v_price, 2) then
+    raise exception using errcode = '22023', message = 'Revisa el precio y usa hasta dos decimales';
+  end if;
+
+  if (v_code, v_description, v_price) = (v_old.code, v_old.description, v_old.price_usd) then
+    raise exception using errcode = '22023', message = 'No se detectaron cambios en los datos del producto';
+  end if;
+
+  begin
+    update public.products
+    set code = v_code, description = v_description, price_usd = v_price, updated_at = now()
+    where business_id = p_business_id and id = p_product_id;
+  exception when unique_violation then
+    raise exception using errcode = '23505', message = 'El código ya existe en este negocio. Elige otro código.';
+  end;
+
+  insert into public.inventory_movements (
+    business_id, product_id, type, quantity, user_id, stock_before, price_usd,
+    price_usd_before, code_before, code_after, description_before, description_after
+  ) values (
+    p_business_id, p_product_id, 'edit', 0, auth.uid(), v_old.stock, v_price,
+    nullif(v_old.price_usd, v_price), nullif(v_old.code, v_code), v_code,
+    nullif(v_old.description, v_description), v_description
+  );
+
+  return jsonb_build_object(
+    'id', p_product_id, 'business_id', p_business_id,
+    'stock_before', v_old.stock, 'stock_after', v_old.stock,
+    'price_usd_before', v_old.price_usd, 'price_usd_after', v_price
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "inventory"."entry_receipt_lines"("p_business_id" "uuid", "p_entry_id" "uuid") RETURNS "jsonb"
@@ -338,6 +472,72 @@ $$;
 
 
 ALTER FUNCTION "inventory"."log_product_entry"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_product public.products%rowtype;
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+begin
+  perform private.require_business_permission(
+    p_business_id, 'products.manage',
+    'Solo un administrador puede activar o desactivar productos'
+  );
+
+  select *
+  into v_product
+  from public.products
+  where business_id = p_business_id
+    and id = p_product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto no encontrado';
+  end if;
+
+  if v_product.active is not distinct from p_active then
+    return;
+  end if;
+
+  update public.products
+  set active = p_active,
+      updated_at = now()
+  where business_id = p_business_id
+    and id = p_product_id;
+
+  insert into public.inventory_movements (
+    business_id,
+    type,
+    product_id,
+    quantity,
+    user_id,
+    date,
+    time,
+    created_at
+  )
+  values (
+    p_business_id,
+    case
+      when p_active then 'activation'::public.movement_types
+      else 'deactivation'::public.movement_types
+    end,
+    p_product_id,
+    0,
+    v_actor,
+    v_date,
+    v_time,
+    now()
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "inventory"."sync_stock_on_entry_movement"() RETURNS "trigger"
@@ -1182,128 +1382,6 @@ $$;
 
 
 ALTER FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying DEFAULT NULL::character varying, "p_description" character varying DEFAULT NULL::character varying, "p_price_usd" numeric DEFAULT NULL::numeric, "p_stock" integer DEFAULT NULL::integer) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  v_actor uuid := (select auth.uid());
-  v_old public.products%rowtype;
-  v_new_code varchar;
-  v_new_description varchar;
-  v_new_price numeric;
-  v_date date := (now() at time zone 'America/Caracas')::date;
-  v_time time := (now() at time zone 'America/Caracas')::time;
-begin
-  perform private.require_business_permission(
-    p_business_id, 'products.manage',
-    'Solo un administrador puede editar productos'
-  );
-
-  select *
-  into v_old
-  from public.products
-  where business_id = p_business_id
-    and id = p_product_id
-  for update;
-
-  if not found then
-    raise exception 'Producto no encontrado';
-  end if;
-
-  if p_stock is not null and p_stock <> v_old.stock then
-    raise exception using
-      errcode = '22023',
-      message = 'Las existencias deben modificarse mediante un ajuste de inventario';
-  end if;
-
-  if p_code is not null and btrim(p_code) = '' then
-    raise exception using errcode = '22023', message = 'El código es obligatorio';
-  end if;
-
-  if p_description is not null and btrim(p_description) = '' then
-    raise exception using errcode = '22023', message = 'La descripción es obligatoria';
-  end if;
-
-  if p_price_usd is not null and p_price_usd < 0 then
-    raise exception using errcode = '22023', message = 'El precio no puede ser negativo';
-  end if;
-
-  v_new_code := coalesce(btrim(p_code), v_old.code);
-  v_new_description := coalesce(btrim(p_description), v_old.description);
-  v_new_price := coalesce(p_price_usd, v_old.price_usd);
-
-  if char_length(v_new_code) > 20 then
-    raise exception using errcode = '22023', message = 'El código no puede superar 20 caracteres';
-  end if;
-
-  if char_length(v_new_description) > 120 then
-    raise exception using errcode = '22023', message = 'La descripción no puede superar 120 caracteres';
-  end if;
-
-  if v_new_code = v_old.code
-    and v_new_description = v_old.description
-    and v_new_price = v_old.price_usd then
-    raise exception using errcode = '22023', message = 'No se detectaron cambios en los datos del producto';
-  end if;
-
-  perform set_config('app.suppress_log_entry', 'true', true);
-
-  update public.products
-  set
-    code = v_new_code,
-    description = v_new_description,
-    price_usd = v_new_price,
-    updated_at = now()
-  where business_id = p_business_id
-    and id = p_product_id;
-
-  insert into public.inventory_movements (
-    business_id,
-    type,
-    product_id,
-    quantity,
-    user_id,
-    date,
-    time,
-    created_at,
-    stock_before,
-    price_usd,
-    price_usd_before,
-    description_before,
-    adjustment_reason
-  )
-  values (
-    p_business_id,
-    'edit',
-    p_product_id,
-    0,
-    v_actor,
-    v_date,
-    v_time,
-    now(),
-    v_old.stock,
-    v_new_price,
-    case when v_new_price <> v_old.price_usd then v_old.price_usd else null end,
-    case when v_new_description <> v_old.description then v_old.description else null end,
-    null
-  );
-
-  return jsonb_build_object(
-    'id', p_product_id,
-    'business_id', p_business_id,
-    'stock_before', v_old.stock,
-    'stock_after', v_old.stock,
-    'price_usd_before', v_old.price_usd,
-    'price_usd_after', v_new_price
-  );
-end;
-$$;
-
-
-ALTER FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."cash_closes" (
@@ -4013,72 +4091,6 @@ $$;
 ALTER FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-declare
-  v_actor uuid := (select auth.uid());
-  v_product public.products%rowtype;
-  v_date date := (now() at time zone 'America/Caracas')::date;
-  v_time time := (now() at time zone 'America/Caracas')::time;
-begin
-  perform private.require_business_permission(
-    p_business_id, 'products.manage',
-    'Solo un administrador puede activar o desactivar productos'
-  );
-
-  select *
-  into v_product
-  from public.products
-  where business_id = p_business_id
-    and id = p_product_id
-  for update;
-
-  if not found then
-    raise exception 'Producto no encontrado';
-  end if;
-
-  if v_product.active is not distinct from p_active then
-    return;
-  end if;
-
-  update public.products
-  set active = p_active,
-      updated_at = now()
-  where business_id = p_business_id
-    and id = p_product_id;
-
-  insert into public.inventory_movements (
-    business_id,
-    type,
-    product_id,
-    quantity,
-    user_id,
-    date,
-    time,
-    created_at
-  )
-  values (
-    p_business_id,
-    case
-      when p_active then 'activation'::public.movement_types
-      else 'deactivation'::public.movement_types
-    end,
-    p_product_id,
-    0,
-    v_actor,
-    v_date,
-    v_time,
-    now()
-  );
-end;
-$$;
-
-
-ALTER FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4528,7 +4540,7 @@ CREATE OR REPLACE FUNCTION "public"."edit_product"("p_business_id" "uuid", "p_pr
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $_$
-  select private.edit_product($1, $2, $3, $4, $5, $6)
+  select inventory.edit_product($1, $2, $3, $4, $5, $6);
 $_$;
 
 
@@ -4860,7 +4872,7 @@ CREATE OR REPLACE FUNCTION "public"."set_product_active"("p_business_id" "uuid",
     LANGUAGE "sql"
     SET "search_path" TO ''
     AS $_$
-  select private.set_product_active($1, $2, $3)
+  select inventory.set_product_active($1, $2, $3);
 $_$;
 
 
@@ -5189,6 +5201,9 @@ CREATE TABLE IF NOT EXISTS "public"."inventory_movements" (
     "business_id" "uuid" NOT NULL,
     "adjustment_reason" "text",
     "sale_id" "uuid",
+    "code_before" "text",
+    "code_after" "text",
+    "description_after" "text",
     CONSTRAINT "inventory_movements_adjustment_reason_length_check" CHECK ((("adjustment_reason" IS NULL) OR (("char_length"("btrim"("adjustment_reason")) >= 3) AND ("char_length"("btrim"("adjustment_reason")) <= 240)))),
     CONSTRAINT "inventory_movements_adjustment_reason_type_check" CHECK ((("adjustment_reason" IS NULL) OR ("type" = 'edit'::"public"."movement_types"))),
     CONSTRAINT "inventory_movements_quantity_check" CHECK ((("quantity" > 0) OR ("type" = ANY (ARRAY['edit'::"public"."movement_types", 'activation'::"public"."movement_types", 'deactivation'::"public"."movement_types"])))),
@@ -5222,6 +5237,8 @@ CREATE TABLE IF NOT EXISTS "public"."return_items" (
     "price_usd" numeric(12,2) NOT NULL,
     "price_ves" numeric(12,2) NOT NULL,
     "business_id" "uuid" NOT NULL,
+    "product_code" "text",
+    "product_description" "text",
     CONSTRAINT "return_items_price_usd_check" CHECK (("price_usd" > (0)::numeric)),
     CONSTRAINT "return_items_price_ves_check" CHECK (("price_ves" > (0)::numeric)),
     CONSTRAINT "return_items_quantity_check" CHECK (("quantity" > 0))
@@ -5300,6 +5317,8 @@ CREATE TABLE IF NOT EXISTS "public"."transactions" (
     "return_id" "uuid",
     "business_id" "uuid" NOT NULL,
     "sale_id" "uuid",
+    "product_code" "text",
+    "product_description" "text",
     CONSTRAINT "transactions_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
     CONSTRAINT "transactions_price_usd_check" CHECK (("price_usd" > (0)::numeric)),
     CONSTRAINT "transactions_price_ves_check" CHECK (("price_ves" > (0)::numeric)),
@@ -5676,6 +5695,14 @@ CREATE INDEX "user_business_access_business_user_idx" ON "public"."user_business
 
 
 CREATE OR REPLACE TRIGGER "archive_cash_close_version" AFTER UPDATE OF "closed_at" ON "public"."cash_closes" FOR EACH ROW EXECUTE FUNCTION "private"."archive_cash_close_version"();
+
+
+
+CREATE OR REPLACE TRIGGER "capture_return_product" BEFORE INSERT ON "public"."return_items" FOR EACH ROW EXECUTE FUNCTION "inventory"."capture_product_identity"();
+
+
+
+CREATE OR REPLACE TRIGGER "capture_sale_product" BEFORE INSERT ON "public"."transactions" FOR EACH ROW EXECUTE FUNCTION "inventory"."capture_product_identity"();
 
 
 
@@ -6132,8 +6159,23 @@ GRANT ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p
 
 
 
+REVOKE ALL ON FUNCTION "api"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
 
 
 
@@ -6141,8 +6183,18 @@ REVOKE ALL ON FUNCTION "inventory"."apply_entry_line"("p_entry" "inventory"."ent
 
 
 
+REVOKE ALL ON FUNCTION "inventory"."capture_product_identity"() FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "inventory"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "service_role";
 
 
 
@@ -6156,6 +6208,12 @@ GRANT ALL ON FUNCTION "inventory"."get_entry"("p_business_id" "uuid", "p_movemen
 
 
 REVOKE ALL ON FUNCTION "inventory"."log_product_entry"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "inventory"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "service_role";
 
 
 
@@ -6255,12 +6313,6 @@ GRANT ALL ON FUNCTION "private"."create_cashea_sale"("p_business_id" "uuid", "p_
 REVOKE ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "authenticated";
 GRANT ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "authenticated";
-GRANT ALL ON FUNCTION "private"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric, "p_stock" integer) TO "service_role";
 
 
 
@@ -6435,12 +6487,6 @@ GRANT ALL ON FUNCTION "private"."require_business_write_access"("p_business_id" 
 REVOKE ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") TO "service_role";
-
-
-
-REVOKE ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
-GRANT ALL ON FUNCTION "private"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "service_role";
 
 
 

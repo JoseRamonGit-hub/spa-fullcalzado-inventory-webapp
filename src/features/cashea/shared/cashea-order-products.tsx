@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { useSaleLines } from "@/features/transactions";
 import type { TransactionWithRelations } from "@/types";
-import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
+import { formatCurrencyUSD, formatInteger, formatDocumentProductDescription } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
 
 type SaleProductLine = Pick<TransactionWithRelations, "id" | "quantity" | "products"> & {
@@ -42,7 +42,7 @@ export function CasheaOrderProducts({
               >
                 <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
                   {products?.code && <span className="product-code min-w-0 uppercase">{products.code}</span>}
-                  <span className="min-w-0">{products?.description || "Producto sin descripción"}</span>
+                  <span className="min-w-0">{formatDocumentProductDescription(products)}</span>
                   {showLineTotals && quantity > 1 && (
                     <span className="tabular-value text-muted-foreground shrink-0">× {formatInteger(quantity)}</span>
                   )}

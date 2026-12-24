@@ -1,4 +1,9 @@
-import type { CalendarDateRange } from "@/types";
+import type { CalendarDateRange, TransactionWithRelations } from "@/types";
+
+export function formatDocumentProductDescription(product: TransactionWithRelations["products"]) {
+  const description = product?.description || "Producto sin descripción";
+  return product?.currentReference ? `Catálogo actual · ${description}` : description;
+}
 
 const LOCALE_VE = "es-VE";
 const LOCALE_US = "en-US";

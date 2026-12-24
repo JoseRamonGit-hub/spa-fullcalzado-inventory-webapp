@@ -3,6 +3,7 @@ import { act, fireEvent, render as renderWithProviders, screen } from "@testing-
 import { InventoryPage } from "./page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth";
+import { useBusinessStore } from "@/features/business";
 import type { InventoryProduct, User } from "@/types";
 
 const navigate = vi.fn();
@@ -173,6 +174,15 @@ describe("InventoryPage product navigation", () => {
     inventoryStatus = "low_stock";
     rerender(<InventoryPage />);
     expect(screen.getByRole("button", { name: /no está disponible mientras revisas alertas/i })).toBeDisabled();
+  });
+
+  it("discards a catalog draft when switching stores", () => {
+    useBusinessStore.setState({ activeBusinessId: "business-1" });
+    render(<InventoryPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Editar datos del producto FC-101" }));
+    expect(screen.getByText("Editando FC-101")).toBeInTheDocument();
+    act(() => useBusinessStore.setState({ activeBusinessId: "business-2" }));
+    expect(screen.queryByText("Editando FC-101")).not.toBeInTheDocument();
   });
 
   it("keeps desktop administrative actions independent from row navigation", () => {

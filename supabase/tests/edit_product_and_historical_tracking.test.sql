@@ -17,7 +17,15 @@
 
 BEGIN;
 
-SELECT plan(22);
+SELECT plan(24);
+
+SELECT ok(
+  not has_function_privilege('anon', 'api.edit_product(uuid,uuid,varchar,varchar,numeric)', 'EXECUTE')
+  and not has_function_privilege('anon', 'api.set_product_active(uuid,uuid,boolean)', 'EXECUTE')
+  and not has_function_privilege('anon', 'api.get_product_history(uuid,uuid,date,date,boolean)', 'EXECUTE')
+  and not has_table_privilege('authenticated', 'public.products', 'UPDATE'),
+  'La API de catálogo exige sesión y el cliente no puede saltarse la autorización con UPDATE'
+);
 
 -- ============================================================================
 -- SETUP
@@ -417,6 +425,31 @@ SELECT is(
    WHERE id = 'aaaa0000-0000-0000-0000-000000000001'),
   15,
   'TEST 7d: Rejected adjustments leave stock unchanged'
+);
+
+SET LOCAL ROLE authenticated;
+
+SELECT api.edit_product(
+  '10000000-0000-0000-0000-000000000001', 'aaaa0000-0000-0000-0000-000000000001',
+  ' NUEVO ', ' Primera revisión ', 31
+);
+SELECT public.edit_product(
+  '10000000-0000-0000-0000-000000000001', 'aaaa0000-0000-0000-0000-000000000001',
+  'FINAL', 'Segunda revisión'
+);
+SELECT api.edit_product(
+  '10000000-0000-0000-0000-000000000001', 'aaaa0000-0000-0000-0000-000000000002',
+  'NUEVO'
+);
+
+SELECT results_eq(
+  $$select code_before, code_after, description_before, description_after, price_usd, quantity
+    from api.get_product_history('10000000-0000-0000-0000-000000000001',
+      'aaaa0000-0000-0000-0000-000000000001', p_show_all := true)
+    where code_before is not null order by code_after$$,
+  $$values ('NUEVO', 'FINAL', 'Primera revisión', 'Segunda revisión', 31::numeric, 0),
+           ('TEST-EDIT-001', 'NUEVO', 'Zapato editado', 'Primera revisión', 31::numeric, 0)$$,
+  'El Historial conserva cada edición de ambas API aunque otro Producto reutilice el código'
 );
 
 -- ============================================================================
