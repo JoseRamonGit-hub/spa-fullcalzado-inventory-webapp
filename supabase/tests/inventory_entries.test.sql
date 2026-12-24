@@ -3,12 +3,15 @@ select no_plan();
 
 select ok(
   not has_function_privilege('anon', 'api.confirm_inventory_entry(uuid,uuid,jsonb)', 'EXECUTE')
-  and not has_function_privilege('anon', 'inventory.confirm_entry(uuid,uuid,jsonb)', 'EXECUTE'),
-  'La confirmación de Entradas requiere autenticación'
+  and not has_function_privilege('anon', 'inventory.confirm_entry(uuid,uuid,jsonb)', 'EXECUTE')
+  and not has_function_privilege('anon', 'api.get_inventory_entry(uuid,uuid)', 'EXECUTE')
+  and not has_function_privilege('anon', 'inventory.get_entry(uuid,uuid)', 'EXECUTE'),
+  'La confirmación y consulta de Entradas requieren autenticación'
 );
 
 select ok(
   not has_table_privilege(actor, 'inventory.entries', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+  and not has_function_privilege(actor, 'inventory.entry_receipt_lines(uuid,uuid)', 'EXECUTE')
   and not has_table_privilege(actor, 'inventory.entry_lines', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
   and not has_function_privilege(actor, 'inventory.apply_entry_line(inventory.entries,integer,jsonb)', 'EXECUTE'),
   actor || ' no puede acceder a las tablas internas ni aplicar un renglón por separado'
@@ -49,9 +52,33 @@ select results_eq(
 );
 
 reset role;
-update public.products set active = false, description = 'Otra', price_usd = 42
+update public.products set active = false, code = 'ENTRY-RENAMED', description = 'Otra', price_usd = 42
 where id = '13700000-0000-0000-0000-000000000001';
 set local role authenticated;
+
+select results_eq(
+  $$select d.entry_id, d.business_id, d.created_at, d.author_name, d.lines
+    from receipt r cross join jsonb_array_elements(r.lines) item
+    cross join lateral api.get_inventory_entry(r.business_id, (item->>'movement_id')::uuid) d$$,
+  $$select r.entry_id, r.business_id, r.created_at, 'Carlos Perez'::text, r.lines
+    from receipt r cross join generate_series(1,2)$$,
+  'Ambos Movimientos abren la misma Entrada con el catálogo original y su responsable'
+);
+
+select ok((select d.entry_id is null and jsonb_array_length(d.lines) = 1
+    and d.lines->0->>'movement_id' = m.id::text
+    and d.lines->0 @> '{"code":"ENTRY-RENAMED","description":"Otra","price_usd":15.50,"quantity":4}'
+  from public.inventory_movements m
+  cross join lateral api.get_inventory_entry(m.business_id, m.id) d
+  where m.product_id = '13700000-0000-0000-0000-000000000001' and m.type = 'entry' and m.stock_before = 0),
+  'Una recepción sin documento conserva su precio y cantidad aunque coincidan hora, autor y Producto');
+
+select is_empty(
+  $$select d.* from public.inventory_movements m
+    cross join lateral api.get_inventory_entry(m.business_id, m.id) d
+    where m.product_id = '13700000-0000-0000-0000-000000000001' and m.type <> 'entry'$$,
+  'Los demás tipos de Movimiento no identifican una recepción'
+);
 
 select results_eq(
   $$select * from api.confirm_inventory_entry(
@@ -98,7 +125,7 @@ select throws_ok(
   'P0001', 'Renglón 3: ' || reason, 'Revierte el lote e identifica el conflicto: ' || reason
 )
 from receipt cross join (values
-  ('{"code":"ENTRY-1","description":"Duplicado","quantity":2,"price_usd":10}'::jsonb, 'El código ENTRY-1 ya existe.'),
+  ('{"code":"ENTRY-2","description":"Duplicado","quantity":2,"price_usd":10}'::jsonb, 'El código ENTRY-2 ya existe.'),
   ('{"code":"ENTRY-6","description":"Extra","quantity":1,"price_usd":10,"active":false}', 'El Producto nuevo contiene campos no admitidos.'),
   ('{"code":"ENTRY-6","description":"Precisión","quantity":1,"price_usd":10.555}', 'El precio admite hasta dos decimales.'),
   ('{"product_id":"13700000-0000-0000-0000-000000000001","quantity":2}', 'No se puede agregar existencia a un producto inactivo'),

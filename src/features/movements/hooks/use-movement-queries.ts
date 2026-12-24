@@ -6,10 +6,20 @@ import type { CalendarDateRange } from "@/types";
 export const movementKeys = {
   all: ["movements"] as const,
   business: (businessId: string | null) => [...movementKeys.all, businessId] as const,
+  entry: (businessId: string, movementId: string) =>
+    [...movementKeys.business(businessId), "entry", movementId] as const,
   lists: (businessId: string | null) => [...movementKeys.business(businessId), "list"] as const,
   list: (businessId: string | null, range?: CalendarDateRange) =>
     [...movementKeys.lists(businessId), { from: range?.from, to: range?.to }] as const,
 };
+
+export function useInventoryEntry(businessId: string, movementId: string) {
+  return useQuery({
+    queryKey: movementKeys.entry(businessId, movementId),
+    queryFn: () => inventoryMovementsService.getEntry(businessId, movementId),
+    gcTime: 0,
+  });
+}
 
 export const movementsListQueryOptions = (businessId: string | null, range?: CalendarDateRange) =>
   queryOptions({

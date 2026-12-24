@@ -125,6 +125,17 @@ $$;
 
 ALTER FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
 
+
+CREATE OR REPLACE FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "created_at" timestamp with time zone, "author_name" "text", "lines" "jsonb")
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from inventory.get_entry(p_business_id, p_movement_id);
+$$;
+
+
+ALTER FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") OWNER TO "postgres";
+
 SET default_tablespace = '';
 
 SET default_table_access_method = "heap";
@@ -243,20 +254,65 @@ begin
     end loop;
   end if;
 
-  return query
-    select v_entry.id, p_business_id, v_actor, v_entry.created_at,
-      jsonb_agg(jsonb_build_object(
-        'movement_id', m.id, 'product_id', m.product_id, 'quantity', m.quantity,
-        'code', l.code, 'description', l.description, 'price_usd', m.price_usd
-      ) order by l.line_number)
-    from inventory.entry_lines l
-    join public.inventory_movements m on m.business_id = l.business_id and m.id = l.movement_id
-    where l.business_id = p_business_id and l.entry_id = v_entry.id;
+  return query select v_entry.id, p_business_id, v_actor, v_entry.created_at,
+    inventory.entry_receipt_lines(p_business_id, v_entry.id);
 end;
 $$;
 
 
 ALTER FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."entry_receipt_lines"("p_business_id" "uuid", "p_entry_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select jsonb_agg(jsonb_build_object(
+    'movement_id', m.id, 'product_id', m.product_id, 'quantity', m.quantity,
+    'code', l.code, 'description', l.description, 'price_usd', m.price_usd
+  ) order by l.line_number)
+  from inventory.entry_lines l
+  join public.inventory_movements m on m.business_id = l.business_id and m.id = l.movement_id
+  where l.business_id = p_business_id and l.entry_id = p_entry_id;
+$$;
+
+
+ALTER FUNCTION "inventory"."entry_receipt_lines"("p_business_id" "uuid", "p_entry_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."get_entry"("p_business_id" "uuid", "p_movement_id" "uuid") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "created_at" timestamp with time zone, "author_name" "text", "lines" "jsonb")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_business_read_access(p_business_id);
+
+  return query
+    select e.id, e.business_id, e.created_at, u.fullname::text,
+      inventory.entry_receipt_lines(e.business_id, e.id)
+    from inventory.entry_lines l
+    join inventory.entries e on e.business_id = l.business_id and e.id = l.entry_id
+    join public.users u on u.id = e.user_id
+    where l.business_id = p_business_id and l.movement_id = p_movement_id;
+  if found then
+    return;
+  end if;
+
+  return query
+    select null::uuid, m.business_id, coalesce(m.created_at, (m.date + m.time) at time zone 'America/Caracas'),
+      u.fullname::text, jsonb_build_array(jsonb_build_object(
+        'movement_id', m.id, 'product_id', m.product_id, 'quantity', m.quantity,
+        'code', p.code, 'description', p.description, 'price_usd', m.price_usd
+      ))
+    from public.inventory_movements m
+    join public.products p on p.business_id = m.business_id and p.id = m.product_id
+    join public.users u on u.id = m.user_id
+    where m.business_id = p_business_id and m.id = p_movement_id and m.type = 'entry';
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."get_entry"("p_business_id" "uuid", "p_movement_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "inventory"."log_product_entry"() RETURNS "trigger"
@@ -6076,12 +6132,26 @@ GRANT ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p
 
 
 
+REVOKE ALL ON FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "inventory"."apply_entry_line"("p_entry" "inventory"."entries", "p_number" integer, "p_line" "jsonb") FROM PUBLIC;
 
 
 
 REVOKE ALL ON FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "inventory"."confirm_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."entry_receipt_lines"("p_business_id" "uuid", "p_entry_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."get_entry"("p_business_id" "uuid", "p_movement_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."get_entry"("p_business_id" "uuid", "p_movement_id" "uuid") TO "authenticated";
 
 
 

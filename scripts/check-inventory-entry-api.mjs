@@ -61,8 +61,8 @@ for (const businessId of [fullCalzado, estilos]) {
 }
 assert.equal(ids.size, 2, "The same code must identify distinct products in different businesses");
 
-async function confirmEntry(token, requestId, lines, expectedStatus = 200, businessId = fullCalzado) {
-  const response = await fetch(`${API_URL}/rest/v1/rpc/confirm_inventory_entry`, {
+async function callEntryRpc(token, rpc, params, expectedStatus) {
+  const response = await fetch(`${API_URL}/rest/v1/rpc/${rpc}`, {
     method: "POST",
     headers: {
       ...headers,
@@ -70,11 +70,36 @@ async function confirmEntry(token, requestId, lines, expectedStatus = 200, busin
       "Content-Type": "application/json",
       "Content-Profile": "api",
     },
-    body: JSON.stringify({ p_business_id: businessId, p_request_id: requestId, p_lines: lines }),
+    body: JSON.stringify(params),
   });
   const data = await response.json();
   assert.equal(response.status, expectedStatus, JSON.stringify(data));
   return data;
+}
+
+function confirmEntry(token, requestId, lines, expectedStatus = 200, businessId = fullCalzado) {
+  return callEntryRpc(
+    token,
+    "confirm_inventory_entry",
+    {
+      p_business_id: businessId,
+      p_request_id: requestId,
+      p_lines: lines,
+    },
+    expectedStatus,
+  );
+}
+
+function readEntry(token, businessId, movementId, expectedStatus = 200) {
+  return callEntryRpc(
+    token,
+    "get_inventory_entry",
+    {
+      p_business_id: businessId,
+      p_movement_id: movementId,
+    },
+    expectedStatus,
+  );
 }
 
 const requestId = crypto.randomUUID();
@@ -115,6 +140,30 @@ assert.deepEqual(
   ],
 );
 await confirmEntry(operator, mixedRequestId, restock, 400);
+
+const [otherReceipt] = await confirmEntry(bothStores, crypto.randomUUID(), initial, 200, estilos);
+for (const [businessId, document, author] of [
+  [fullCalzado, mixedReceipt, "Carlos Perez"],
+  [estilos, otherReceipt, "Ana Morales"],
+]) {
+  for (const line of document.lines) {
+    assert.deepEqual(await readEntry(bothStores, businessId, line.movement_id), [
+      {
+        business_id: businessId,
+        entry_id: document.entry_id,
+        created_at: document.created_at,
+        author_name: author,
+        lines: document.lines,
+      },
+    ]);
+  }
+}
+const foreignMovement = otherReceipt.lines[0].movement_id;
+assert.deepEqual(await readEntry(bothStores, fullCalzado, foreignMovement), []);
+assert.deepEqual(await readEntry(operator, fullCalzado, foreignMovement), []);
+await readEntry(operator, estilos, foreignMovement, 400);
+await readEntry(inactive, fullCalzado, mixedReceipt.lines[0].movement_id, 400);
+await readEntry(null, fullCalzado, mixedReceipt.lines[0].movement_id, 401);
 
 const nextRequestId = crypto.randomUUID();
 const [[second], [third], repeated] = await Promise.all([

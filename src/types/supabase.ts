@@ -51,6 +51,16 @@ export type Database = {
           user_id: string;
         }[];
       };
+      get_inventory_entry: {
+        Args: { p_business_id: string; p_movement_id: string };
+        Returns: {
+          author_name: string;
+          business_id: string;
+          created_at: string;
+          entry_id: string;
+          lines: Json;
+        }[];
+      };
     };
     Enums: {
       [_ in never]: never;

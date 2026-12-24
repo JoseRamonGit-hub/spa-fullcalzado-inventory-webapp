@@ -1,6 +1,8 @@
 import { supabase } from "@/lib/supabase";
+import { toServiceError } from "@/lib/errors";
 import type {
   CalendarDateRange,
+  InventoryEntryDetail,
   InventoryMovementWithRelations,
   ProductHistoryEvent,
   ProductHistoryRange,
@@ -25,6 +27,16 @@ const MOVEMENT_SELECT = `
 ` as const;
 
 export const inventoryMovementsService = {
+  getEntry: async (businessId: string, movementId: string): Promise<InventoryEntryDetail> => {
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("get_inventory_entry", { p_business_id: businessId, p_movement_id: movementId })
+      .single()
+      .overrideTypes<InventoryEntryDetail, { merge: false }>();
+    if (error) throw toServiceError(error);
+    return data;
+  },
+
   getProductHistory: async (
     businessId: string,
     productId: string,

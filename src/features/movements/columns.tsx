@@ -10,6 +10,7 @@ import { CasheaOrderLinkBadge } from "@/features/cashea";
 import { getMovementCasheaOrder } from "./movement-presentation";
 import { MovementTypeBadge } from "./components/movement-type-badge";
 import { MovementStockChange } from "./components/movement-stock-change";
+import { EntryDetailButton } from "./components/entry-detail-button";
 
 const columnHelper = createColumnHelper<DataTableFeatures, InventoryMovementWithRelations>();
 
@@ -17,8 +18,9 @@ export const columns = columnHelper.columns([
   columnHelper.accessor("type", {
     header: () => <div className="text-center">Tipo</div>,
     cell: ({ row }) => (
-      <span className="flex justify-center">
+      <span className="flex items-center justify-center gap-1">
         <MovementTypeBadge movement={row.original} labelBy="direction" />
+        {row.original.type === "entry" && <EntryDetailButton movement={row.original} />}
       </span>
     ),
   }),
@@ -30,7 +32,7 @@ export const columns = columnHelper.columns([
     ),
   }),
   columnHelper.accessor("products.code", {
-    header: "Código",
+    header: "Código actual",
     cell: ({ getValue, row }) => {
       const casheaOrder = getMovementCasheaOrder(row.original);
 
@@ -50,7 +52,7 @@ export const columns = columnHelper.columns([
     },
   }),
   columnHelper.accessor("products.description", {
-    header: "Descripción",
+    header: "Descripción actual",
     cell: ({ getValue, row }) => {
       const description = getValue();
       const { type, description_before } = row.original;

@@ -1,10 +1,9 @@
 import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
-import { ModalProductIdentity } from "@/components/modals/shared/modal-ui";
+import { EntryLines } from "@/components/modals/shared/entry-lines";
 import { Button } from "@/components/ui/button";
-import { Table, TableHeader, TableBody, TableHead, TableCell, TableRow } from "@/components/ui/table";
 import { useAuthStore } from "@/features/auth";
 import type { InventoryEntryReceipt } from "@/types";
-import { formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
+import { formatDateTime } from "@/utils/formatters";
 
 type EntryReceiptProps = {
   receipt: InventoryEntryReceipt;
@@ -29,26 +28,7 @@ export function EntryReceipt({ receipt, isOpen, onOpenChange }: EntryReceiptProp
       footer={<Button onClick={() => onOpenChange(false)}>Listo</Button>}
     >
       <p className="text-muted-foreground mb-3 text-xs break-all">Entrada {receipt.entry_id}</p>
-      <Table density="compact" scrollAreaLabel="Productos recibidos">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Producto</TableHead>
-            <TableHead className="text-right">Cantidad</TableHead>
-            <TableHead className="text-right">Precio USD</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {receipt.lines.map((line) => (
-            <TableRow key={line.movement_id}>
-              <TableCell className="whitespace-normal">
-                <ModalProductIdentity code={line.code} description={line.description} />
-              </TableCell>
-              <TableCell className="tabular-value text-right">{line.quantity}</TableCell>
-              <TableCell className="tabular-value text-right">{formatCurrencyUSD(line.price_usd)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <EntryLines lines={receipt.lines} />
     </ResponsiveModal>
   );
 }

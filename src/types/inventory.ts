@@ -12,16 +12,24 @@ export type InventoryProduct = Product & {
 export type InventoryMovement = Tables<"inventory_movements">;
 
 type EntryReceiptRow = Database["api"]["Functions"]["confirm_inventory_entry"]["Returns"][number];
+type EntryDetailRow = Database["api"]["Functions"]["get_inventory_entry"]["Returns"][number];
+
+type EntryLine = {
+  movement_id: string;
+  product_id: string;
+  code: string;
+  description: string;
+  price_usd: number;
+  quantity: number;
+};
 
 export type InventoryEntryReceipt = Omit<EntryReceiptRow, "lines"> & {
-  lines: {
-    movement_id: string;
-    product_id: string;
-    code: string;
-    description: string;
-    price_usd: number;
-    quantity: number;
-  }[];
+  lines: EntryLine[];
+};
+
+export type InventoryEntryDetail = Omit<EntryDetailRow, "entry_id" | "lines"> & {
+  entry_id: string | null;
+  lines: (Omit<EntryLine, "price_usd"> & { price_usd: number | null })[];
 };
 
 export type ConfirmInventoryEntryPayload = {
