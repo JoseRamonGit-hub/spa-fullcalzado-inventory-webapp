@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { useCan } from "@/features/auth";
+import { useEntryProducts } from "@/features/inventory";
+import { getBatchDisplayItems } from "./batch-item";
 import { ResponsiveModal } from "@/components/modals/shared/responsive-modal";
 import { useBatch } from "./hooks/use-batch";
 import { useSubmitBatch } from "./hooks/use-submit-batch";
@@ -16,9 +19,16 @@ type InModalProps = {
 };
 
 export function InModal({ isOpen, onOpenChange }: InModalProps) {
+  const canEditCatalog = useCan("products.manage");
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
 
   const { pendingBatchItems, addPendingBatchItem, removePendingBatchItem, clearPendingBatchItems } = useBatch();
+  const catalog = useEntryProducts();
+  const displayItems = getBatchDisplayItems(pendingBatchItems, catalog.data);
+  const openConfirmation = () => {
+    if (pendingBatchItems.some((item) => item.kind === "existing")) void catalog.refetch();
+    setIsConfirmDialogOpen(true);
+  };
 
   const { submitPendingBatchItems, isSubmissionPending, receipt, submissionError, resetSubmission } = useSubmitBatch({
     pendingBatchItems,
@@ -40,7 +50,7 @@ export function InModal({ isOpen, onOpenChange }: InModalProps) {
       shiftKey: true,
       when: pendingBatchItems.length > 0,
       stopPropagation: true,
-      onTrigger: () => setIsConfirmDialogOpen(true),
+      onTrigger: openConfirmation,
     },
   ];
 
@@ -63,12 +73,13 @@ export function InModal({ isOpen, onOpenChange }: InModalProps) {
           <BatchSummaryFooter
             pendingBatchItems={pendingBatchItems}
             isSubmissionPending={isSubmissionPending}
-            onOpenConfirmDialog={() => setIsConfirmDialogOpen(true)}
+            onOpenConfirmDialog={openConfirmation}
           />
         }
       >
         <section className="flex flex-col gap-3 md:gap-4">
           <UnifiedEntryForm
+            canEditCatalog={canEditCatalog}
             pendingBatchItems={pendingBatchItems}
             onAddPendingBatchItem={(item) => {
               resetSubmission();
@@ -83,7 +94,7 @@ export function InModal({ isOpen, onOpenChange }: InModalProps) {
           )}
           <div className="grid min-h-0 gap-3 md:grid-cols-[minmax(0,1fr)_17rem]">
             <PendingBatchPanel
-              pendingBatchItems={pendingBatchItems}
+              pendingBatchItems={displayItems}
               onRemovePendingBatchItem={(id) => {
                 resetSubmission();
                 removePendingBatchItem(id);
@@ -95,9 +106,11 @@ export function InModal({ isOpen, onOpenChange }: InModalProps) {
       </ResponsiveModal>
 
       <ConfirmBatchDialog
+        canEditCatalog={canEditCatalog}
+        isRefreshingCatalog={catalog.isFetching}
         isOpen={isConfirmDialogOpen}
         onOpenChange={setIsConfirmDialogOpen}
-        pendingBatchItems={pendingBatchItems}
+        pendingBatchItems={displayItems}
         isSubmissionPending={isSubmissionPending}
         onConfirmSubmit={submitPendingBatchItems}
       />

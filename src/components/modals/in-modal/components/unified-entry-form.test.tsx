@@ -22,7 +22,7 @@ it("conserva la selección y agrega el producto del negocio activo cuando llega 
   render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <UnifiedEntryForm pendingBatchItems={[]} onAddPendingBatchItem={addItem} />
+        <UnifiedEntryForm canEditCatalog={false} pendingBatchItems={[]} onAddPendingBatchItem={addItem} />
       </TooltipProvider>
     </QueryClientProvider>,
   );

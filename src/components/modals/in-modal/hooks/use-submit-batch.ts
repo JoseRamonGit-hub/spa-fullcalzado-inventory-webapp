@@ -3,7 +3,7 @@ import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { useConfirmInventoryEntry } from "@/features/inventory";
 import { useCan } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
-import type { BatchItem } from "../types";
+import type { BatchItem } from "../batch-item";
 
 type UseSubmitBatchProps = {
   pendingBatchItems: BatchItem[];
@@ -30,7 +30,11 @@ export function useSubmitBatch({ pendingBatchItems, clearPendingBatchItems, onSu
         lines: pendingBatchItems.map((item) =>
           item.kind === "new"
             ? { code: item.code, description: item.description, price_usd: item.priceUsd, quantity: item.initialStock }
-            : { product_id: item.productId, quantity: item.addedQuantity, catalog_edit: item.catalogEdit },
+            : {
+                product_id: item.productId,
+                quantity: item.addedQuantity,
+                ...(item.catalogEdit && { catalog_edit: item.catalogEdit }),
+              },
         ),
       },
       {

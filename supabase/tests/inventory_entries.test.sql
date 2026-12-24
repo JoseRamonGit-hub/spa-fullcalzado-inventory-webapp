@@ -158,6 +158,15 @@ select throws_ok(
   'La reposición ordinaria no puede imponer otro precio'
 ) from receipt;
 
+select throws_ok(
+  format('select * from api.confirm_inventory_entry(%L, %L, %L)', business_id,
+    '14000000-0000-0000-0000-000000000001', jsonb_build_array(jsonb_build_object(
+      'product_id', lines->0->>'product_id', 'quantity', 1, 'catalog_edit', '{"description":"Sin permiso"}'::jsonb
+    ))),
+  'P0001', 'Renglón 1: Solo un administrador puede editar productos',
+  'El permiso para reponer no permite cambiar el catálogo'
+) from receipt;
+
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000003', true);
 select ok((select user_id = auth.uid() and entry_id <> (select entry_id from receipt)
   from api.confirm_inventory_entry('10000000-0000-0000-0000-000000000001',
@@ -166,6 +175,17 @@ select ok((select user_id = auth.uid() and entry_id <> (select entry_id from rec
   'La misma clave de otro actor identifica otra Entrada');
 
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+select throws_ok(
+  format('select * from api.confirm_inventory_entry(%L, %L, %L)', business_id,
+    '14000000-0000-0000-0000-000000000001', jsonb_build_array(jsonb_build_object(
+      'product_id', lines->0->>'product_id', 'quantity', 1, 'catalog_edit', invalid_edit
+    ))),
+  'P0001', 'Renglón 1: Revisa los cambios de descripción y precio del Producto.',
+  'La edición exige datos comerciales válidos: ' || invalid_edit::text
+) from receipt cross join (values
+  ('{}'::jsonb), ('{"price_usd":"20"}'), ('{"description":null}'), ('{"price_usd":20,"code":"CAMBIO"}')
+) as invalid(invalid_edit);
+
 select throws_ok(
   $$select * from api.confirm_inventory_entry('10000000-0000-0000-0000-000000000001',
     '14000000-0000-0000-0000-000000000001',

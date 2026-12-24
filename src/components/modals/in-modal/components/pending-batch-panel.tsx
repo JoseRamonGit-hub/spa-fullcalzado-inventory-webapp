@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { formatCurrencyUSD } from "@/utils/formatters";
-import type { BatchItem } from "../types";
+import type { BatchItem } from "../batch-item";
 
 type PendingBatchPanelProps = {
   pendingBatchItems: BatchItem[];
@@ -87,11 +87,7 @@ export function PendingBatchPanel({ pendingBatchItems, onRemovePendingBatchItem 
                     <span className="product-code uppercase">{item.code}</span>
                   </TableCell>
                   <TableCell className="max-w-72">
-                    <OverflowTooltip className="font-medium">
-                      {item.kind === "existing"
-                        ? (item.catalogEdit?.description ?? item.description)
-                        : item.description}
-                    </OverflowTooltip>
+                    <OverflowTooltip className="font-medium">{item.description}</OverflowTooltip>
                   </TableCell>
                   <TableCell className="text-right">
                     <BatchQuantity item={item} />

@@ -4,7 +4,7 @@ import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { useSubmitBatch } from "./use-submit-batch";
 import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
-import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
+import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../batch-item";
 import type { ReactNode } from "react";
 import type { User } from "@/types";
 import { productKeys } from "@/features/inventory";

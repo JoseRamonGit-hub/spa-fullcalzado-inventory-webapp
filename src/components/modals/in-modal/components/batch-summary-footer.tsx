@@ -1,5 +1,5 @@
 import { PackagePlus } from "lucide-react";
-import type { BatchItem } from "../types";
+import type { BatchItem } from "../batch-item";
 import { ModalFooterActionRow, ModalShortcutActionButton } from "@/components/modals/shared/modal-ui";
 
 type BatchSummaryFooterProps = {

@@ -1,4 +1,4 @@
-import type { BatchItem } from "../types";
+import type { BatchItem } from "../batch-item";
 import { usePendingItems } from "@/components/modals/shared/use-pending-items";
 
 export interface UseBatchReturn {

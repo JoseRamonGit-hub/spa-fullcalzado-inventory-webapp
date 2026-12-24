@@ -137,8 +137,10 @@ it("descarta la edición al bloquear y solo envía el campo modificado aunque el
   await click("Editar datos del producto");
   enter("0.00", "0");
   enter("0", "2");
+  const refreshed = [{ ...catalog[0], description: "Bota de cuero" }];
+  vi.mocked(productsService.getEntryProducts).mockResolvedValue(refreshed);
   act(() => {
-    client.setQueryData(productKeys.entry("a"), [{ ...catalog[0], description: "Bota de cuero" }]);
+    client.setQueryData(productKeys.entry("a"), refreshed);
   });
   await screen.findByText("Bota de cuero");
   await click("Agregar item al lote");
@@ -153,4 +155,23 @@ it("descarta la edición al bloquear y solo envía el campo modificado aunque el
   await click("Cargar producto");
   await screen.findByRole("alert");
   expect(confirm.mock.calls[0][0].lines).toEqual([{ product_id: "a-1", quantity: 2, catalog_edit: { price_usd: 0 } }]);
+});
+
+it("revisa el catálogo al confirmar sin desbloquear y solo pide sumar unidades", async () => {
+  const { catalog } = renderEntry();
+  const confirm = vi.spyOn(productsService, "confirmEntry").mockRejectedValue(new Error("offline"));
+  enter("Buscar por código o descripción…", "NK-39");
+  fireEvent.click(await screen.findByText("Bota"));
+  enter("0", "2");
+  await click("Agregar item al lote");
+  await screen.findByRole("button", { name: "Eliminar NK-39" });
+  vi.mocked(productsService.getEntryProducts).mockResolvedValue([
+    { ...catalog[0], description: "Bota de lluvia", price_usd: 35 },
+  ]);
+  await click(/Cargar 1 producto/);
+  expect(await screen.findByRole("cell", { name: /Bota de lluvia/ })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "$35.00" })).toBeInTheDocument();
+  await click("Cargar producto");
+  await screen.findByRole("alert");
+  expect(confirm.mock.calls[0][0].lines).toStrictEqual([{ product_id: "a-1", quantity: 2 }]);
 });

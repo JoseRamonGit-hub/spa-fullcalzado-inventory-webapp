@@ -9,8 +9,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import type { ProductSearchResult } from "@/components/product-search/types";
 import type { EntryCatalogEdit } from "@/types";
 import { useEntryProducts } from "@/features/inventory";
-import { useCan } from "@/features/auth";
-import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../types";
+import type { BatchItem, NewBatchItem, ExistingBatchItem } from "../batch-item";
 
 const REQUIRED = "Requerido";
 const INVALID = "Inválido";
@@ -19,6 +18,7 @@ const MIN_PRICE = 0;
 const MIN_QUANTITY = 1;
 
 type UnifiedEntryFormProps = {
+  canEditCatalog: boolean;
   pendingBatchItems: BatchItem[];
   onAddPendingBatchItem: (item: BatchItem) => void;
 };
@@ -37,9 +37,8 @@ const EMPTY_ENTRY_DRAFT: UnifiedEntryDraft = {
   quantityOrInitialStock: null,
 };
 
-export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: UnifiedEntryFormProps) {
+export function UnifiedEntryForm({ canEditCatalog, pendingBatchItems, onAddPendingBatchItem }: UnifiedEntryFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const canEditExistingProduct = useCan("products.manage");
   const { data: products } = useEntryProducts();
   const [selectedProduct, setSelectedProduct] = useState<ProductSearchResult | null>(null);
   const [searchText, setSearchText] = useState("");
@@ -68,10 +67,16 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
         if (!product) return;
 
         const changes: EntryCatalogEdit = {};
-        if (canEditExistingProduct && isUnlocked) {
+        if (canEditCatalog && isUnlocked) {
           const description = value.description.trim();
-          if (description !== selectedProduct.description.trim()) changes.description = description;
-          if (value.priceUsd !== null && value.priceUsd !== selectedProduct.price_usd) {
+          if (description !== selectedProduct.description.trim() && description !== product.description.trim()) {
+            changes.description = description;
+          }
+          if (
+            value.priceUsd !== null &&
+            value.priceUsd !== selectedProduct.price_usd &&
+            value.priceUsd !== product.price_usd
+          ) {
             changes.price_usd = value.priceUsd;
           }
         }
@@ -157,7 +162,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
     form.handleSubmit();
   };
 
-  const isFieldLocked = isExistingMode && (!canEditExistingProduct || !isUnlocked);
+  const isFieldLocked = isExistingMode && (!canEditCatalog || !isUnlocked);
 
   return (
     <form ref={formRef} onSubmit={handleFormSubmit}>
@@ -266,7 +271,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
         </div>
 
         <div className="col-span-2 flex items-end gap-2 md:col-span-1">
-          {isExistingMode && canEditExistingProduct && (
+          {isExistingMode && canEditCatalog && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -276,8 +281,10 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
                   className="size-8 shrink-0 max-sm:h-9 max-sm:w-auto max-sm:flex-1 max-sm:gap-1.5 max-sm:px-3"
                   onClick={() => {
                     if (isUnlocked) {
-                      form.setFieldValue("description", selectedProduct.description);
-                      form.setFieldValue("priceUsd", selectedProduct.price_usd);
+                      const current = products?.find(({ id }) => id === selectedProduct.id) ?? selectedProduct;
+                      setSelectedProduct(current);
+                      form.setFieldValue("description", current.description);
+                      form.setFieldValue("priceUsd", current.price_usd);
                     }
                     setIsUnlocked(!isUnlocked);
                   }}
@@ -300,7 +307,7 @@ export function UnifiedEntryForm({ pendingBatchItems, onAddPendingBatchItem }: U
             </Tooltip>
           )}
 
-          {isExistingMode && !canEditExistingProduct && (
+          {isExistingMode && !canEditCatalog && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="max-sm:flex-1">

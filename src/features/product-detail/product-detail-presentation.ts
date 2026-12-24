@@ -49,7 +49,7 @@ export function buildStockSeries(
 ): StockPoint[] {
   const points: StockPoint[] = [];
   const ordered = events
-    .filter((event) => event.stock_before != null && getMovementSignedQuantity(event) != null)
+    .filter((event) => event.stock_before != null && event.quantity !== 0 && getMovementSignedQuantity(event) != null)
     .filter((event) => !Number.isNaN(toTime(event.created_at)))
     .sort(
       (a, b) =>

@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import type { BatchItem } from "../types";
+import type { BatchItem } from "../batch-item";
 
 export function BatchActionBadge({ item }: { item: BatchItem }) {
   return (

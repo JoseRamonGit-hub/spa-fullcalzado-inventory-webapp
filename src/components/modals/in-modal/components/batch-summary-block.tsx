@@ -1,4 +1,4 @@
-import type { BatchItem } from "../types";
+import type { BatchItem } from "../batch-item";
 
 type BatchSummaryBlockProps = {
   pendingBatchItems: BatchItem[];

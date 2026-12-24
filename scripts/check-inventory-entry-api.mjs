@@ -197,17 +197,46 @@ assert.deepEqual(
 );
 
 const administrator = await signIn("maria@tienda.com");
+function readProductHistory() {
+  return callEntryRpc(
+    administrator,
+    "get_product_history",
+    {
+      p_business_id: fullCalzado,
+      p_product_id: productId,
+      p_show_all: true,
+    },
+    200,
+  );
+}
 const editRequestId = crypto.randomUUID();
 const edit = [{ ...restock[0], catalog_edit: { description: "Bota de cuero", price_usd: 20 } }];
 const denied = await confirmEntry(operator, editRequestId, edit, 400);
 assert.match(denied.message, /Renglón 1: Solo un administrador/);
+assert.equal((await readProductHistory()).length, history.length);
 const [[edited], retried] = await Promise.all([
   confirmEntry(administrator, editRequestId, edit),
   confirmEntry(administrator, editRequestId, edit),
 ]);
 assert.deepEqual(retried, [edited]);
+const editedHistory = await readProductHistory();
+assert.equal(editedHistory.length, history.length + 2);
+assert.deepEqual(
+  editedHistory
+    .filter((movement) => movement.type === "edit")
+    .map((movement) => [
+      movement.user_id,
+      movement.quantity,
+      movement.price_usd_before,
+      movement.price_usd,
+      movement.description_before,
+      movement.description_after,
+    ]),
+  [[edited.user_id, 0, 12.5, 20, "Recepción de prueba", "Bota de cuero"]],
+);
+assert.ok(editedHistory.some((movement) => movement.id === edited.lines[0].movement_id && movement.type === "entry"));
 assert.deepEqual(edited.lines[0], {
-  movement_id: edited.lines[0].movement_id,
+  movement_id: editedHistory.find((movement) => movement.type === "entry" && movement.stock_before === 7).id,
   product_id: productId,
   code,
   description: "Bota de cuero",

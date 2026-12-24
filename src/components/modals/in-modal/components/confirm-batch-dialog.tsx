@@ -1,9 +1,8 @@
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
-import { useCan } from "@/features/auth";
 import { BatchActionBadge } from "./batch-action-badge";
 import { TableHead } from "@/components/ui/table";
 import { formatCurrencyUSD } from "@/utils/formatters";
-import type { BatchItem } from "../types";
+import type { BatchItem } from "../batch-item";
 import { MODAL_SUBMISSION_ERROR_MESSAGES } from "@/components/modals/shared/submission-messages";
 import {
   ConfirmDialogLineRow,
@@ -14,6 +13,8 @@ import {
 } from "@/components/modals/shared/modal-ui";
 
 type ConfirmBatchDialogProps = {
+  canEditCatalog: boolean;
+  isRefreshingCatalog: boolean;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   pendingBatchItems: BatchItem[];
@@ -22,6 +23,8 @@ type ConfirmBatchDialogProps = {
 };
 
 export function ConfirmBatchDialog({
+  canEditCatalog,
+  isRefreshingCatalog,
   isOpen,
   onOpenChange,
   pendingBatchItems,
@@ -29,7 +32,6 @@ export function ConfirmBatchDialog({
   onConfirmSubmit,
 }: ConfirmBatchDialogProps) {
   const hasCatalogEdits = pendingBatchItems.some((item) => item.kind === "existing" && item.catalogEdit);
-  const canEditCatalog = useCan("products.manage");
   const permissionLost = hasCatalogEdits && !canEditCatalog;
   const isMultipleProducts = pendingBatchItems.length !== 1;
   const productLabel = pendingBatchItems.length === 1 ? "producto" : "productos";
@@ -46,7 +48,7 @@ export function ConfirmBatchDialog({
         getBusinessRuleErrorMessage(error, MODAL_SUBMISSION_ERROR_MESSAGES.inventoryLoad)
       }
       isSubmissionPending={isSubmissionPending}
-      confirmDisabled={permissionLost}
+      confirmDisabled={permissionLost || isRefreshingCatalog}
       onConfirmSubmit={onConfirmSubmit}
       contentClassName="data-[size=default]:sm:max-w-2xl"
     >
@@ -90,12 +92,7 @@ export function ConfirmBatchDialog({
               <td className="min-w-0 p-0 align-middle">
                 <div className="flex items-baseline gap-1">
                   <span className="tabular-value text-muted-foreground">{index + 1}.</span>
-                  <ModalProductIdentity
-                    code={item.code}
-                    description={
-                      item.kind === "existing" ? (item.catalogEdit?.description ?? item.description) : item.description
-                    }
-                  />
+                  <ModalProductIdentity code={item.code} description={item.description} />
                 </div>
                 <div className="mt-1 sm:hidden">
                   <BatchActionBadge item={item} />

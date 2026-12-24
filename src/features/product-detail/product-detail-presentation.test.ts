@@ -51,6 +51,16 @@ describe("product detail presentation", () => {
     expect(buildStockSeries([], 11, undefined, now)).toEqual([]);
   });
 
+  it("keeps the closing stock when the entry and its catalog edit share a timestamp", () => {
+    const created_at = "2026-11-30T16:59:00Z";
+    const events: SeriesEvent[] = [
+      { type: "entry", quantity: 2, stock_before: 3, created_at },
+      { type: "edit", quantity: 0, stock_before: 3, created_at },
+    ];
+    const series = buildStockSeries(events, 8, { endDate: "2026-11-30" }, Date.parse("2026-12-18T15:00:00Z"));
+    expect(series.map((point) => point.stock)).toEqual([3, 5, 5]);
+  });
+
   it("opens the stock line at the start of the selected period", () => {
     const events: SeriesEvent[] = [
       { type: "entry", quantity: 12, stock_before: 0, created_at: "2026-10-31T13:11:00Z" },
