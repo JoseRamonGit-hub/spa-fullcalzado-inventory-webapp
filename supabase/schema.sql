@@ -3340,9 +3340,8 @@ begin
         from public.products p
         where p.business_id = p_business_id
           and p.id = v_product_id
-          and p.active
       ) then
-        raise exception 'Producto de cambio inexistente, inactivo o de otro negocio';
+        raise exception 'Producto de cambio inexistente o de otro negocio';
       end if;
     end loop;
   end if;

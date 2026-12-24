@@ -118,7 +118,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
     expect(reopened.getByRole("button", { name: "Continuar" })).toBeDisabled();
   });
 
-  it("registra un Cambio con Orden Cashea vigente y envía los renglones de intercambio", async () => {
+  it("registra un Cambio con Orden Cashea vigente y entrega un producto inactivo con existencias", async () => {
     vi.mocked(transactionsService.getSaleLines).mockResolvedValueOnce([
       {
         id: "tx-live",
@@ -136,7 +136,7 @@ describe("asistente Devolución / Cambio desde Orden Cashea Pendiente", () => {
         description: "Producto de cambio",
         price_usd: 35,
         stock: 3,
-        active: true,
+        active: false,
         created_at: null,
         updated_at: null,
         stagnantSince: null,

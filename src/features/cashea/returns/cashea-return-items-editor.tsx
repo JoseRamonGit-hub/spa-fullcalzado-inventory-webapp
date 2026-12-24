@@ -292,7 +292,7 @@ export function CasheaReturnItemsEditor({
                 setSelectedProduct(product);
                 setAddError(null);
               }}
-              options={{ showPrice: true, allowInactive: isReturn }}
+              options={{ showPrice: true, allowInactive: true }}
             />
             <div className="flex items-center gap-1.5">
               <div className="w-16">

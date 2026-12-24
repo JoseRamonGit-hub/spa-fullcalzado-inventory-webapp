@@ -5,7 +5,7 @@
 
 BEGIN;
 
-SELECT plan(32);
+SELECT plan(34);
 SELECT set_config('app.suppress_log_entry', 'true', true);
 
 INSERT INTO public.products (
@@ -488,6 +488,27 @@ SELECT results_eq(
   $$,
   $$ VALUES (3, 1, 1) $$,
   'La devolución aumenta las existencias del Producto y registra sus efectos'
+);
+
+SELECT lives_ok(
+  $$select public.process_return(
+    '10000000-0000-0000-0000-000000000001', 'exchange',
+    '[{"product_id":"29000000-0000-0000-0000-000000000001","quantity":1,"price_usd":20,"price_ves":1800}]',
+    '[{"product_id":"29000000-0000-0000-0000-000000000004","quantity":3,"price_usd":25,"price_ves":2250}]',
+    90, 'Liquidación por Cambio'
+  )$$,
+  'Un Cambio permite entregar las últimas unidades de un Producto inactivo'
+);
+
+SELECT throws_ok(
+  $$select public.process_return(
+    '10000000-0000-0000-0000-000000000001', 'exchange',
+    '[{"product_id":"29000000-0000-0000-0000-000000000001","quantity":1,"price_usd":20,"price_ves":1800}]',
+    '[{"product_id":"29000000-0000-0000-0000-000000000004","quantity":1,"price_usd":25,"price_ves":2250}]',
+    90, 'Sin existencias'
+  )$$,
+  'P0001', 'Existencia insuficiente para el producto SALE-ATOMIC-04',
+  'El Cambio no permite otra salida del Producto inactivo agotado'
 );
 
 SELECT is(

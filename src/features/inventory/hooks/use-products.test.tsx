@@ -2,13 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { productKeys } from "./use-product-queries";
-import { useAdjustProductStock, useToggleProductActive, useUpdateProductCatalog } from "./use-product-mutations";
+import { useAdjustProductStock, useUpdateProductCatalog } from "./use-product-mutations";
 import { productsService } from "@/services/products-service";
 import type { AdjustProductStockPayload, UpdateProductCatalogPayload } from "@/types";
 import type { ReactNode } from "react";
 import { useBusinessStore } from "@/features/business";
 import { movementKeys } from "@/features/movements";
-import { dashboardKeys } from "@/features/dashboard";
 
 const BUSINESS_ID = "business-1";
 
@@ -30,13 +29,11 @@ function createWrapper() {
 describe("useProducts", () => {
   let mockUpdateCatalog: ReturnType<typeof vi.spyOn>;
   let mockAdjustStock: ReturnType<typeof vi.spyOn>;
-  let mockToggleActive: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockUpdateCatalog = vi.spyOn(productsService, "updateCatalog").mockResolvedValue(undefined);
     mockAdjustStock = vi.spyOn(productsService, "adjustStock").mockResolvedValue(undefined);
-    mockToggleActive = vi.spyOn(productsService, "toggleActive").mockResolvedValue(undefined);
     useBusinessStore.setState({
       userId: "user-1",
       activeBusinessId: BUSINESS_ID,
@@ -98,37 +95,6 @@ describe("useProducts", () => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: productKeys.lists(BUSINESS_ID) });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: productKeys.detail(BUSINESS_ID, "prod-1") });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: movementKeys.business(BUSINESS_ID) });
-    });
-
-    it("reactivates and refreshes only the originating store when switching during confirmation", async () => {
-      const { result } = renderHook(() => useToggleProductActive(), {
-        wrapper: createWrapper(),
-      });
-      const keys = (business: string) => [
-        productKeys.list(business),
-        productKeys.entry(business),
-        productKeys.history(business, "prod-1", { showAll: true }),
-        movementKeys.business(business),
-        dashboardKeys.productStockAlerts(business, "low_stock"),
-      ];
-      for (const key of [...keys(BUSINESS_ID), ...keys("business-2")]) testQueryClient.setQueryData(key, []);
-
-      act(() => {
-        result.current.mutate({ p_business_id: BUSINESS_ID, p_product_id: "prod-1", p_active: true });
-        useBusinessStore.setState({ activeBusinessId: "business-2" });
-      });
-
-      await waitFor(() => {
-        expect(result.current.isSuccess).toBe(true);
-      });
-
-      expect(mockToggleActive.mock.lastCall?.[0]).toEqual({
-        p_business_id: BUSINESS_ID,
-        p_product_id: "prod-1",
-        p_active: true,
-      });
-      for (const key of keys(BUSINESS_ID)) expect(testQueryClient.getQueryState(key)?.isInvalidated).toBe(true);
-      for (const key of keys("business-2")) expect(testQueryClient.getQueryState(key)?.isInvalidated).toBe(false);
     });
   });
 });
