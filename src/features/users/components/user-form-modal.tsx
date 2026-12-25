@@ -224,6 +224,7 @@ export function UserFormModal({
                               form.state.values.business_ids,
                               form.state.values.default_business_id,
                               businesses,
+                              form.state.values.is_active,
                             );
                             if (nextDefaultBusinessId !== form.state.values.default_business_id) {
                               form.setFieldValue("default_business_id", nextDefaultBusinessId);
@@ -253,7 +254,20 @@ export function UserFormModal({
                           <NativeSelect
                             id={field.name}
                             value={field.state.value ? "active" : "inactive"}
-                            onChange={(event) => field.handleChange(event.target.value === "active")}
+                            onChange={(event) => {
+                              const nextIsActive = event.target.value === "active";
+                              field.handleChange(nextIsActive);
+                              const nextDefaultBusinessId = resolveDefaultBusinessId(
+                                form.state.values.role,
+                                form.state.values.business_ids,
+                                form.state.values.default_business_id,
+                                businesses,
+                                nextIsActive,
+                              );
+                              if (nextDefaultBusinessId !== form.state.values.default_business_id) {
+                                form.setFieldValue("default_business_id", nextDefaultBusinessId);
+                              }
+                            }}
                             wrapperClassName="w-full"
                             className="w-full"
                           >
@@ -291,6 +305,7 @@ export function UserFormModal({
                             <BusinessAssignmentField
                               businesses={businesses}
                               role={values.role}
+                              isActive={values.is_active}
                               selectedBusinessIds={businessField.state.value}
                               defaultBusinessId={defaultBusinessField.state.value}
                               onSelectedBusinessIdsChange={businessField.handleChange}

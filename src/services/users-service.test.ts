@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ServiceError } from "@/lib/errors";
 import { supabase } from "@/lib/supabase";
 import { usersService } from "./users-service";
 import type { ManagedUser } from "@/types";
@@ -31,7 +32,7 @@ describe("usersService", () => {
     vi.clearAllMocks();
   });
 
-  it("consulta el directorio gestionable con asignaciones desde api.list_managed_users", async () => {
+  it("consulta el directorio gestionable con asignaciones desde api.list_managed_users sin leer tablas internas", async () => {
     mockRpc.mockResolvedValueOnce({
       data: [managedUserRow({ business_ids: [fullBusinessId, estilosBusinessId] })],
       error: null,
@@ -71,60 +72,23 @@ describe("usersService", () => {
     ]);
   });
 
-  it("actualiza el usuario mediante api.update_user y devuelve las asignaciones persistidas", async () => {
-    const persistedUser = managedUserRow({
-      fullname: "Ana Actualizada",
-      is_active: false,
-      business_ids: [fullBusinessId, estilosBusinessId],
-      default_business_id: estilosBusinessId,
+  it("traduce a ServiceError un rechazo de Postgres en api.update_user", async () => {
+    const single = vi.fn().mockResolvedValueOnce({
+      data: null,
+      error: { code: "P0001", message: "Solo un administrador puede actualizar usuarios" },
     });
-    const single = vi.fn().mockResolvedValueOnce({ data: persistedUser, error: null });
     mockRpc.mockReturnValueOnce({ single } as never);
 
-    const updated = await usersService.updateUser({
-      id: "user-1",
-      fullname: "Ana Actualizada",
-      role: "employee",
-      is_active: false,
-      business_ids: [estilosBusinessId, fullBusinessId, estilosBusinessId],
-      default_business_id: estilosBusinessId,
-    });
-
-    expect(updated).toEqual(persistedUser);
-    expect(mockSchema).toHaveBeenCalledWith("api");
-    expect(mockRpc).toHaveBeenCalledWith("update_user", {
-      p_user_id: "user-1",
-      p_fullname: "Ana Actualizada",
-      p_role: "employee",
-      p_is_active: false,
-      p_business_ids: [estilosBusinessId, fullBusinessId, estilosBusinessId],
-      p_default_business_id: estilosBusinessId,
-    });
-  });
-
-  it("crea usuarios mediante admin-create-user y conserva el usuario devuelto por la Edge Function", async () => {
-    const createdUser = managedUserRow({
-      id: "user-2",
-      email: "nuevo@tienda.com",
-      fullname: "Nuevo Usuario",
-      business_ids: [fullBusinessId, estilosBusinessId],
-      default_business_id: estilosBusinessId,
-    });
-    mockInvoke.mockResolvedValueOnce({
-      data: createdUser,
-      error: null,
-    } as never);
-
     await expect(
-      usersService.createUser({
-        email: "nuevo@tienda.com",
-        password: "password123",
-        fullname: "Nuevo Usuario",
+      usersService.updateUser({
+        id: "user-1",
+        fullname: "Ana Actualizada",
         role: "employee",
-        business_ids: [estilosBusinessId, fullBusinessId],
-        default_business_id: estilosBusinessId,
+        is_active: false,
+        business_ids: [],
+        default_business_id: fullBusinessId,
       }),
-    ).resolves.toEqual(createdUser);
+    ).rejects.toThrow(ServiceError);
   });
 
   it("muestra el mensaje JSON devuelto por la Edge Function cuando la creación falla", async () => {

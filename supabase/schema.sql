@@ -341,13 +341,41 @@ $$;
 ALTER FUNCTION "identity"."my_access"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "identity"."replace_user_business_access"("p_user_id" "uuid", "p_target_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "uuid"[]
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_business_ids uuid[];
+begin
+  v_business_ids := identity.validate_business_access_payload(
+    p_target_role,
+    p_business_ids,
+    p_default_business_id,
+    p_is_active
+  );
+
+  delete from public.user_business_access uba
+  where uba.user_id = p_user_id;
+
+  insert into public.user_business_access (user_id, business_id)
+  select p_user_id, business_id
+  from unnest(v_business_ids) as business_id;
+
+  return v_business_ids;
+end;
+$$;
+
+
+ALTER FUNCTION "identity"."replace_user_business_access"("p_user_id" "uuid", "p_target_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "identity"."set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "public"."users"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
 declare
   v_target public.users%rowtype;
-  v_business_ids uuid[];
   v_result public.users;
 begin
   if (select auth.uid()) is null or not private.has_permission('users.manage') then
@@ -368,14 +396,13 @@ begin
     raise exception 'Usuario no encontrado';
   end if;
 
-  v_business_ids := identity.validate_business_access_payload(v_target.role, p_business_ids, p_default_business_id);
-
-  delete from public.user_business_access uba
-  where uba.user_id = p_user_id;
-
-  insert into public.user_business_access (user_id, business_id)
-  select p_user_id, business_id
-  from unnest(v_business_ids) as business_id;
+  perform identity.replace_user_business_access(
+    p_user_id,
+    v_target.role,
+    v_target.is_active,
+    p_business_ids,
+    p_default_business_id
+  );
 
   update public.users u
   set default_business_id = p_default_business_id,
@@ -445,14 +472,13 @@ begin
     raise exception 'Debe existir al menos un administrador activo';
   end if;
 
-  v_business_ids := identity.validate_business_access_payload(p_role, p_business_ids, p_default_business_id);
-
-  delete from public.user_business_access uba
-  where uba.user_id = p_user_id;
-
-  insert into public.user_business_access (user_id, business_id)
-  select p_user_id, business_id
-  from unnest(v_business_ids) as business_id;
+  v_business_ids := identity.replace_user_business_access(
+    p_user_id,
+    p_role,
+    p_is_active,
+    p_business_ids,
+    p_default_business_id
+  );
 
   update public.users u
   set fullname = trim(p_fullname),
@@ -482,7 +508,7 @@ $$;
 ALTER FUNCTION "identity"."update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "identity"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "uuid"[]
+CREATE OR REPLACE FUNCTION "identity"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid", "p_is_active" boolean DEFAULT true) RETURNS "uuid"[]
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -519,11 +545,11 @@ begin
   v_has_global_business_scope := 'businesses.all'::public.app_permission = any(private.permissions_for(p_target_role));
 
   if not v_has_global_business_scope then
-    if cardinality(v_business_ids) = 0 then
+    if coalesce(p_is_active, true) and cardinality(v_business_ids) = 0 then
       raise exception 'Un empleado activo debe tener al menos un negocio asignado';
     end if;
 
-    if p_default_business_id <> all(v_business_ids) then
+    if cardinality(v_business_ids) > 0 and p_default_business_id <> all(v_business_ids) then
       raise exception 'El negocio predeterminado debe pertenecer a los negocios asignados';
     end if;
   elsif cardinality(v_business_ids) > 0 and p_default_business_id <> all(v_business_ids) then
@@ -535,7 +561,7 @@ end;
 $$;
 
 
-ALTER FUNCTION "identity"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+ALTER FUNCTION "identity"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid", "p_is_active" boolean) OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."inventory_movements" (
@@ -6274,6 +6300,10 @@ GRANT ALL ON FUNCTION "identity"."my_access"() TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "identity"."replace_user_business_access"("p_user_id" "uuid", "p_target_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "identity"."set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "identity"."set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "identity"."set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") TO "service_role";
@@ -6286,7 +6316,7 @@ GRANT ALL ON FUNCTION "identity"."update_user"("p_user_id" "uuid", "p_fullname" 
 
 
 
-REVOKE ALL ON FUNCTION "identity"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "identity"."validate_business_access_payload"("p_target_role" "public"."roles", "p_business_ids" "uuid"[], "p_default_business_id" "uuid", "p_is_active" boolean) FROM PUBLIC;
 
 
 

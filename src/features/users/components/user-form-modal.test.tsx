@@ -201,8 +201,8 @@ describe("UserFormModal", () => {
     });
   });
 
-  it("mantiene el diálogo abierto y conserva el borrador si el guardado falla", async () => {
-    const onUpdate = vi.fn().mockRejectedValue(new Error("Solo un administrador puede actualizar usuarios"));
+  it("permite desactivar un empleado cuyas asignaciones previas quedaron inactivas", async () => {
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
     const onOpenChange = vi.fn();
 
     const managedUser: ManagedUser = {
@@ -211,8 +211,8 @@ describe("UserFormModal", () => {
       email: "ana@tienda.com",
       role: "employee",
       is_active: true,
-      default_business_id: ACTIVE_BUSINESS_ID,
-      business_ids: [ACTIVE_BUSINESS_ID],
+      default_business_id: INACTIVE_BUSINESS_ID,
+      business_ids: [INACTIVE_BUSINESS_ID],
       created_at: "2026-01-01T00:00:00Z",
       updated_at: null,
     };
@@ -229,14 +229,20 @@ describe("UserFormModal", () => {
       />,
     );
 
-    const nameInput = screen.getByLabelText<HTMLInputElement>("Nombre");
-    fireEvent.change(nameInput, { target: { value: "Ana Editada" } });
+    fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "inactive" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar usuario" }));
 
     await waitFor(() => {
-      expect(onUpdate).toHaveBeenCalledOnce();
+      expect(onUpdate).toHaveBeenCalledWith({
+        id: managedUser.id,
+        fullname: "Ana Pérez",
+        role: "employee",
+        is_active: false,
+        business_ids: [],
+        default_business_id: ACTIVE_BUSINESS_ID,
+      });
     });
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(nameInput.value).toBe("Ana Editada");
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

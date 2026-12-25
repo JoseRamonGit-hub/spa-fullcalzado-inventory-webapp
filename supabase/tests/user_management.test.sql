@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(25);
+SELECT plan(28);
 
 SELECT ok(
   NOT has_function_privilege('anon', 'api.list_managed_users()', 'execute'),
@@ -19,10 +19,19 @@ SELECT ok(
 SELECT ok(
   NOT has_function_privilege(
     'authenticated',
-    'identity.validate_business_access_payload(public.roles, uuid[], uuid)',
+    'identity.validate_business_access_payload(public.roles, uuid[], uuid, boolean)',
     'execute'
   ),
   'Authenticated sessions cannot invoke internal identity payload validation directly'
+);
+
+SELECT ok(
+  NOT has_function_privilege(
+    'authenticated',
+    'identity.replace_user_business_access(uuid, public.roles, boolean, uuid[], uuid)',
+    'execute'
+  ),
+  'Authenticated sessions cannot invoke internal identity access replacement directly'
 );
 
 SET LOCAL ROLE authenticated;
@@ -296,11 +305,37 @@ SELECT lives_ok(
       'Multi Employee Disabled',
       'employee'::public.roles,
       false,
-      ARRAY['10000000-0000-0000-0000-000000000001'::uuid],
+      ARRAY[]::uuid[],
       '10000000-0000-0000-0000-000000000001'::uuid
     )
   $$,
-  'Admin can deactivate users via api.update_user'
+  'Admin can deactivate an employee even without active business assignments'
+);
+
+SELECT throws_ok(
+  $$
+    SELECT * FROM api.update_user(
+      'b0000000-0000-0000-0000-000000000010',
+      'Multi Employee Reactivated',
+      'employee'::public.roles,
+      true,
+      ARRAY[]::uuid[],
+      '10000000-0000-0000-0000-000000000001'::uuid
+    )
+  $$,
+  'P0001',
+  'Un empleado activo debe tener al menos un negocio asignado',
+  'Reactivating an employee without assigned businesses is still rejected'
+);
+
+SELECT is(
+  (
+    SELECT business_ids
+    FROM api.list_managed_users()
+    WHERE id = 'b0000000-0000-0000-0000-000000000010'
+  ),
+  ARRAY[]::uuid[],
+  'Deactivated employee without assignments reports empty business_ids in api.list_managed_users'
 );
 
 SELECT lives_ok(

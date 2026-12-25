@@ -22,7 +22,7 @@ const baseUserFormSchema = z
     default_business_id: businessIdSchema,
   })
   .superRefine((value, ctx) => {
-    if (!hasGlobalBusinessScope(value.role) && value.business_ids.length === 0) {
+    if (!hasGlobalBusinessScope(value.role) && value.is_active && value.business_ids.length === 0) {
       ctx.addIssue({
         code: "custom",
         path: ["business_ids"],
@@ -57,8 +57,13 @@ export function parseUserFormValues(values: UserFormValues, isEditing: boolean) 
   return isEditing ? $updateUserFormSchema.safeParse(values) : $createUserFormSchema.safeParse(values);
 }
 
-export function getDefaultBusinessOptions(role: UserRole, selectedBusinessIds: string[], businesses: Business[]) {
-  if (hasGlobalBusinessScope(role) && selectedBusinessIds.length === 0) {
+export function getDefaultBusinessOptions(
+  role: UserRole,
+  selectedBusinessIds: string[],
+  businesses: Business[],
+  isActive = true,
+) {
+  if ((!isActive || hasGlobalBusinessScope(role)) && selectedBusinessIds.length === 0) {
     return businesses;
   }
 
@@ -70,8 +75,9 @@ export function resolveDefaultBusinessId(
   selectedBusinessIds: string[],
   currentDefaultBusinessId: string,
   businesses: Business[],
+  isActive = true,
 ) {
-  const options = getDefaultBusinessOptions(role, selectedBusinessIds, businesses);
+  const options = getDefaultBusinessOptions(role, selectedBusinessIds, businesses, isActive);
   if (currentDefaultBusinessId && options.some((business) => business.id === currentDefaultBusinessId)) {
     return currentDefaultBusinessId;
   }

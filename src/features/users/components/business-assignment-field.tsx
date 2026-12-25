@@ -12,6 +12,7 @@ type FormError = { message?: string } | undefined;
 type BusinessAssignmentFieldProps = {
   businesses: Business[];
   role: UserRole;
+  isActive?: boolean;
   selectedBusinessIds: string[];
   defaultBusinessId: string;
   onSelectedBusinessIdsChange: (businessIds: string[]) => void;
@@ -32,6 +33,7 @@ function getBusinessHint(role: UserRole) {
 export function BusinessAssignmentField({
   businesses,
   role,
+  isActive = true,
   selectedBusinessIds,
   defaultBusinessId,
   onSelectedBusinessIdsChange,
@@ -40,7 +42,7 @@ export function BusinessAssignmentField({
   defaultBusinessErrors,
   showErrors,
 }: BusinessAssignmentFieldProps) {
-  const defaultOptions = getDefaultBusinessOptions(role, selectedBusinessIds, businesses);
+  const defaultOptions = getDefaultBusinessOptions(role, selectedBusinessIds, businesses, isActive);
   const businessInvalid = !!showErrors && !!businessErrors?.length;
   const defaultInvalid = !!showErrors && !!defaultBusinessErrors?.length;
 
@@ -52,7 +54,13 @@ export function BusinessAssignmentField({
 
     onSelectedBusinessIdsChange(nextBusinessIds);
 
-    const nextDefaultBusinessId = resolveDefaultBusinessId(role, nextBusinessIds, defaultBusinessId, businesses);
+    const nextDefaultBusinessId = resolveDefaultBusinessId(
+      role,
+      nextBusinessIds,
+      defaultBusinessId,
+      businesses,
+      isActive,
+    );
     if (nextDefaultBusinessId !== defaultBusinessId) {
       onDefaultBusinessIdChange(nextDefaultBusinessId);
     }

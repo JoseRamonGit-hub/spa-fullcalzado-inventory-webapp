@@ -9,6 +9,7 @@ const options = { auth: { persistSession: false, autoRefreshToken: false } };
 const fullCalzado = "10000000-0000-0000-0000-000000000001";
 const estilos = "10000000-0000-0000-0000-000000000002";
 const missingBusiness = "99999999-0000-0000-0000-000000000099";
+const mariaId = "a0000000-0000-0000-0000-000000000001";
 
 const fixtures = createClient(API_URL, SERVICE_ROLE_KEY, options);
 const anon = createClient(API_URL, PUBLISHABLE_KEY, options);
@@ -51,6 +52,10 @@ assert.equal(
   401,
 );
 
+const internalSchemaRead = await admin.schema("identity").rpc("list_managed_users");
+assert.equal(internalSchemaRead.status, 406);
+assert.equal(internalSchemaRead.error?.code, "PGRST106");
+
 const anonCreate = await anon.functions.invoke("admin-create-user", { body: {} });
 assert.equal((await readFunctionError(anonCreate.error)).status, 401);
 
@@ -76,6 +81,11 @@ assert.deepEqual(await readFunctionError(empCreate.error), {
 const privateColumnRead = await employee.from("users").select("email");
 assert.equal(privateColumnRead.error?.code, "42501");
 
+const directAccessWrite = await employee
+  .from("user_business_access")
+  .insert({ user_id: "a0000000-0000-0000-0000-000000000002", business_id: estilos });
+assert.equal(directAccessWrite.error?.code, "42501");
+
 const rollbackEmail = `rollback-${suffix}@example.com`;
 const failedCreate = await admin.functions.invoke("admin-create-user", {
   body: {
@@ -94,7 +104,6 @@ assert.match(failedCreateInfo.message, /no existen o están inactivos/);
 const { data: leftoverProfiles } = await fixtures.from("users").select("id").eq("email", rollbackEmail).throwOnError();
 assert.deepEqual(leftoverProfiles, []);
 
-const mariaId = "a0000000-0000-0000-0000-000000000001";
 const lastAdminDeactivate = await adminApi.rpc("update_user", {
   p_user_id: mariaId,
   p_fullname: "Maria Admin",
@@ -105,7 +114,8 @@ const lastAdminDeactivate = await adminApi.rpc("update_user", {
 });
 assert.equal(lastAdminDeactivate.error?.message, "No puedes desactivar el último administrador activo");
 
-let createdAdminId = null;
+const createdUserIds = [];
+let createdProductId = null;
 
 try {
   const employeeEmail = `emp-${suffix}@example.com`;
@@ -122,6 +132,7 @@ try {
     },
   });
   assert.ifError(createEmpError);
+  createdUserIds.push(createdEmployee.id);
   assert.equal(createdEmployee.email, employeeEmail);
   assert.equal(createdEmployee.role, "employee");
   assert.equal(createdEmployee.is_active, true);
@@ -148,16 +159,19 @@ try {
     [fullCalzado],
   );
 
-  const { data: entryReceipt } = await createdEmployeeApi
-    .rpc("confirm_inventory_entry", {
-      p_business_id: fullCalzado,
-      p_request_id: crypto.randomUUID(),
-      p_lines: [{ code: `USR-${suffix}`, description: "Prueba atribución", quantity: 1, price_usd: 25 }],
+  const { data: createdProduct } = await createdEmployeeClient
+    .from("products")
+    .insert({
+      business_id: fullCalzado,
+      code: `USR-${suffix}`,
+      description: "Prueba atribución",
+      stock: 1,
+      price_usd: 25,
     })
+    .select("id")
     .single()
     .throwOnError();
-  const createdProductId = entryReceipt.lines[0].product_id;
-  const createdMovementId = entryReceipt.lines[0].movement_id;
+  createdProductId = createdProduct.id;
 
   const { data: reassigned } = await adminApi
     .rpc("update_user", {
@@ -184,17 +198,19 @@ try {
     [estilos],
   );
 
-  await adminApi
+  const { data: deactivated } = await adminApi
     .rpc("update_user", {
       p_user_id: createdEmployee.id,
       p_fullname: employeeName,
       p_role: "employee",
       p_is_active: false,
-      p_business_ids: [estilos],
+      p_business_ids: [],
       p_default_business_id: estilos,
     })
     .single()
     .throwOnError();
+  assert.equal(deactivated.is_active, false);
+  assert.deepEqual(deactivated.business_ids, []);
 
   assert.deepEqual((await createdEmployeeApi.rpc("my_access").throwOnError()).data, []);
   assert.deepEqual((await createdEmployeeApi.from("accessible_businesses").select("id").throwOnError()).data, []);
@@ -205,15 +221,6 @@ try {
   });
   assert.equal(deniedOp.error?.message, "Rol sin permisos operativos");
 
-  const { data: historicalEntry } = await employeeApi
-    .rpc("get_inventory_entry", {
-      p_business_id: fullCalzado,
-      p_movement_id: createdMovementId,
-    })
-    .single()
-    .throwOnError();
-  assert.equal(historicalEntry.author_name, employeeName);
-
   const { data: historicalMoves } = await employeeApi
     .rpc("get_product_history", {
       p_business_id: fullCalzado,
@@ -221,6 +228,13 @@ try {
     })
     .throwOnError();
   assert.equal(historicalMoves[0]?.user_fullname, employeeName);
+
+  const { data: attributedMovements } = await employee
+    .from("inventory_movements")
+    .select("id, users(fullname)")
+    .eq("product_id", createdProductId)
+    .throwOnError();
+  assert.equal(attributedMovements[0]?.users?.fullname, employeeName);
 
   const secondAdminEmail = `adm-${suffix}@example.com`;
   const secondAdminPassword = `Admin-${suffix}!`;
@@ -235,7 +249,7 @@ try {
     },
   });
   assert.ifError(createAdminError);
-  createdAdminId = createdAdmin.id;
+  createdUserIds.push(createdAdmin.id);
   assert.deepEqual(createdAdmin.business_ids, [fullCalzado]);
 
   const secondAdminClient = await signIn(secondAdminEmail, secondAdminPassword);
@@ -246,9 +260,13 @@ try {
   const { data: adminBusinesses } = await secondAdminApi.from("accessible_businesses").select("id").throwOnError();
   assert.deepEqual(adminBusinesses.map(({ id }) => id).sort(), [fullCalzado, estilos]);
 } finally {
-  if (createdAdminId) {
-    await fixtures.from("user_business_access").delete().eq("user_id", createdAdminId).throwOnError();
-    await fixtures.from("users").delete().eq("id", createdAdminId).throwOnError();
-    assert.ifError((await fixtures.auth.admin.deleteUser(createdAdminId)).error);
+  if (createdProductId) {
+    await fixtures.from("inventory_movements").delete().eq("product_id", createdProductId).throwOnError();
+    await fixtures.from("products").delete().eq("id", createdProductId).throwOnError();
+  }
+  for (const userId of createdUserIds) {
+    await fixtures.from("user_business_access").delete().eq("user_id", userId).throwOnError();
+    await fixtures.from("users").delete().eq("id", userId).throwOnError();
+    assert.ifError((await fixtures.auth.admin.deleteUser(userId)).error);
   }
 }

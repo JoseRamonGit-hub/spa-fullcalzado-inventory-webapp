@@ -51,7 +51,7 @@ jobs:
             echo "application=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if grep -Eq '^(supabase/(migrations/|tests/|schema\.sql$|seed\.sql$|config\.toml$)|src/types/supabase\.ts$|scripts/(generate-db-types|check-identity-api|check-inventory-entry-api|check-stock-adjustment-api)\.mjs$|package(-lock)?\.json$|\.github/workflows/checks\.yml$)' <<< "$changed_files"; then
+          if grep -Eq '^(supabase/(migrations/|tests/|functions/|schema\.sql$|seed\.sql$|config\.toml$)|src/types/supabase\.ts$|scripts/(generate-db-types|check-identity-api|check-user-management-api|check-exchange-rates-api|check-inventory-entry-api|check-stock-adjustment-api)\.mjs$|package(-lock)?\.json$|\.github/workflows/checks\.yml$)' <<< "$changed_files"; then
             echo "database=true" >> "$GITHUB_OUTPUT"
           else
             echo "database=false" >> "$GITHUB_OUTPUT"
@@ -92,13 +92,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Start local Supabase (database services only)
-        run: npx --no-install supabase start --exclude studio,mailpit,realtime,storage-api,imgproxy,edge-runtime,logflare,vector,supavisor
+      - name: Start local Supabase (database and edge runtime)
+        run: npx --no-install supabase start --exclude studio,mailpit,realtime,storage-api,imgproxy,logflare,vector,supavisor
       - run: npm run db:schema
       - run: npm run db:types
       - run: git diff --exit-code supabase/schema.sql src/types/supabase.ts
       - run: npm run test:db
       - run: node scripts/check-identity-api.mjs
+      - run: node scripts/check-user-management-api.mjs
+      - run: node scripts/check-exchange-rates-api.mjs
       - run: node scripts/check-inventory-entry-api.mjs
       - run: node scripts/check-stock-adjustment-api.mjs
 
