@@ -5,20 +5,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { useExchangeRate } from "@/features/exchange-rates";
 import { cn } from "@/lib/utils";
 import type { ProductDetail } from "@/types";
-import {
-  formatCalendarDateString,
-  formatCurrencyUSD,
-  formatCurrencyVES,
-  formatDateTime,
-  formatTime,
-} from "@/utils/formatters";
-import {
-  formatRelativeDays,
-  getCalendarDaysSince,
-  getStockLevel,
-  type StockLevel,
-  type StockPoint,
-} from "../product-detail-presentation";
+import { formatCalendarDateString, formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { formatProductStagnantDays, StockAlertCriteria, stockAlertCriteria } from "@/features/inventory";
+import type { StockPoint } from "../product-detail-presentation";
 import { ProductStockChart } from "./product-stock-chart";
 
 const metricsGridClassName = "mt-4 grid grid-cols-[auto_1fr_1fr] gap-y-4 @sm:grid-cols-3";
@@ -28,12 +17,6 @@ const metricsWithChartClassName =
 const metricClassName =
   "flex min-w-0 flex-col gap-1 border-l px-3 first:border-l-0 first:pl-0 last:pr-0 @3xl:px-5 @3xl:py-2 @3xl:last:pr-5";
 const chartClassName = "col-span-3 min-w-0 @3xl:col-span-1 @3xl:border-l @3xl:pl-5";
-
-const stockAlerts = {
-  out: { label: "Agotado", className: "text-destructive", variant: "destructive" },
-  low: { label: "Stock bajo", className: "text-warning-foreground dark:text-warning", variant: "warning" },
-  ok: null,
-} as const satisfies Record<StockLevel, unknown>;
 
 type MetricProps = {
   label: string;
@@ -61,9 +44,8 @@ type ProductSummaryProps = {
 };
 
 export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoading, actions }: ProductSummaryProps) {
-  const { product, lastSale, stagnantSince } = detail;
-  const stockAlert = stockAlerts[getStockLevel(product.stock, product.active)];
-  const daysSinceSale = lastSale ? getCalendarDaysSince(lastSale.created_at) : null;
+  const { product, stagnantSince, stagnantDays, hasCommercialExit, isLowStock, isStagnant } = detail;
+  const outOfStock = product.stock === 0;
 
   return (
     <section className="@container shrink-0 border-b p-4" aria-label="Resumen del producto">
@@ -85,6 +67,9 @@ export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoa
             ) : (
               <Badge variant="destructive">Inactivo</Badge>
             )}
+            {isLowStock && <Badge variant="warning">{stockAlertCriteria.low_stock.title}</Badge>}
+            {isStagnant && <Badge variant="warning">{stockAlertCriteria.stagnant.title}</Badge>}
+            <StockAlertCriteria />
           </div>
         </div>
         {actions}
@@ -95,8 +80,11 @@ export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoa
           <Metric
             label="Stock actual"
             value={product.stock}
-            valueClassName={cn("tabular-value", stockAlert?.className)}
-            hint={stockAlert && <Badge variant={stockAlert.variant}>{stockAlert.label}</Badge>}
+            valueClassName={cn(
+              "tabular-value",
+              outOfStock ? "text-destructive" : isLowStock && "text-warning-foreground dark:text-warning",
+            )}
+            hint={outOfStock && <Badge variant="destructive">Agotado</Badge>}
           />
 
           <Metric
@@ -126,17 +114,12 @@ export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoa
           />
 
           <Metric
-            label="Última venta"
-            value={lastSale && daysSinceSale !== null ? formatRelativeDays(daysSinceSale) : "Sin ventas"}
-            valueClassName={cn("text-sm leading-6 font-medium", !lastSale && "text-muted-foreground")}
+            label="Sin salida"
+            value={formatProductStagnantDays(stagnantDays)}
+            valueClassName="tabular-value"
             hint={
-              lastSale
-                ? daysSinceSale === 0
-                  ? formatTime(lastSale.created_at)
-                  : formatDateTime(lastSale.created_at)
-                : stagnantSince
-                  ? `En stock desde ${formatCalendarDateString(stagnantSince)}`
-                  : null
+              stagnantSince &&
+              `${hasCommercialExit ? "Última salida" : "Primera existencia"} · ${formatCalendarDateString(stagnantSince)}`
             }
           />
         </dl>

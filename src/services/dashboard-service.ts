@@ -218,7 +218,7 @@ export const dashboardService = {
     type: ProductStockAlertType,
     signal?: AbortSignal,
   ): Promise<DashboardProductStockAlert[]> => {
-    let query = supabase.rpc("get_product_stock_alerts", {
+    let query = supabase.schema("api").rpc("get_product_stock_alerts", {
       p_business_id: businessId,
       p_alert_type: type,
       p_limit: 5,

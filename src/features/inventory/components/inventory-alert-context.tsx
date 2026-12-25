@@ -1,23 +1,11 @@
 import { useRef } from "react";
-import { Info, RotateCcw, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { StockAlertCriteria } from "./stock-alert-criteria";
+import { stockAlertCriteria } from "../stock-alerts";
 import type { ProductStockAlertType } from "@/types";
 import { formatInteger } from "@/utils/formatters";
 import { cn } from "@/lib/utils";
-
-const ALERT_CONTEXT_COPY = {
-  low_stock: {
-    title: "Stock bajo",
-    definition: "Productos activos con 3 unidades o menos.",
-    recommendedOrder: "menor stock primero",
-  },
-  stagnant: {
-    title: "Estancado",
-    definition: "30 días o más sin salidas comerciales · Incluye inactivos para liquidación",
-    recommendedOrder: "mayor tiempo sin salida primero",
-  },
-} as const;
 
 type InventoryAlertContextProps = {
   status: ProductStockAlertType;
@@ -51,7 +39,7 @@ export function InventoryAlertContext({
   onClear,
 }: InventoryAlertContextProps) {
   const clearFilterButtonRef = useRef<HTMLButtonElement>(null);
-  const copy = ALERT_CONTEXT_COPY[status];
+  const copy = stockAlertCriteria[status];
   const countLabel = formatVisibleProductCount(visibleCount, totalCount);
   const resultLabel = isLoading
     ? "Calculando productos por revisar…"
@@ -78,27 +66,7 @@ export function InventoryAlertContext({
           <span className="text-warning-foreground/75 text-[11px] leading-tight">
             Orden de revisión: <span className="text-warning-foreground font-medium">{orderLabel}</span>
           </span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="hidden md:inline-flex"
-                aria-label={`Ver criterio del filtro ${copy.title}`}
-              >
-                <Info aria-hidden="true" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="bottom"
-              align="start"
-              className="max-w-[min(18rem,calc(100vw-1.5rem))] leading-relaxed"
-            >
-              <span className="block font-semibold">Qué incluye {copy.title}</span>
-              <span className="text-background/75 block">{copy.definition}</span>
-            </TooltipContent>
-          </Tooltip>
+          <StockAlertCriteria status={status} />
         </div>
       </div>
 

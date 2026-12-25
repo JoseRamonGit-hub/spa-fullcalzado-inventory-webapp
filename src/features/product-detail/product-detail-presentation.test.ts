@@ -1,38 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { formatProductStagnantDays } from "@/features/inventory";
 import type { InventoryMovement } from "@/types";
-import {
-  buildStockSeries,
-  formatRelativeDays,
-  getCalendarDaysSince,
-  getStockLevel,
-} from "./product-detail-presentation";
+import { buildStockSeries } from "./product-detail-presentation";
 
 type SeriesEvent = Pick<InventoryMovement, "type" | "quantity" | "stock_before" | "created_at">;
 
 describe("product detail presentation", () => {
-  it("classifies stock levels", () => {
-    expect(getStockLevel(0, true)).toBe("out");
-    expect(getStockLevel(3, true)).toBe("low");
-    expect(getStockLevel(2, false)).toBe("ok");
-    expect(getStockLevel(4, true)).toBe("ok");
-  });
-
-  it("counts calendar days in Caracas time", () => {
-    const today = new Date("2026-11-03T15:00:00Z"); // 11:00 a. m. in Caracas
-    expect(getCalendarDaysSince("2026-11-03T13:10:00Z", today)).toBe(0);
-    // 03:30 UTC on the 3rd is still the 2nd in Caracas
-    expect(getCalendarDaysSince("2026-11-03T03:30:00Z", today)).toBe(1);
-    expect(getCalendarDaysSince("2026-10-24T12:00:00Z", today)).toBe(10);
-    expect(getCalendarDaysSince(null, today)).toBeNull();
-  });
-
-  it("formats relative days", () => {
-    expect(formatRelativeDays(0)).toBe("Hoy");
-    expect(formatRelativeDays(1)).toBe("Ayer");
-    expect(formatRelativeDays(5)).toBe("Hace 5 días");
-  });
-
   it("never shows negative days without sales", () => {
     expect(formatProductStagnantDays(-1)).toBe("0 días");
     expect(formatProductStagnantDays(1)).toBe("1 día");

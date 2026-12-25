@@ -128,6 +128,43 @@ export type Database = {
           user_id: string;
         }[];
       };
+      get_product_stock_alerts: {
+        Args: { p_alert_type: string; p_business_id: string; p_limit?: number };
+        Returns: {
+          active: boolean;
+          alert_rank: number;
+          alert_type: string;
+          business_id: string;
+          code: string;
+          created_at: string;
+          description: string;
+          price_usd: number;
+          product_id: string;
+          stagnant_days: number;
+          stagnant_since: string;
+          stock: number;
+          updated_at: string;
+        }[];
+      };
+      get_product_stock_status: {
+        Args: { p_business_id: string; p_product_id: string };
+        Returns: {
+          active: boolean;
+          business_id: string;
+          code: string;
+          created_at: string;
+          description: string;
+          has_commercial_exit: boolean;
+          id: string;
+          is_low_stock: boolean;
+          is_stagnant: boolean;
+          price_usd: number;
+          stagnant_days: number;
+          stagnant_since: string;
+          stock: number;
+          updated_at: string;
+        }[];
+      };
       set_product_active: {
         Args: { p_active: boolean; p_business_id: string; p_product_id: string };
         Returns: undefined;

@@ -2,7 +2,7 @@
 
 begin;
 
-select plan(9);
+select no_plan();
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 select set_config('app.suppress_log_entry', 'true', true);
 
@@ -169,7 +169,61 @@ select results_eq(
   'El detalle y las alertas comparten el cálculo de días sin salida'
 );
 
+-- Trasladar el límite del bisiesto a la jornada actual en Caracas.
+update public.inventory_movements
+set date = (now() at time zone 'America/Caracas')::date - (date '2024-03-02' - date)
+where id between '40000000-0000-0000-0000-000000000101' and '40000000-0000-0000-0000-000000000110';
+
+set local role authenticated;
+
+select results_eq(
+  $$select code, stagnant_days from api.get_product_stock_alerts(
+    '10000000-0000-0000-0000-000000000001', 'stagnant')
+    where code like 'ST-%' order by alert_rank$$,
+  $$values ('ST-B'::text, 60), ('ST-A', 30), ('ST-D', 30), ('ST-NEW', 30)$$,
+  'La API incluye 30 días completos desde la Venta o primera existencia y excluye el Cambio de hace 29 días completos');
+
+select results_eq(
+  $$select s.code, s.has_commercial_exit, s.stagnant_days, s.is_stagnant
+    from public.products p cross join lateral api.get_product_stock_status(p.business_id, p.id) s
+    where p.business_id = '10000000-0000-0000-0000-000000000001' and p.code like 'ST-%' order by s.code$$,
+  $$values ('ST-A'::text, false, 30, true), ('ST-B', false, 60, true), ('ST-C', true, 29, false),
+    ('ST-D', true, 30, true), ('ST-NEW', false, 30, true), ('ST-ZERO', false, null::integer, false)$$,
+  'La ficha distingue Venta y Cambio de la primera existencia y omite estancamiento sin stock');
+
+select results_eq(
+  $$select code, stock from api.get_product_stock_alerts('10000000-0000-0000-0000-000000000001', 'low_stock')
+    where code like 'LOW-%' order by alert_rank$$,
+  $$values ('LOW-0'::text, 0), ('LOW-1', 1), ('LOW-2', 2), ('LOW-3A', 3), ('LOW-3B', 3), ('LOW-3C', 3)$$,
+  'El filtro completo supera las cinco prioridades del Dashboard');
+
+select api.set_product_active('10000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000012', true);
+select results_eq(
+  $$select is_low_stock, is_stagnant, stagnant_days from api.get_product_stock_status(
+    '10000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000012')$$,
+  $$values (true, true, 60)$$, 'Reactivar añade Stock bajo sin reiniciar el estancamiento');
+
+select api.set_product_active('10000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000012', false);
+select results_eq(
+  $$select alert_type from api.get_product_stock_alerts('10000000-0000-0000-0000-000000000001', null)
+    where code = 'ST-B'$$,
+  $$values ('stagnant'::text)$$, 'Desactivar quita únicamente Stock bajo');
+
+select results_eq(
+  $$select low_stock_products from public.get_dashboard_daily_metrics('10000000-0000-0000-0000-000000000001')$$,
+  $$select count(*)::int from api.get_product_stock_alerts('10000000-0000-0000-0000-000000000001', 'low_stock')$$,
+  'El total del Dashboard corresponde al filtro completo del Negocio');
+
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000004', true);
+
+select throws_ok(
+  $$select * from api.get_product_stock_status('10000000-0000-0000-0000-000000000001',
+    '40000000-0000-0000-0000-000000000012')$$, 'P0001', 'Negocio inexistente, inactivo o no autorizado',
+  'La ficha no expone alertas de otro Negocio');
+
+select throws_ok(
+  $$select * from api.get_product_stock_alerts('10000000-0000-0000-0000-000000000001', 'low_stock')$$,
+  'P0001', 'Negocio inexistente, inactivo o no autorizado', 'Inventario restringe sus alertas al Negocio autorizado');
 
 select throws_ok(
   $$

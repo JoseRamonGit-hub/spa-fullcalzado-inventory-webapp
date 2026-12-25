@@ -12,10 +12,8 @@ import type {
   SetProductActivePayload,
   UpdateProductCatalogPayload,
 } from "@/types";
-import { getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
+import { normalizeCalendarDateRange } from "@/utils/formatters";
 import { readAllPages } from "./read-all-pages";
-
-const ALL_MATCHING_PRODUCTS_LIMIT = 2_147_483_647;
 
 export const productsService = {
   getEntryProducts: (businessId: string): Promise<EntryProduct[]> => {
@@ -37,14 +35,11 @@ export const productsService = {
   ): Promise<InventoryProduct[]> => {
     const normalized = normalizeCalendarDateRange(range);
     const { from, to } = normalized;
-    const singleDate = getSingleCalendarDate(normalized);
 
     if (stockStatus) {
-      const alerts = supabase.rpc("get_product_stock_alerts", {
+      const alerts = supabase.schema("api").rpc("get_product_stock_alerts", {
         p_business_id: businessId,
         p_alert_type: stockStatus,
-        p_limit: ALL_MATCHING_PRODUCTS_LIMIT,
-        p_created_date: singleDate,
       });
 
       const data = await readAllPages(alerts.order("alert_rank"));
@@ -82,42 +77,21 @@ export const productsService = {
   },
 
   getDetail: async (businessId: string, productId: string): Promise<ProductDetail | null> => {
-    const [productResult, activityResult, saleResult, stagnationResult] = await Promise.all([
-      supabase.from("products").select("*").eq("business_id", businessId).eq("id", productId).maybeSingle(),
-      supabase
-        .from("inventory_movements")
-        .select("*")
-        .eq("business_id", businessId)
-        .eq("product_id", productId)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("inventory_movements")
-        .select("*")
-        .eq("business_id", businessId)
-        .eq("product_id", productId)
-        .eq("type", "exit")
-        .is("return_id", null)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase.rpc("get_product_stagnation", { p_business_id: businessId, p_product_id: productId }).maybeSingle(),
-    ]);
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("get_product_stock_status", { p_business_id: businessId, p_product_id: productId })
+      .maybeSingle();
+    if (error) throw toServiceError(error);
+    if (!data) return null;
 
-    if (productResult.error) throw toServiceError(productResult.error);
-    if (!productResult.data) return null;
-    if (activityResult.error) throw toServiceError(activityResult.error);
-    if (saleResult.error) throw toServiceError(saleResult.error);
-    if (stagnationResult.error) throw toServiceError(stagnationResult.error);
+    const { stagnant_since, stagnant_days, has_commercial_exit, is_low_stock, is_stagnant, ...product } = data;
     return {
-      product: productResult.data,
-      lastActivity: activityResult.data,
-      lastSale: saleResult.data,
-      stagnantSince: stagnationResult.data?.stagnant_since ?? null,
-      stagnantDays: stagnationResult.data?.stagnant_days ?? null,
+      product,
+      stagnantSince: stagnant_since,
+      stagnantDays: stagnant_days,
+      hasCommercialExit: has_commercial_exit,
+      isLowStock: is_low_stock,
+      isStagnant: is_stagnant,
     };
   },
 

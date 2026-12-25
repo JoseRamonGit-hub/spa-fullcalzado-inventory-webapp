@@ -172,6 +172,29 @@ $_$;
 ALTER FUNCTION "api"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer DEFAULT NULL::integer) RETURNS TABLE("alert_type" "text", "alert_rank" integer, "product_id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.get_product_stock_alerts(p_business_id, p_alert_type, p_limit)
+$$;
+
+
+ALTER FUNCTION "api"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer, "has_commercial_exit" boolean, "is_low_stock" boolean, "is_stagnant" boolean)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from inventory.get_product_stock_status(p_business_id, p_product_id, null)
+  where id = p_product_id
+$$;
+
+
+ALTER FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -693,6 +716,55 @@ $$;
 
 
 ALTER FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") RETURNS TABLE("id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer, "has_commercial_exit" boolean, "is_low_stock" boolean, "is_stagnant" boolean)
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  today date := coalesce(p_anchor_date, (now() at time zone 'America/Caracas')::date);
+begin
+  if not private.has_business_access(p_business_id) then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  return query
+  select p.id, p.business_id, p.code::text, p.description::text, p.stock, p.price_usd,
+    p.active, p.created_at, p.updated_at, origin.since, elapsed.days,
+    last_exit.date is not null, inventory.is_low_stock(p.active, p.stock),
+    p.stock > 0 and coalesce(elapsed.days >= 30, false)
+  from public.products p
+  left join lateral (
+    select m.date from public.inventory_movements m
+    where m.business_id = p.business_id and m.product_id = p.id and m.type = 'exit'
+    order by m.date desc limit 1
+  ) last_exit on true
+  left join lateral (
+    select m.date from public.inventory_movements m
+    where last_exit.date is null and m.business_id = p.business_id and m.product_id = p.id
+      and m.type in ('entry', 'return', 'edit') and coalesce(m.stock_before, 0) + m.quantity > 0
+    order by m.date limit 1
+  ) first_stock on true
+  cross join lateral (select coalesce(last_exit.date, first_stock.date) as since) origin
+  -- Ni la jornada de origen ni la jornada en curso cuentan como días completos.
+  left join lateral (select greatest(today - origin.since - 1, 0) as days where origin.since is not null) elapsed on true
+  where p.business_id = p_business_id and (p_product_id is null or p.id = p_product_id);
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."is_low_stock"("p_active" boolean, "p_stock" integer) RETURNS boolean
+    LANGUAGE "sql" IMMUTABLE PARALLEL SAFE
+    AS $$
+  select p_active and p_stock <= 3
+$$;
+
+
+ALTER FUNCTION "inventory"."is_low_stock"("p_active" boolean, "p_stock" integer) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "inventory"."log_product_entry"() RETURNS "trigger"
@@ -1791,7 +1863,7 @@ begin
     select
       coalesce(sum(product.stock), 0)::integer as stock_units,
       count(*) filter (where product.stock > 0)::integer as products_in_stock,
-      count(*) filter (where product.active and product.stock <= 3)::integer as low_stock_products
+      count(*) filter (where inventory.is_low_stock(product.active, product.stock))::integer as low_stock_products
     from public.products product
     where product.business_id = p_business_id
   ),
@@ -2163,81 +2235,12 @@ ALTER FUNCTION "private"."get_dashboard_top_products"("p_business_id" "uuid", "p
 
 
 CREATE OR REPLACE FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_product_id" "uuid" DEFAULT NULL::"uuid", "p_anchor_date" "date" DEFAULT NULL::"date") RETURNS TABLE("product_id" "uuid", "stagnant_since" "date", "stagnant_days" integer)
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-declare
-  v_anchor_date date := coalesce(p_anchor_date, (now() at time zone 'America/Caracas')::date);
-begin
-  if not private.has_business_access(p_business_id)
-    or not exists (
-      select 1
-      from public.businesses business
-      where business.id = p_business_id
-        and business.is_active
-    )
-  then
-    raise exception 'Negocio inexistente, inactivo o no autorizado';
-  end if;
-
-  if p_product_id is not null then
-    return query
-    select
-      product.id,
-      coalesce(last_exit.date, first_pos.date),
-      (v_anchor_date - coalesce(last_exit.date, first_pos.date) - 1)::integer
-    from public.products product
-    left join lateral (
-      select movement.date
-      from public.inventory_movements movement
-      where movement.business_id = p_business_id
-        and movement.product_id = product.id
-        and movement.type = 'exit'::public.movement_types
-      order by movement.date desc
-      limit 1
-    ) last_exit on true
-    left join lateral (
-      select movement.date
-      from public.inventory_movements movement
-      where last_exit.date is null
-        and movement.business_id = p_business_id
-        and movement.product_id = product.id
-        and movement.type in ('entry'::public.movement_types, 'return'::public.movement_types, 'edit'::public.movement_types)
-        and coalesce(movement.stock_before, 0) + movement.quantity > 0
-      order by movement.date asc
-      limit 1
-    ) first_pos on true
-    where product.business_id = p_business_id
-      and product.id = p_product_id
-      and coalesce(last_exit.date, first_pos.date) is not null;
-    return;
-  end if;
-
-  return query
-  with movement_dates as (
-    select
-      movement.product_id,
-      max(movement.date) filter (where movement.type = 'exit') as last_commercial_exit,
-      min(movement.date) filter (
-        where movement.type in ('entry', 'return', 'edit')
-          and coalesce(movement.stock_before, 0) + movement.quantity > 0
-      ) as first_positive_stock
-    from public.inventory_movements movement
-    where movement.business_id = p_business_id
-    group by movement.product_id
-  )
-  select
-    movement.product_id,
-    coalesce(movement.last_commercial_exit, movement.first_positive_stock),
-    (
-      v_anchor_date - coalesce(movement.last_commercial_exit, movement.first_positive_stock) - 1
-    )::integer
-  from movement_dates movement
-  join public.products product
-    on product.id = movement.product_id
-   and product.business_id = p_business_id
-  where coalesce(movement.last_commercial_exit, movement.first_positive_stock) is not null;
-end;
+  select s.id, s.stagnant_since, s.stagnant_days
+  from inventory.get_product_stock_status(p_business_id, p_product_id, p_anchor_date) s
+  where s.stagnant_since is not null
 $$;
 
 
@@ -2245,203 +2248,39 @@ ALTER FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_pro
 
 
 CREATE OR REPLACE FUNCTION "private"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 5, "p_anchor_date" "date" DEFAULT NULL::"date") RETURNS TABLE("alert_type" "text", "alert_rank" integer, "product_id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer)
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    LANGUAGE "plpgsql" STABLE
     SET "search_path" TO ''
     AS $$
-declare
-  v_anchor_date date := coalesce(p_anchor_date, (now() at time zone 'America/Caracas')::date);
 begin
-  if p_alert_type is not null and p_alert_type not in ('low_stock', 'stagnant') then
+  if p_alert_type not in ('low_stock', 'stagnant') then
     raise exception 'Estado de inventario inválido';
   end if;
-
-  if p_limit is not null and p_limit < 1 then
+  if p_limit < 1 then
     raise exception 'El límite debe ser mayor que cero';
   end if;
-
-  if not private.has_business_access(p_business_id)
-    or not exists (
-      select 1
-      from public.businesses business
-      where business.id = p_business_id
-        and business.is_active
-    )
-  then
+  if not private.has_business_access(p_business_id) then
     raise exception 'Negocio inexistente, inactivo o no autorizado';
   end if;
 
-  if p_alert_type = 'low_stock' then
+  if p_alert_type is null or p_alert_type = 'low_stock' then
     return query
-    select
-      'low_stock'::text as alert_type,
-      (row_number() over (order by product.stock, product.code, product.id))::integer as alert_rank,
-      product.id as product_id,
-      product.business_id,
-      product.code::text,
-      product.description::text,
-      product.stock,
-      product.price_usd,
-      product.active,
-      product.created_at,
-      product.updated_at,
-      null::date as stagnant_since,
-      null::integer as stagnant_days
-    from public.products product
-    where product.business_id = p_business_id
-      and product.active
-      and product.stock <= 3
-    order by product.stock, product.code, product.id
-    limit p_limit;
-    return;
+    select 'low_stock'::text, (row_number() over w)::integer, p.id, p.business_id, p.code::text,
+      p.description::text, p.stock, p.price_usd, p.active, p.created_at, p.updated_at, null::date, null::integer
+    from public.products p
+    where p.business_id = p_business_id and inventory.is_low_stock(p.active, p.stock)
+    window w as (order by p.stock, p.code, p.id)
+    order by p.stock, p.code, p.id limit p_limit;
   end if;
 
-  if p_alert_type = 'stagnant' then
+  if p_alert_type is null or p_alert_type = 'stagnant' then
     return query
-    with in_stock_products as (
-      select
-        product.id,
-        product.business_id,
-        product.code::text as code,
-        product.description::text as description,
-        product.stock,
-        product.price_usd,
-        product.active,
-        product.created_at,
-        product.updated_at
-      from public.products product
-      where product.business_id = p_business_id
-        and product.stock > 0
-    ),
-    movement_dates as (
-      select
-        movement.product_id,
-        max(movement.date) filter (where movement.type = 'exit') as last_commercial_exit,
-        min(movement.date) filter (
-          where movement.type in ('entry', 'return', 'edit')
-            and coalesce(movement.stock_before, 0) + movement.quantity > 0
-        ) as first_positive_stock
-      from public.inventory_movements movement
-      join in_stock_products p on p.id = movement.product_id
-      where movement.business_id = p_business_id
-      group by movement.product_id
-    ),
-    stagnant_candidates as (
-      select
-        p.id as product_id,
-        p.business_id,
-        p.code,
-        p.description,
-        p.stock,
-        p.price_usd,
-        p.active,
-        p.created_at,
-        p.updated_at,
-        coalesce(md.last_commercial_exit, md.first_positive_stock) as stagnant_since,
-        (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1)::integer as stagnant_days
-      from in_stock_products p
-      join movement_dates md on md.product_id = p.id
-      where coalesce(md.last_commercial_exit, md.first_positive_stock) is not null
-        and (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1) >= 30
-    )
-    select
-      'stagnant'::text as alert_type,
-      (row_number() over (order by c.stagnant_since, c.code, c.product_id))::integer as alert_rank,
-      c.product_id,
-      c.business_id,
-      c.code,
-      c.description,
-      c.stock,
-      c.price_usd,
-      c.active,
-      c.created_at,
-      c.updated_at,
-      c.stagnant_since,
-      c.stagnant_days
-    from stagnant_candidates c
-    order by c.stagnant_since, c.code, c.product_id
-    limit p_limit;
-    return;
+    select 'stagnant'::text, (row_number() over w)::integer, s.id, s.business_id, s.code,
+      s.description, s.stock, s.price_usd, s.active, s.created_at, s.updated_at, s.stagnant_since, s.stagnant_days
+    from inventory.get_product_stock_status(p_business_id, null, p_anchor_date) s
+    where s.is_stagnant
+    window w as (order by s.stagnant_since, s.code, s.id)
+    order by s.stagnant_since, s.code, s.id limit p_limit;
   end if;
-
-  return query
-  with low_stock_ranked as (
-    select
-      'low_stock'::text as alert_type,
-      (row_number() over (order by product.stock, product.code, product.id))::integer as alert_rank,
-      product.id as product_id,
-      product.business_id,
-      product.code::text as code,
-      product.description::text as description,
-      product.stock,
-      product.price_usd,
-      product.active,
-      product.created_at,
-      product.updated_at,
-      null::date as stagnant_since,
-      null::integer as stagnant_days
-    from public.products product
-    where product.business_id = p_business_id
-      and product.active
-      and product.stock <= 3
-    order by product.stock, product.code, product.id
-    limit p_limit
-  ),
-  in_stock_products as (
-    select
-      product.id,
-      product.business_id,
-      product.code::text as code,
-      product.description::text as description,
-      product.stock,
-      product.price_usd,
-      product.active,
-      product.created_at,
-      product.updated_at
-    from public.products product
-    where product.business_id = p_business_id
-      and product.stock > 0
-  ),
-  movement_dates as (
-    select
-      movement.product_id,
-      max(movement.date) filter (where movement.type = 'exit') as last_commercial_exit,
-      min(movement.date) filter (
-        where movement.type in ('entry', 'return', 'edit')
-          and coalesce(movement.stock_before, 0) + movement.quantity > 0
-      ) as first_positive_stock
-    from public.inventory_movements movement
-    join in_stock_products p on p.id = movement.product_id
-    where movement.business_id = p_business_id
-    group by movement.product_id
-  ),
-  stagnant_ranked as (
-    select
-      'stagnant'::text as alert_type,
-      (row_number() over (
-        order by coalesce(md.last_commercial_exit, md.first_positive_stock), p.code, p.id
-      ))::integer as alert_rank,
-      p.id as product_id,
-      p.business_id,
-      p.code,
-      p.description,
-      p.stock,
-      p.price_usd,
-      p.active,
-      p.created_at,
-      p.updated_at,
-      coalesce(md.last_commercial_exit, md.first_positive_stock) as stagnant_since,
-      (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1)::integer as stagnant_days
-    from in_stock_products p
-    join movement_dates md on md.product_id = p.id
-    where coalesce(md.last_commercial_exit, md.first_positive_stock) is not null
-      and (v_anchor_date - coalesce(md.last_commercial_exit, md.first_positive_stock) - 1) >= 30
-    order by coalesce(md.last_commercial_exit, md.first_positive_stock), p.code, p.id
-    limit p_limit
-  )
-  select * from low_stock_ranked
-  union all
-  select * from stagnant_ranked
-  order by alert_type, alert_rank;
 end;
 $$;
 
@@ -6235,6 +6074,16 @@ GRANT ALL ON FUNCTION "api"."get_product_history"("p_business_id" "uuid", "p_pro
 
 
 
+REVOKE ALL ON FUNCTION "api"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
 
@@ -6282,6 +6131,18 @@ GRANT ALL ON FUNCTION "inventory"."get_entry"("p_business_id" "uuid", "p_movemen
 REVOKE ALL ON FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) TO "authenticated";
 GRANT ALL ON FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "inventory"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."is_low_stock"("p_active" boolean, "p_stock" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."is_low_stock"("p_active" boolean, "p_stock" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "inventory"."is_low_stock"("p_active" boolean, "p_stock" integer) TO "service_role";
 
 
 

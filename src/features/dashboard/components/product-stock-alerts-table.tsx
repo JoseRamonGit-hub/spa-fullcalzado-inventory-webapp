@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import type { DashboardProductStockAlert, ProductStockAlertType } from "@/types";
-import { formatProductStagnantDays } from "@/features/inventory";
+import { formatProductStagnantDays, stockQuantityClass } from "@/features/inventory";
 import { cn } from "@/lib/utils";
 
 const columnHelper = createColumnHelper<DataTableFeatures, DashboardProductStockAlert>();
@@ -29,20 +29,11 @@ const descriptionColumn = columnHelper.accessor("description", {
 
 const stockColumn = columnHelper.accessor("stock", {
   header: () => <div className="text-right">Stock</div>,
-  cell: ({ getValue }) => {
-    const stock = getValue();
-
-    return (
-      <span
-        className={cn(
-          "tabular-value block text-right font-medium",
-          stock === 0 ? "text-destructive" : stock <= 3 ? "text-warning" : "text-foreground",
-        )}
-      >
-        {stock}
-      </span>
-    );
-  },
+  cell: ({ getValue, row }) => (
+    <span className={cn("tabular-value block text-right font-medium", stockQuantityClass(row.original))}>
+      {getValue()}
+    </span>
+  ),
   enableSorting: false,
 });
 

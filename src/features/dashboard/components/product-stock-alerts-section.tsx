@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { stockAlertCriteria } from "@/features/inventory";
 import type { ProductStockAlertType } from "@/types";
 import { useDashboardProductStockAlerts } from "../hooks/use-dashboard-metrics";
 import { ProductStockAlertsTable } from "./product-stock-alerts-table";
@@ -11,12 +12,10 @@ import { ProductStockAlertsTable } from "./product-stock-alerts-table";
 const ALERT_COPY = {
   low_stock: {
     title: "Productos con stock bajo",
-    description: "Productos activos con 3 unidades o menos",
     actionLabel: "Ver todos con stock bajo",
   },
   stagnant: {
     title: "Productos estancados",
-    description: "30 días o más sin salidas comerciales · Incluye inactivos para liquidación",
     actionLabel: "Ver todos los estancados",
   },
 } as const;
@@ -48,7 +47,7 @@ function ProductStockAlertCard({ type }: { type: ProductStockAlertType }) {
     <Card className="min-h-0 min-w-0 gap-0 py-0">
       <CardHeader className="gap-1 px-4 py-3">
         <CardTitle className="font-heading text-sm">{copy.title}</CardTitle>
-        <CardDescription className="text-xs">{copy.description}</CardDescription>
+        <CardDescription className="text-xs">{stockAlertCriteria[type].definition}</CardDescription>
       </CardHeader>
       <CardContent className="flex min-h-0 w-full min-w-0 flex-1 p-0">
         {query.isError ? (

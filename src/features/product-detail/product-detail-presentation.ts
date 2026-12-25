@@ -1,35 +1,5 @@
 import { getMovementSignedQuantity } from "@/features/movements";
 import type { InventoryMovement, ProductHistoryRange } from "@/types";
-import { formatDateForBackend } from "@/utils/formatters";
-
-const LOW_STOCK_THRESHOLD = 3;
-
-export type StockLevel = "out" | "low" | "ok";
-
-export function getStockLevel(stock: number, active: boolean): StockLevel {
-  if (stock <= 0) return "out";
-  if (active && stock <= LOW_STOCK_THRESHOLD) return "low";
-  return "ok";
-}
-
-function calendarDayNumber(dateString: string) {
-  const [year, month, day] = dateString.split("-").map(Number);
-  return Date.UTC(year, month - 1, day) / 86_400_000;
-}
-
-/** Whole calendar days (Caracas time) between a timestamp and today. */
-export function getCalendarDaysSince(dateInput: string | null, today: Date = new Date()): number | null {
-  const from = formatDateForBackend(dateInput);
-  const to = formatDateForBackend(today);
-  if (!from || !to) return null;
-  return Math.max(0, calendarDayNumber(to) - calendarDayNumber(from));
-}
-
-export function formatRelativeDays(days: number): string {
-  if (days <= 0) return "Hoy";
-  if (days === 1) return "Ayer";
-  return `Hace ${days} días`;
-}
 
 export type StockPoint = { time: number; stock: number };
 

@@ -132,8 +132,9 @@ describe("ProductDetailPage", () => {
     refetch.mockClear();
     detail = {
       product,
-      lastActivity: activity,
-      lastSale: { ...activity, id: "sale-1", type: "exit", quantity: 1, created_at: new Date().toISOString() },
+      hasCommercialExit: true,
+      isStagnant: true,
+      isLowStock: false,
       stagnantSince: "2026-06-29",
       stagnantDays: 40,
     };
@@ -150,6 +151,31 @@ describe("ProductDetailPage", () => {
 
   afterEach(() => {
     act(() => useBusinessStore.getState().clear());
+  });
+
+  it("muestra el plazo comercial y ambas alertas hasta agotar el producto", () => {
+    detail = { ...detail!, product: { ...product, stock: 2 }, isLowStock: true };
+    const { rerender } = render(<ProductDetailPage />);
+    expect(screen.getByText("Stock bajo")).toBeInTheDocument();
+    expect(screen.getByText("Estancado")).toBeInTheDocument();
+    expect(screen.getByText("40 días")).toBeInTheDocument();
+    expect(screen.getByText(/Última salida/)).toBeInTheDocument();
+
+    detail = { ...detail, product: { ...product, stock: 0 }, isStagnant: false };
+    rerender(<ProductDetailPage />);
+    expect(screen.getByText("Agotado")).toBeInTheDocument();
+    expect(screen.getByText("Stock bajo")).toBeInTheDocument();
+    expect(screen.queryByText("Estancado")).not.toBeInTheDocument();
+  });
+
+  it("explica el estancamiento de un inactivo sin ventas ni cambios", () => {
+    detail = { ...detail!, product: { ...product, active: false, stock: 1 }, hasCommercialExit: false };
+    render(<ProductDetailPage />);
+    expect(screen.getByText("Estancado")).toBeInTheDocument();
+    expect(screen.getByText(/Primera existencia/)).toBeInTheDocument();
+    expect(screen.queryByText("Stock bajo")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ver criterios de alertas" }));
+    expect(screen.getByText(/30 días completos/)).toBeInTheDocument();
   });
 
   it("offers product maintenance actions directly to administrators on desktop", () => {

@@ -12,4 +12,5 @@ export {
   useProductDetail,
   useProducts,
 } from "./hooks/use-product-queries";
-export { formatProductStagnantDays } from "./product-stagnation";
+export { formatProductStagnantDays, stockAlertCriteria, stockQuantityClass } from "./stock-alerts";
+export { StockAlertCriteria } from "./components/stock-alert-criteria";

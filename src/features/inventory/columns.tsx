@@ -7,7 +7,7 @@ import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
 import { ProductMaintenanceActions } from "@/features/inventory/components/product-maintenance-actions";
 import { cn } from "@/lib/utils";
-import { formatProductStagnantDays } from "@/features/inventory/product-stagnation";
+import { formatProductStagnantDays, stockQuantityClass } from "./stock-alerts";
 
 const columnHelper = createColumnHelper<DataTableFeatures, InventoryProduct>();
 
@@ -80,15 +80,8 @@ export function getColumns({
       enableSorting: true,
       meta: { align: "right" },
       header: ({ column }) => <DataTableColumnHeader column={column} title="Stock" />,
-      cell: ({ getValue }) => (
-        <span
-          className={cn(
-            "tabular-value font-medium",
-            getValue() === 0 ? "text-destructive" : getValue() <= 3 ? "text-warning" : "text-foreground",
-          )}
-        >
-          {getValue()}
-        </span>
+      cell: ({ getValue, row }) => (
+        <span className={cn("tabular-value font-medium", stockQuantityClass(row.original))}>{getValue()}</span>
       ),
     }),
     columnHelper.accessor("price_usd", {
