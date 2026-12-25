@@ -205,6 +205,18 @@ try {
   assert.equal(splitReturn.credit_usd, 49.2);
   assert.equal(splitReturn.credit_ves, 4488.74);
 
+  const { data: negativeTieReturn } = await admin
+    .rpc("process_return", {
+      p_business_id: storeA,
+      p_type: "refund",
+      p_returned_items: [{ product_id: productId, quantity: 1, price_usd: 1.01, price_ves: 0.51 }],
+      p_exchange_rate: 0.5,
+      p_notes: "Empate negativo a 0.5 Bs/USD",
+    })
+    .throwOnError();
+  assert.equal(negativeTieReturn.difference_usd, -1.01);
+  assert.equal(negativeTieReturn.difference_ves, -0.51);
+
   const { data: casheaSaleId } = await admin
     .rpc("create_cashea_sale", {
       p_business_id: storeA,

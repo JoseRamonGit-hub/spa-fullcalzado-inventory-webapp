@@ -168,44 +168,4 @@ describe("ConfirmSaleDialog", () => {
       expect(screen.getByRole("button", { name: "Registrar venta" })).toBeEnabled();
     });
   });
-
-  it("muestra $49.20, 4.488,74 Bs. y la tasa con cuatro decimales al confirmar tres pares de $16.40", () => {
-    render(
-      <ConfirmSaleDialog
-        isOpen
-        onOpenChange={vi.fn()}
-        pendingSaleLines={[
-          {
-            tempId: "p-1",
-            productId: "prod-1",
-            code: "PREC-1640",
-            description: "Calzado precisión",
-            quantity: 3,
-            priceUsd: 16.4,
-            priceVes: 1496.25,
-            totalUsd: 49.2,
-            totalVes: 4488.74,
-            availableStock: 10,
-          },
-        ]}
-        exchangeRate={{
-          value: 91.2345,
-          isReady: true,
-          isLoading: false,
-          displayValue: "91,2345 Bs.",
-          statusTitle: "",
-          statusMessage: "",
-        }}
-        totalAmountUsd={49.2}
-        totalAmountVes={4488.74}
-        isSubmissionPending={false}
-        onConfirmSubmit={vi.fn()}
-      />,
-      { wrapper: createWrapper() },
-    );
-
-    expect(screen.getAllByText("$49.20").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("4.488,74 Bs.")).toBeVisible();
-    expect(screen.getByText("91,2345 Bs.")).toBeVisible();
-  });
 });

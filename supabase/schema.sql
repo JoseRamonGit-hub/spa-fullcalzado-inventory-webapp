@@ -6403,7 +6403,7 @@ CREATE POLICY "cashea_orders_select" ON "public"."cashea_orders" FOR SELECT TO "
 ALTER TABLE "public"."exchange_rates" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "exchange_rates_insert" ON "public"."exchange_rates" FOR INSERT TO "authenticated" WITH CHECK (("private"."has_permission"('operations.use'::"public"."app_permission") AND "private"."can_write_business"("business_id") AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL) AND ("updated_by" = ( SELECT "auth"."uid"() AS "uid"))));
+CREATE POLICY "exchange_rates_insert" ON "public"."exchange_rates" FOR INSERT TO "authenticated" WITH CHECK ((( SELECT "private"."has_permission"('operations.use'::"public"."app_permission") AS "has_permission") AND "private"."can_write_business"("business_id") AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL) AND ("updated_by" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 

@@ -106,24 +106,22 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
 
   useModalKeyboardShortcuts({ enabled: isOpen, shortcuts: keyboardShortcuts });
 
-  const handleAddReturnItem = (item: Omit<PendingReturnItem, "tempId" | "totalUsd" | "totalVes">) => {
+  const buildPendingLine = <T extends { quantity: number; priceUsd: number }>(item: T) => {
     const totalUsd = multiplyUsdByQuantity(item.priceUsd, item.quantity);
-    addReturnItem({
+    return {
       ...item,
       tempId: crypto.randomUUID(),
       totalUsd,
       totalVes: exchangeRate.isReady ? convertUsdToVes(totalUsd, exchangeRate.value) : 0,
-    });
+    };
+  };
+
+  const handleAddReturnItem = (item: Omit<PendingReturnItem, "tempId" | "totalUsd" | "totalVes">) => {
+    addReturnItem(buildPendingLine(item));
   };
 
   const handleAddExchangeItem = (item: Omit<PendingExchangeItem, "tempId" | "totalUsd" | "totalVes">) => {
-    const totalUsd = multiplyUsdByQuantity(item.priceUsd, item.quantity);
-    addExchangeItem({
-      ...item,
-      tempId: crypto.randomUUID(),
-      totalUsd,
-      totalVes: exchangeRate.isReady ? convertUsdToVes(totalUsd, exchangeRate.value) : 0,
-    });
+    addExchangeItem(buildPendingLine(item));
   };
 
   return (

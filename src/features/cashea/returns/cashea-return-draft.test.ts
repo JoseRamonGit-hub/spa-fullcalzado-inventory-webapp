@@ -405,4 +405,50 @@ describe("evaluateCasheaReturnDraft", () => {
       }),
     ).toMatchObject({ canProceedToConfirm: true, canSubmit: false, creditVes: null, cashDeltaVes: null });
   });
+
+  it("mantiene paridad con process_return al devolver o cambiar tres pares de $16.40 a 91.2345 con orden vigente", () => {
+    const pairLines: CasheaReturnOriginalLine[] = [
+      { productId: "prod-a", code: "P-1", description: "Par A", quantity: 3, priceUsd: 16.4 },
+      { productId: "prod-b", code: "P-2", description: "Par B", quantity: 1, priceUsd: 20 },
+    ];
+    const returned = [
+      {
+        productId: "prod-a",
+        code: "P-1",
+        description: "Par A",
+        quantity: 3,
+        unitPriceUsd: 16.4,
+        priceSource: "historical" as const,
+      },
+    ];
+    const exchange = [
+      {
+        productId: "prod-c",
+        code: "P-3",
+        description: "Par C",
+        quantity: 3,
+        unitPriceUsd: 16.4,
+        priceSource: "catalog" as const,
+      },
+    ];
+
+    expect(
+      evaluateCasheaReturnDraft({
+        order: { total_usd: 69.2, paid_today_usd: 29.2, financed_usd: 40, initial_coupon_usd: 0 },
+        originalLines: pairLines,
+        returnedItems: returned,
+        exchangeItems: exchange,
+        orderStatus: "live",
+        exchangeRate: 91.2345,
+        note: "",
+      }),
+    ).toMatchObject({
+      creditUsd: 49.2,
+      creditVes: 4488.74,
+      exchangeTotalUsd: 49.2,
+      exchangeTotalVes: 4488.74,
+      cashDeltaUsd: 0,
+      cashDeltaVes: 0,
+    });
+  });
 });

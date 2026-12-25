@@ -61,6 +61,10 @@ export function roundCents(amount: number): number {
   return fromCents(toCents(amount));
 }
 
+export function isValidExchangeRate(rate: number | null | undefined): rate is number {
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0;
+}
+
 export function roundRate(rate: number): number {
   return bigIntToScaledNumber(parseDecimalToScaledBigInt(rate, RATE_SCALE), 10_000);
 }

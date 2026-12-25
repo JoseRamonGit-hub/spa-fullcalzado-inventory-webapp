@@ -1,5 +1,5 @@
 import type { CasheaOrder, CasheaReturnMode } from "@/types";
-import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
+import { convertUsdToVes, fromCents, isValidExchangeRate, toCents } from "@/utils/money";
 import { getCasheaCashDelta, getCasheaCashActions } from "./cashea-return-cash";
 import { getCasheaReceivableUsd } from "../data/cashea-receivables";
 
@@ -276,12 +276,8 @@ export function evaluateCasheaReturnDraft({
   const newCashUsd = isCasheaReplacement ? (newPaidTodayUsd ?? 0) : exchangeTotalUsd;
   const cashDeltaUsd = getCasheaCashDelta(isLiveOrder ? 0 : receivableUsd, creditUsd, newCashUsd);
 
-  const hasValidRate = exchangeRate !== null && Number.isFinite(exchangeRate) && exchangeRate > 0;
-  const itemsCreditVes = hasValidRate
-    ? isLiveOrder
-      ? totalCasheaReturnItemsVes(returnedItems, exchangeRate)
-      : convertUsdToVes(itemsCreditUsd, exchangeRate)
-    : null;
+  const hasValidRate = isValidExchangeRate(exchangeRate);
+  const itemsCreditVes = hasValidRate ? convertUsdToVes(itemsCreditUsd, exchangeRate) : null;
   const creditVes = hasValidRate && useOrderTotalCredit ? convertUsdToVes(creditUsd, exchangeRate) : itemsCreditVes;
   const orderTotalAdjustmentVes =
     useOrderTotalCredit && creditVes !== null && itemsCreditVes !== null
@@ -290,7 +286,11 @@ export function evaluateCasheaReturnDraft({
         ? 0
         : null;
   const receivableVes = hasValidRate ? convertUsdToVes(receivableUsd, exchangeRate) : null;
-  const exchangeTotalVes = hasValidRate ? totalCasheaReturnItemsVes(outgoingItems, exchangeRate) : null;
+  const exchangeTotalVes = hasValidRate
+    ? isLiveOrder
+      ? convertUsdToVes(exchangeTotalUsd, exchangeRate)
+      : totalCasheaReturnItemsVes(outgoingItems, exchangeRate)
+    : null;
   const newPaidTodayVes =
     hasValidRate && isCasheaReplacement && newPaidTodayUsd !== null
       ? convertUsdToVes(newPaidTodayUsd, exchangeRate)

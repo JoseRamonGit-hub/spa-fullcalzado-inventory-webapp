@@ -1,7 +1,7 @@
 import type { PendingSaleLine } from "../types";
 import { sumCurrencyTotals } from "@/components/modals/shared/currency-totals";
 import { usePendingItems } from "@/components/modals/shared/use-pending-items";
-import { allocateVesAmounts } from "@/utils/money";
+import { allocateVesAmounts, isValidExchangeRate } from "@/utils/money";
 
 export interface PendingSaleLinesState {
   pendingSaleLines: PendingSaleLine[];
@@ -15,7 +15,7 @@ export interface PendingSaleLinesState {
 export function usePendingSaleLines(exchangeRate?: number): PendingSaleLinesState {
   const { items, addItem, removeItem, clearItems } = usePendingItems<PendingSaleLine>();
 
-  const hasValidRate = exchangeRate !== undefined && Number.isFinite(exchangeRate) && exchangeRate > 0;
+  const hasValidRate = isValidExchangeRate(exchangeRate);
   const allocatedVes = hasValidRate
     ? allocateVesAmounts(
         items.map((line) => line.totalUsd),
