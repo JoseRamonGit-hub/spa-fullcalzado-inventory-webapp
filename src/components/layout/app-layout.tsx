@@ -7,7 +7,7 @@ import { BottomBar } from "@/components/layout/bottom-bar";
 import { OfflineBanner } from "@/components/layout/offline-banner";
 import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { can, useAuthStore, useLogout } from "@/features/auth";
+import { useAuthStore, useCan, useLogout } from "@/features/auth";
 import { BusinessTransitionOverlay, useBusinessDocumentTitle, useBusinessStore } from "@/features/business";
 import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
@@ -25,10 +25,11 @@ function MountOnFirstOpen({ open, children }: { open: boolean; children: ReactNo
 
 export function AppLayout() {
   const { user, sessionEpoch } = useAuthStore();
+  const canOperate = useCan("operations.use");
   const businessId = useBusinessStore((state) => state.activeBusinessId);
   const logout = useLogout();
   if (!user) return null;
-  if (!can(user, "operations.use")) {
+  if (!canOperate) {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
         <div className="flex max-w-sm min-w-0 flex-col items-center gap-3 text-center">
@@ -48,7 +49,12 @@ export function AppLayout() {
     );
   }
   if (!businessId || !user.businessIds.includes(businessId)) return null;
-  return <AuthorizedLayout key={`${sessionEpoch}:${businessId}`} />;
+  return (
+    <>
+      <AuthorizedLayout key={`${sessionEpoch}:${businessId}`} />
+      <BusinessTransitionOverlay key={sessionEpoch} />
+    </>
+  );
 }
 
 function AuthorizedLayout() {
@@ -72,7 +78,6 @@ function AuthorizedLayout() {
 
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden pb-(--bottombar-height) md:pb-0">
           <Outlet />
-          <BusinessTransitionOverlay />
         </div>
       </SidebarInset>
 

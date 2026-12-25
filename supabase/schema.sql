@@ -120,34 +120,6 @@ CREATE TYPE "public"."roles" AS ENUM (
 
 ALTER TYPE "public"."roles" OWNER TO "postgres";
 
-SET default_tablespace = '';
-
-SET default_table_access_method = "heap";
-
-
-CREATE TABLE IF NOT EXISTS "public"."businesses" (
-    "id" "uuid" NOT NULL,
-    "name" character varying(120) NOT NULL,
-    "slug" character varying(80) NOT NULL,
-    "is_active" boolean DEFAULT true NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
-);
-
-
-ALTER TABLE "public"."businesses" OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "api"."accessible_businesses"() RETURNS SETOF "public"."businesses"
-    LANGUAGE "sql" STABLE
-    SET "search_path" TO ''
-    AS $$
-  select id, name, slug, is_active, created_at, updated_at from public.businesses
-$$;
-
-
-ALTER FUNCTION "api"."accessible_businesses"() OWNER TO "postgres";
-
 
 CREATE OR REPLACE FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS TABLE("movement_id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "stock_before" integer, "stock_after" integer, "quantity" integer, "reason" "text")
     LANGUAGE "sql"
@@ -239,6 +211,10 @@ $$;
 
 ALTER FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") OWNER TO "postgres";
 
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
 
 CREATE TABLE IF NOT EXISTS "public"."users" (
     "id" "uuid" NOT NULL,
@@ -259,7 +235,7 @@ CREATE OR REPLACE FUNCTION "api"."my_access"() RETURNS TABLE("profile" "public".
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select * from private.my_access()
+  select * from identity.my_access()
 $$;
 
 
@@ -2902,17 +2878,6 @@ $$;
 ALTER FUNCTION "private"."list_managed_users"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "private"."my_access"() RETURNS TABLE("profile" "public"."users", "permissions" "public"."app_permission"[], "business_ids" "uuid"[])
-    LANGUAGE "sql" STABLE SECURITY DEFINER
-    SET "search_path" TO ''
-    AS $$
-  select * from identity.my_access()
-$$;
-
-
-ALTER FUNCTION "private"."my_access"() OWNER TO "postgres";
-
-
 CREATE OR REPLACE FUNCTION "private"."permissions_for"("p_role" "public"."roles") RETURNS "public"."app_permission"[]
     LANGUAGE "sql" IMMUTABLE
     SET "search_path" TO ''
@@ -4760,7 +4725,7 @@ CREATE OR REPLACE FUNCTION "public"."my_access"() RETURNS TABLE("profile" "publi
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select * from private.my_access()
+  select * from identity.my_access()
 $$;
 
 
@@ -4865,6 +4830,32 @@ $_$;
 
 
 ALTER FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."businesses" (
+    "id" "uuid" NOT NULL,
+    "name" character varying(120) NOT NULL,
+    "slug" character varying(80) NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."businesses" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "api"."accessible_businesses" WITH ("security_invoker"='true') AS
+ SELECT "id",
+    "name",
+    "slug",
+    "is_active",
+    "created_at",
+    "updated_at"
+   FROM "public"."businesses";
+
+
+ALTER VIEW "api"."accessible_businesses" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."products" (
@@ -6091,6 +6082,11 @@ GRANT USAGE ON SCHEMA "api" TO "authenticated";
 
 
 
+GRANT USAGE ON SCHEMA "identity" TO "authenticated";
+GRANT USAGE ON SCHEMA "identity" TO "service_role";
+
+
+
 GRANT USAGE ON SCHEMA "inventory" TO "authenticated";
 GRANT USAGE ON SCHEMA "inventory" TO "service_role";
 
@@ -6105,16 +6101,6 @@ GRANT USAGE ON SCHEMA "public" TO "postgres";
 GRANT USAGE ON SCHEMA "public" TO "anon";
 GRANT USAGE ON SCHEMA "public" TO "authenticated";
 GRANT USAGE ON SCHEMA "public" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."businesses" TO "service_role";
-GRANT SELECT ON TABLE "public"."businesses" TO "authenticated";
-
-
-
-REVOKE ALL ON FUNCTION "api"."accessible_businesses"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "api"."accessible_businesses"() TO "authenticated";
 
 
 
@@ -6177,6 +6163,8 @@ GRANT ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_prod
 
 
 REVOKE ALL ON FUNCTION "identity"."my_access"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "identity"."my_access"() TO "authenticated";
+GRANT ALL ON FUNCTION "identity"."my_access"() TO "service_role";
 
 
 
@@ -6438,11 +6426,6 @@ REVOKE ALL ON FUNCTION "private"."insert_cashea_order"("p_business_id" "uuid", "
 
 REVOKE ALL ON FUNCTION "private"."list_managed_users"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."list_managed_users"() TO "authenticated";
-
-
-
-REVOKE ALL ON FUNCTION "private"."my_access"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "private"."my_access"() TO "authenticated";
 
 
 
@@ -6723,6 +6706,15 @@ GRANT ALL ON FUNCTION "public"."update_cashea_settings"("p_business_id" "uuid", 
 REVOKE ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."businesses" TO "service_role";
+GRANT SELECT ON TABLE "public"."businesses" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "api"."accessible_businesses" TO "authenticated";
 
 
 

@@ -18,7 +18,7 @@ Toda operación de negocio exige una cuenta activa, el permiso requerido y un ne
 | `cashea.attach_past` | No | Sí | Asociar una orden a una venta de otra fecha |
 
 - El alcance de negocio de un `employee` proviene de `user_business_access`; `businesses.all` otorga todos los negocios activos.
-- El negocio predeterminado y la selección guardada en el navegador son solo preferencias. La lista de `api.accessible_businesses()` se limita al alcance verificado del perfil. En la edición de un `admin`, las asignaciones acotan únicamente las opciones de negocio predeterminado.
+- El negocio predeterminado y la selección guardada en el navegador son solo preferencias. La lista de `api.accessible_businesses` se limita al alcance verificado del perfil. En la edición de un `admin`, las asignaciones acotan únicamente las opciones de negocio predeterminado.
 
 ## Contrato por capa
 

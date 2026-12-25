@@ -26,6 +26,15 @@ function retryDashboardQuery(failureCount: number, error: unknown) {
   return failureCount < 2;
 }
 
+function keepPreviousDataForBusiness(businessId: string | null) {
+  const businessPrefix = dashboardKeys.business(businessId);
+
+  return <TData>(previousData: TData | undefined, previousQuery?: { queryKey: readonly unknown[] }) =>
+    previousQuery && businessPrefix.every((segment, index) => previousQuery.queryKey[index] === segment)
+      ? previousData
+      : undefined;
+}
+
 export const dashboardMetricsQueryOptions = (businessId: string | null) =>
   queryOptions({
     queryKey: dashboardKeys.dailyMetrics(businessId),
@@ -44,7 +53,7 @@ export const dashboardSalesPeriodQueryOptions = (
       businessId && request ? ({ signal }) => dashboardService.getSalesPeriod(businessId, request, signal) : skipToken,
     staleTime: 30_000,
     retry: retryDashboardQuery,
-    placeholderData: (previous, query) => (query?.queryKey[1] === businessId ? previous : undefined),
+    placeholderData: keepPreviousDataForBusiness(businessId),
   });
 
 export const dashboardTopProductsQueryOptions = (
@@ -60,7 +69,7 @@ export const dashboardTopProductsQueryOptions = (
         : skipToken,
     staleTime: 30_000,
     retry: retryDashboardQuery,
-    placeholderData: (previous, query) => (query?.queryKey[1] === businessId ? previous : undefined),
+    placeholderData: keepPreviousDataForBusiness(businessId),
   });
 
 export const dashboardProductStockAlertsQueryOptions = (businessId: string | null, type: ProductStockAlertType) =>

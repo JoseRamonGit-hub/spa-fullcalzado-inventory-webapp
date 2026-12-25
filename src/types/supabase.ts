@@ -6,6 +6,33 @@ export type Database = {
       [_ in never]: never;
     };
     Views: {
+      accessible_businesses: {
+        Row: {
+          created_at: string | null;
+          id: string | null;
+          is_active: boolean | null;
+          name: string | null;
+          slug: string | null;
+          updated_at: string | null;
+        };
+        Insert: {
+          created_at?: string | null;
+          id?: string | null;
+          is_active?: boolean | null;
+          name?: string | null;
+          slug?: string | null;
+          updated_at?: string | null;
+        };
+        Update: {
+          created_at?: string | null;
+          id?: string | null;
+          is_active?: boolean | null;
+          name?: string | null;
+          slug?: string | null;
+          updated_at?: string | null;
+        };
+        Relationships: [];
+      };
       entry_products: {
         Row: {
           active: boolean | null;
@@ -37,20 +64,18 @@ export type Database = {
           price_usd?: number | null;
           stock?: number | null;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "products_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+        ];
       };
     };
     Functions: {
-      accessible_businesses: {
-        Args: never;
-        Returns: Database["public"]["Tables"]["businesses"]["Row"][];
-        SetofOptions: {
-          from: "*";
-          to: "businesses";
-          isOneToOne: false;
-          isSetofReturn: true;
-        };
-      };
       adjust_product_stock: {
         Args: {
           p_business_id: string;

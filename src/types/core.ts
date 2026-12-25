@@ -1,7 +1,9 @@
 import type { Database, Tables, TablesInsert, TablesUpdate } from "./supabase";
 
 export type User = Tables<"users">;
-export type Business = Tables<"businesses">;
+type AccessibleBusinessRow = Tables<{ schema: "api" }, "accessible_businesses">;
+// The view projects NOT NULL columns, but Postgres reports all view columns as nullable.
+export type Business = { [Field in keyof AccessibleBusinessRow]: NonNullable<AccessibleBusinessRow[Field]> };
 export type UserBusinessAccess = Tables<"user_business_access">;
 export type ExchangeRate = Tables<"exchange_rates">;
 export type AppSettings = Tables<"app_settings">;

@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(29);
 
 select ok(not has_function_privilege('anon', 'public.my_access()', 'execute'), 'Anonymous sessions cannot resolve access');
 select ok(not has_function_privilege('anon', 'public.list_managed_users()', 'execute'), 'Anonymous sessions cannot list profiles');
@@ -22,8 +22,14 @@ set local role authenticated;
 select is((select permissions from public.my_access()), '{}'::public.app_permission[], 'No effective grants without an active business');
 select is_empty('select id from public.users', 'No attribution directory without operational access');
 select is((select (profile).id from api.my_access()), auth.uid(), 'The caller keeps their own profile');
-select is_empty('select id from api.accessible_businesses()', 'A default business grants no access');
+select is_empty('select id from api.accessible_businesses', 'A default business grants no access');
 select ok(not has_function_privilege('anon', 'api.my_access()', 'execute'), 'Anonymous sessions cannot read identity');
+select ok(not has_function_privilege('anon', 'identity.my_access()', 'execute'), 'Anonymous sessions cannot execute internal identity access');
+select ok(
+  not has_table_privilege('anon', 'api.accessible_businesses', 'select')
+  and not has_table_privilege('authenticated', 'api.accessible_businesses', 'insert, update, delete'),
+  'Accessible businesses view is read-only for operators and unavailable to anonymous clients'
+);
 
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 select is((select permissions from public.my_access()), array[

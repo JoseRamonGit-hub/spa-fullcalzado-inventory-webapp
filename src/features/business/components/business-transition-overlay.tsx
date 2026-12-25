@@ -52,6 +52,7 @@ export function BusinessTransitionOverlay() {
       easing: "ease-in",
       fill: "forwards",
     });
+    void fadeOut?.finished?.catch(() => undefined);
     const timer = window.setTimeout(() => {
       finishTransition();
       toast.success(`Ahora estás operando en ${targetBusinessName}`);
