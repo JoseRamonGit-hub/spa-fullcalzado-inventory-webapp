@@ -2,7 +2,7 @@ import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { toast } from "sonner";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "@/features/auth";
 import { businessKeys, useBusinessStore, useBusinessTransitionStore } from "@/features/business";
 import { businessesService } from "@/services/businesses-service";
@@ -94,6 +94,10 @@ describe("AppLayout", () => {
     useBusinessTransitionStore.getState().finishTransition();
     useAuthStore.getState().setAuth(sessionUser);
     useBusinessStore.getState().syncBusinessContext(sessionUser, sessionUser.businessIds);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("aísla borradores al cambiar de Negocio sin cancelar la transición en curso", () => {
