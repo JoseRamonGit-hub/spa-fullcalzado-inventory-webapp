@@ -28,12 +28,12 @@ Toda operación de negocio exige una cuenta activa, el permiso requerido y un ne
 - **Verificación de permisos:** usar `private.has_permission(permission)` (evalúa `auth.uid()` y el estado vigente en base de datos).
 - **Alcance de negocio:** usar `private.accessible_business_ids()`. En políticas RLS, envolver la llamada en `(select ...)` para evaluarla una vez por consulta.
 - **RPC `SECURITY DEFINER`:** validar permiso y alcance antes de leer o escribir datos. Usar `private.require_business_permission(business_id, permission)` para escrituras por negocio; en operaciones multi-negocio, validar cada `business_id` involucrado.
-- **Lectura de `public.users`:** los clientes autenticados solo tienen `SELECT` directo sobre `id` y `fullname` (compartido entre negocios para atribución histórica). Obtener el perfil propio vía `api.my_access()` y el directorio completo vía `public.list_managed_users()` (requiere `users.manage`).
+- **Lectura de `public.users`:** los clientes autenticados solo tienen `SELECT` directo sobre `id` y `fullname` (compartido entre negocios para atribución histórica). Obtener el perfil propio vía `api.my_access()` y el directorio completo con asignaciones activas vía `api.list_managed_users()` (requiere `users.manage`).
 
 ### Edge Functions y gestión de usuarios
 
-- `admin-create-user` valida identidad y permiso con el cliente del solicitante antes de usar credenciales de servicio (`service_role`).
-- Las mutaciones de perfil y asignaciones revalidan el permiso y la invariante de último `admin` activo en PostgreSQL.
+- `admin-create-user` valida identidad y permiso vía `api.my_access()` antes de crear credenciales de servicio (`service_role`), y configura perfil y asignaciones mediante `api.update_user(...)`.
+- Las mutaciones de perfil y asignaciones (`api.update_user(...)` / `identity.update_user(...)`) revalidan el permiso y la invariante de último `admin` activo en PostgreSQL.
 - El filtro por correo que oculta la cuenta técnica en listados es solo de presentación; esa cuenta sigue las mismas reglas RBAC de su rol.
 
 ### Frontend

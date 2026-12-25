@@ -1,4 +1,5 @@
 import { Constants } from "@/types/supabase";
+import type { Business, UserRole } from "@/types";
 import { hasGlobalBusinessScope } from "./utils/user-labels";
 import { z } from "zod";
 
@@ -54,4 +55,25 @@ export type ParsedUpdateUserFormValues = z.output<typeof $updateUserFormSchema>;
 
 export function parseUserFormValues(values: UserFormValues, isEditing: boolean) {
   return isEditing ? $updateUserFormSchema.safeParse(values) : $createUserFormSchema.safeParse(values);
+}
+
+export function getDefaultBusinessOptions(role: UserRole, selectedBusinessIds: string[], businesses: Business[]) {
+  if (hasGlobalBusinessScope(role) && selectedBusinessIds.length === 0) {
+    return businesses;
+  }
+
+  return businesses.filter((business) => selectedBusinessIds.includes(business.id));
+}
+
+export function resolveDefaultBusinessId(
+  role: UserRole,
+  selectedBusinessIds: string[],
+  currentDefaultBusinessId: string,
+  businesses: Business[],
+) {
+  const options = getDefaultBusinessOptions(role, selectedBusinessIds, businesses);
+  if (currentDefaultBusinessId && options.some((business) => business.id === currentDefaultBusinessId)) {
+    return currentDefaultBusinessId;
+  }
+  return options[0]?.id ?? "";
 }

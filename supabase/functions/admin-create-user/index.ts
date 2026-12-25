@@ -130,13 +130,6 @@ async function handleRequest(req: Request) {
     return jsonResponse(401, { error: "Sesión requerida." });
   }
 
-  const rawBody = await req.json().catch(() => null);
-  const parsed = parseCreateUserPayload(rawBody);
-
-  if (!parsed.success) {
-    return jsonResponse(400, { error: parsed.error });
-  }
-
   const userClient = createClient(supabaseUrl, anonKey, {
     auth: {
       persistSession: false,
@@ -144,13 +137,6 @@ async function handleRequest(req: Request) {
     },
     global: {
       headers: { Authorization: authorization },
-    },
-  });
-
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
     },
   });
 
@@ -165,9 +151,28 @@ async function handleRequest(req: Request) {
 
   const { data: access, error: accessError } = await userClient.schema("api").rpc("my_access").maybeSingle();
 
-  if (accessError || access?.profile?.id !== actorUser.id || !access.permissions?.includes("users.manage")) {
+  if (
+    accessError ||
+    access?.profile?.id !== actorUser.id ||
+    !access.profile.is_active ||
+    !access.permissions?.includes("users.manage")
+  ) {
     return jsonResponse(403, { error: "Solo un administrador activo puede crear usuarios." });
   }
+
+  const rawBody = await req.json().catch(() => null);
+  const parsed = parseCreateUserPayload(rawBody);
+
+  if (!parsed.success) {
+    return jsonResponse(400, { error: parsed.error });
+  }
+
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
 
   const { data: createdAuthUser, error: createAuthError } = await adminClient.auth.admin.createUser({
     email: parsed.data.email,
@@ -185,14 +190,17 @@ async function handleRequest(req: Request) {
   }
 
   const createdUserId = createdAuthUser.user.id;
-  const { data: managedUser, error: profileError } = await userClient.rpc("admin_update_user", {
-    p_user_id: createdUserId,
-    p_fullname: parsed.data.fullname,
-    p_role: parsed.data.role,
-    p_is_active: true,
-    p_business_ids: parsed.data.business_ids,
-    p_default_business_id: parsed.data.default_business_id,
-  });
+  const { data: managedUser, error: profileError } = await userClient
+    .schema("api")
+    .rpc("update_user", {
+      p_user_id: createdUserId,
+      p_fullname: parsed.data.fullname,
+      p_role: parsed.data.role,
+      p_is_active: true,
+      p_business_ids: parsed.data.business_ids,
+      p_default_business_id: parsed.data.default_business_id,
+    })
+    .single();
 
   if (profileError || !managedUser) {
     await rollbackCreatedUser(adminClient, createdUserId).catch(() => undefined);
@@ -202,10 +210,7 @@ async function handleRequest(req: Request) {
     });
   }
 
-  return jsonResponse(200, {
-    ...managedUser,
-    business_ids: parsed.data.business_ids,
-  });
+  return jsonResponse(200, managedUser);
 }
 
 Deno.serve(async (req) => {

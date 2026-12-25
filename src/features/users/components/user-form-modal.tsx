@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +19,7 @@ import {
   $createUserFormSchema,
   $updateUserFormSchema,
   parseUserFormValues,
+  resolveDefaultBusinessId,
   roleOptions,
   type UserFormValues,
 } from "../schemas";
@@ -78,18 +78,6 @@ function FormSection({ title, description, aside, children }: FormSectionProps) 
   );
 }
 
-function BusinessAssignmentPlaceholder() {
-  return (
-    <div className="flex min-h-36 flex-col gap-3">
-      <div className="grid gap-2 sm:grid-cols-2">
-        <span className="bg-card h-12 rounded-md border" />
-        <span className="bg-card h-12 rounded-md border" />
-      </div>
-      <span className="bg-card h-16 rounded-md border" />
-    </div>
-  );
-}
-
 export function UserFormModal({
   open,
   onOpenChange,
@@ -100,7 +88,6 @@ export function UserFormModal({
   isPending,
 }: UserFormModalProps) {
   const isEditing = !!user;
-  const [shouldRenderBusinessAccess, setShouldRenderBusinessAccess] = useState(false);
   const form = useAppForm({
     defaultValues: getInitialValues(user, businesses),
     validators: {
@@ -115,46 +102,33 @@ export function UserFormModal({
 
       const values = parsed.data;
 
-      if (isEditing && user) {
-        await onUpdate({
-          id: user.id,
-          fullname: values.fullname,
-          role: values.role,
-          is_active: values.is_active,
-          business_ids: values.business_ids,
-          default_business_id: values.default_business_id,
-        });
-      } else {
-        await onCreate({
-          fullname: values.fullname,
-          email: values.email,
-          password: values.password,
-          role: values.role,
-          business_ids: values.business_ids,
-          default_business_id: values.default_business_id,
-        });
+      try {
+        if (isEditing && user) {
+          await onUpdate({
+            id: user.id,
+            fullname: values.fullname,
+            role: values.role,
+            is_active: values.is_active,
+            business_ids: values.business_ids,
+            default_business_id: values.default_business_id,
+          });
+        } else {
+          await onCreate({
+            fullname: values.fullname,
+            email: values.email,
+            password: values.password,
+            role: values.role,
+            business_ids: values.business_ids,
+            default_business_id: values.default_business_id,
+          });
+        }
+      } catch {
+        return;
       }
 
       onOpenChange(false);
     },
   });
-
-  useEffect(() => {
-    let secondFrame = 0;
-    const firstFrame = window.requestAnimationFrame(() => {
-      if (!open) {
-        setShouldRenderBusinessAccess(false);
-        return;
-      }
-
-      secondFrame = window.requestAnimationFrame(() => setShouldRenderBusinessAccess(true));
-    });
-
-    return () => {
-      window.cancelAnimationFrame(firstFrame);
-      if (secondFrame) window.cancelAnimationFrame(secondFrame);
-    };
-  }, [open]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -242,7 +216,19 @@ export function UserFormModal({
                         <NativeSelect
                           id={field.name}
                           value={field.state.value}
-                          onChange={(event) => field.handleChange(event.target.value as UserRole)}
+                          onChange={(event) => {
+                            const nextRole = event.target.value as UserRole;
+                            field.handleChange(nextRole);
+                            const nextDefaultBusinessId = resolveDefaultBusinessId(
+                              nextRole,
+                              form.state.values.business_ids,
+                              form.state.values.default_business_id,
+                              businesses,
+                            );
+                            if (nextDefaultBusinessId !== form.state.values.default_business_id) {
+                              form.setFieldValue("default_business_id", nextDefaultBusinessId);
+                            }
+                          }}
                           wrapperClassName="w-full"
                           className="w-full"
                         >
@@ -301,27 +287,23 @@ export function UserFormModal({
                     <form.AppField name="business_ids">
                       {(businessField) => (
                         <form.AppField name="default_business_id">
-                          {(defaultBusinessField) =>
-                            shouldRenderBusinessAccess ? (
-                              <BusinessAssignmentField
-                                businesses={businesses}
-                                role={values.role}
-                                selectedBusinessIds={businessField.state.value}
-                                defaultBusinessId={defaultBusinessField.state.value}
-                                onSelectedBusinessIdsChange={businessField.handleChange}
-                                onDefaultBusinessIdChange={defaultBusinessField.handleChange}
-                                businessErrors={businessField.state.meta.errors}
-                                defaultBusinessErrors={defaultBusinessField.state.meta.errors}
-                                showErrors={
-                                  submissionAttempts > 0 ||
-                                  businessField.state.meta.isTouched ||
-                                  defaultBusinessField.state.meta.isTouched
-                                }
-                              />
-                            ) : (
-                              <BusinessAssignmentPlaceholder />
-                            )
-                          }
+                          {(defaultBusinessField) => (
+                            <BusinessAssignmentField
+                              businesses={businesses}
+                              role={values.role}
+                              selectedBusinessIds={businessField.state.value}
+                              defaultBusinessId={defaultBusinessField.state.value}
+                              onSelectedBusinessIdsChange={businessField.handleChange}
+                              onDefaultBusinessIdChange={defaultBusinessField.handleChange}
+                              businessErrors={businessField.state.meta.errors}
+                              defaultBusinessErrors={defaultBusinessField.state.meta.errors}
+                              showErrors={
+                                submissionAttempts > 0 ||
+                                businessField.state.meta.isTouched ||
+                                defaultBusinessField.state.meta.isTouched
+                              }
+                            />
+                          )}
                         </form.AppField>
                       )}
                     </form.AppField>

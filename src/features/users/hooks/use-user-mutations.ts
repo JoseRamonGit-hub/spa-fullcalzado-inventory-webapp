@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { refreshAccess, useAuthStore } from "@/features/auth";
+import { can, refreshAccess, useAuthStore } from "@/features/auth";
 import { useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { businessKeys } from "@/features/business";
@@ -28,10 +28,18 @@ export function useUpdateUser() {
   return useMutation({
     mutationFn: (input: UpdateUserInput) => usersService.updateUser(input),
     onSuccess: async (user) => {
-      if (useAuthStore.getState().user?.id === user.id && (await refreshAccess({ afterAccountEdit: true })))
+      const editingOwnAccount = useAuthStore.getState().user?.id === user.id;
+      if (editingOwnAccount && (await refreshAccess({ afterAccountEdit: true }))) {
         await router.invalidate();
-      await queryClient.invalidateQueries({ queryKey: userKeys.managed() });
-      await queryClient.invalidateQueries({ queryKey: businessKeys.all });
+      }
+
+      const currentUser = useAuthStore.getState().user;
+      if (can(currentUser, "users.manage")) {
+        await queryClient.invalidateQueries({ queryKey: userKeys.managed() });
+      }
+      if (currentUser) {
+        await queryClient.invalidateQueries({ queryKey: businessKeys.all });
+      }
       toast.success("Usuario actualizado correctamente.");
     },
     onError: (error) => toast.error(error.message),

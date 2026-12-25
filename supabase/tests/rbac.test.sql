@@ -1,8 +1,10 @@
 begin;
-select plan(29);
+select plan(34);
 
 select ok(not has_function_privilege('anon', 'public.my_access()', 'execute'), 'Anonymous sessions cannot resolve access');
 select ok(not has_function_privilege('anon', 'public.list_managed_users()', 'execute'), 'Anonymous sessions cannot list profiles');
+select ok(not has_function_privilege('anon', 'api.list_managed_users()', 'execute'), 'Anonymous sessions cannot list profiles via api');
+select ok(not has_function_privilege('anon', 'identity.list_managed_users()', 'execute'), 'Anonymous sessions cannot execute internal managed directory');
 select ok(not has_function_privilege('authenticated', 'private.permissions_for(public.roles)', 'execute'), 'Clients cannot request grants for arbitrary roles');
 select is(private.permissions_for(null), '{}'::public.app_permission[], 'No implicit permissions');
 select ok(not has_column_privilege('authenticated','public.users','email','select'), 'Email is not in the operator directory');
@@ -38,10 +40,16 @@ select is((select permissions from public.my_access()), array[
 ]::public.app_permission[], 'Administrator grants are explicit');
 select is((select cardinality(business_ids) from public.my_access()), 2, 'Administrator can use both businesses');
 select ok(exists(select 1 from public.list_managed_users() where email is not null), 'Administrators see full profiles');
+select ok(exists(select 1 from api.list_managed_users() where email is not null and cardinality(business_ids) > 0), 'Administrators see full profiles and assignments via api');
 
 reset role;
 update public.users set is_active = false where id <> auth.uid() and role = 'admin';
 set local role authenticated;
+select throws_ok(
+  $$ select * from api.update_user(auth.uid(), 'Admin', 'admin', false,
+    '{}'::uuid[], '10000000-0000-0000-0000-000000000001') $$,
+  'P0001', 'No puedes desactivar el último administrador activo', 'Cannot disable the last administrator via api'
+);
 select throws_ok(
   $$ select public.admin_update_user(auth.uid(), 'Admin', 'admin', false,
     '{}'::uuid[], '10000000-0000-0000-0000-000000000001') $$,
@@ -64,6 +72,10 @@ update public.users set role = 'employee' where id = auth.uid();
 set local role authenticated;
 select ok(not private.has_permission('users.manage'), 'Demotion takes effect on the next statement');
 select is((select count(*) from public.list_managed_users()), 0::bigint, 'Demotion revokes profile access');
+select throws_ok(
+  $$ select * from api.list_managed_users() $$,
+  'P0001', 'Solo un administrador puede consultar usuarios', 'Demotion revokes api directory access'
+);
 reset role;
 update public.users set is_active = false where id = auth.uid();
 set local role authenticated;

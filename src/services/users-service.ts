@@ -29,36 +29,13 @@ async function getFunctionErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "No se pudo completar la operación.";
 }
 
-function mergeUsersWithAccess(
-  users: Omit<ManagedUser, "business_ids">[],
-  accessRows: { user_id: string; business_id: string }[],
-): ManagedUser[] {
-  const businessIdsByUser = new Map<string, string[]>();
-
-  for (const access of accessRows) {
-    const current = businessIdsByUser.get(access.user_id) ?? [];
-    current.push(access.business_id);
-    businessIdsByUser.set(access.user_id, current);
-  }
-
-  return users.map((user) => ({
-    ...user,
-    is_active: user.is_active ?? true,
-    business_ids: businessIdsByUser.get(user.id) ?? [],
-  }));
-}
-
 export const usersService = {
   getManagedUsers: async (): Promise<ManagedUser[]> => {
-    const [usersResult, accessResult] = await Promise.all([
-      supabase.rpc("list_managed_users"),
-      supabase.from("user_business_access").select("user_id, business_id").order("created_at", { ascending: true }),
-    ]);
+    const { data, error } = await supabase.schema("api").rpc("list_managed_users");
 
-    if (usersResult.error) throw toServiceError(usersResult.error);
-    if (accessResult.error) throw toServiceError(accessResult.error);
+    if (error) throw toServiceError(error);
 
-    return mergeUsersWithAccess(usersResult.data.filter(isVisibleManagedUser), accessResult.data);
+    return data.filter(isVisibleManagedUser);
   },
 
   createUser: async (input: CreateUserInput): Promise<ManagedUser> => {
@@ -69,29 +46,24 @@ export const usersService = {
     if (error) throw new Error(await getFunctionErrorMessage(error));
     if (!data) throw new Error("No se pudo crear el usuario.");
 
-    return {
-      ...data,
-      is_active: data.is_active ?? true,
-      business_ids: input.business_ids,
-    };
+    return data;
   },
 
   updateUser: async (input: UpdateUserInput): Promise<ManagedUser> => {
-    const { data, error } = await supabase.rpc("admin_update_user", {
-      p_user_id: input.id,
-      p_fullname: input.fullname,
-      p_role: input.role,
-      p_is_active: input.is_active,
-      p_business_ids: input.business_ids,
-      p_default_business_id: input.default_business_id,
-    });
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("update_user", {
+        p_user_id: input.id,
+        p_fullname: input.fullname,
+        p_role: input.role,
+        p_is_active: input.is_active,
+        p_business_ids: input.business_ids,
+        p_default_business_id: input.default_business_id,
+      })
+      .single();
 
     if (error) throw toServiceError(error);
 
-    return {
-      ...data,
-      is_active: data.is_active ?? true,
-      business_ids: input.business_ids,
-    };
+    return data;
   },
 };

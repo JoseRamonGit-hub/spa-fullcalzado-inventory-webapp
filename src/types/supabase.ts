@@ -201,6 +201,20 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      list_managed_users: {
+        Args: never;
+        Returns: {
+          business_ids: string[];
+          created_at: string;
+          default_business_id: string;
+          email: string;
+          fullname: string;
+          id: string;
+          is_active: boolean;
+          role: Database["public"]["Enums"]["roles"];
+          updated_at: string;
+        }[];
+      };
       my_access: {
         Args: never;
         Returns: {
@@ -212,6 +226,27 @@ export type Database = {
       set_product_active: {
         Args: { p_active: boolean; p_business_id: string; p_product_id: string };
         Returns: undefined;
+      };
+      update_user: {
+        Args: {
+          p_business_ids: string[];
+          p_default_business_id: string;
+          p_fullname: string;
+          p_is_active: boolean;
+          p_role: Database["public"]["Enums"]["roles"];
+          p_user_id: string;
+        };
+        Returns: {
+          business_ids: string[];
+          created_at: string;
+          default_business_id: string;
+          email: string;
+          fullname: string;
+          id: string;
+          is_active: boolean;
+          role: Database["public"]["Enums"]["roles"];
+          updated_at: string;
+        }[];
       };
     };
     Enums: {

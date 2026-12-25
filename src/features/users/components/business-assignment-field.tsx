@@ -1,10 +1,11 @@
-import { hasGlobalBusinessScope } from "../utils/user-labels";
 import { CheckCircle2, Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import type { Business, UserRole } from "@/types";
+import { getDefaultBusinessOptions, resolveDefaultBusinessId } from "../schemas";
+import { hasGlobalBusinessScope } from "../utils/user-labels";
 
 type FormError = { message?: string } | undefined;
 
@@ -19,14 +20,6 @@ type BusinessAssignmentFieldProps = {
   defaultBusinessErrors?: FormError[];
   showErrors?: boolean;
 };
-
-function getDefaultBusinessOptions(role: UserRole, selectedBusinessIds: string[], businesses: Business[]) {
-  if (hasGlobalBusinessScope(role) && selectedBusinessIds.length === 0) {
-    return businesses;
-  }
-
-  return businesses.filter((business) => selectedBusinessIds.includes(business.id));
-}
 
 function getBusinessHint(role: UserRole) {
   if (hasGlobalBusinessScope(role)) {
@@ -59,13 +52,9 @@ export function BusinessAssignmentField({
 
     onSelectedBusinessIdsChange(nextBusinessIds);
 
-    if (defaultBusinessId && !nextBusinessIds.includes(defaultBusinessId)) {
-      onDefaultBusinessIdChange(hasGlobalBusinessScope(role) ? "" : (nextBusinessIds[0] ?? ""));
-      return;
-    }
-
-    if (!defaultBusinessId && !isSelected) {
-      onDefaultBusinessIdChange(businessId);
+    const nextDefaultBusinessId = resolveDefaultBusinessId(role, nextBusinessIds, defaultBusinessId, businesses);
+    if (nextDefaultBusinessId !== defaultBusinessId) {
+      onDefaultBusinessIdChange(nextDefaultBusinessId);
     }
   };
 
