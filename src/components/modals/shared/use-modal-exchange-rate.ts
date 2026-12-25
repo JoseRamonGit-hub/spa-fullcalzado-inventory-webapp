@@ -1,5 +1,5 @@
 import { useExchangeRate } from "@/features/exchange-rates";
-import { formatCurrencyVES } from "@/utils/formatters";
+import { formatExchangeRate } from "@/utils/formatters";
 
 const MISSING_EXCHANGE_RATE_MESSAGE = "No hay una tasa de cambio vigente. Actualizala en Ajustes para continuar.";
 
@@ -21,7 +21,7 @@ export function useModalExchangeRate(): ModalExchangeRate {
     value,
     isReady,
     isLoading,
-    displayValue: isReady ? formatCurrencyVES(value) : "Sin tasa vigente",
+    displayValue: isReady ? formatExchangeRate(value) : "Sin tasa vigente",
     statusTitle: isLoading ? "Cargando tasa" : "Tasa no disponible",
     statusMessage: isLoading ? "Cargando tasa de cambio vigente..." : MISSING_EXCHANGE_RATE_MESSAGE,
   };

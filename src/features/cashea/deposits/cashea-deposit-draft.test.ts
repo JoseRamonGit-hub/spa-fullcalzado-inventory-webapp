@@ -123,4 +123,12 @@ describe("evaluateCasheaDepositDraft", () => {
   it("no construye depósito si no hay órdenes seleccionadas", () => {
     expect(evaluate({}, []).deposit).toBeNull();
   });
+
+  it("convierte Bs 1007.50 a 100 Bs/USD en $10.08 y redondea empates exactos igual que PostgreSQL", () => {
+    const tie = evaluate({ receivedVes: 1007.5, appliedRate: 100 }, [makeDepositOrder("order-tie", 20, 12, 0)]);
+    expect(tie.preview.receivedUsd).toBe(10.08);
+
+    const floatHazard = evaluate({ receivedVes: 100.5, appliedRate: 100 }, [makeDepositOrder("order-fh", 20, 12, 0)]);
+    expect(floatHazard.preview.receivedUsd).toBe(1.01);
+  });
 });

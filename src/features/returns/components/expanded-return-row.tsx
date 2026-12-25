@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ReturnMovementBadge } from "@/features/returns/components/return-movement-badge";
 import { CasheaLogoIcon, CasheaOrderNumber } from "@/features/cashea";
 import { cn } from "@/lib/utils";
-import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { formatCurrencyUSD, formatCurrencyVES, formatExchangeRate } from "@/utils/formatters";
 import { formatDocumentProductDescription } from "@/utils/document-product";
 import { convertUsdToVes } from "@/utils/money";
 import { getCasheaReturnCredit, getReturnOutcome, getReturnPurchaseTotals } from "../return-display";
@@ -157,7 +157,7 @@ export function ExpandedReturnRow({ row }: { row: Row<DataTableFeatures, ReturnW
 
                 <SummaryCell label="Tasa aplicada">
                   <p className="data-value mt-1 text-xs font-semibold">
-                    {formatCurrencyVES(order?.void_exchange_rate ?? data.exchange_rate)}
+                    {formatExchangeRate(order?.void_exchange_rate ?? data.exchange_rate)}
                   </p>
                 </SummaryCell>
               </div>

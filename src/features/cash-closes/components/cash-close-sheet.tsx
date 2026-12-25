@@ -10,6 +10,7 @@ import {
   formatCurrencyVES,
   formatDateForBackend,
   formatDateTime,
+  formatExchangeRate,
   formatInteger,
   formatTime,
 } from "@/utils/formatters";
@@ -138,7 +139,7 @@ function CashCloseDetail({ row }: { row: CashCloseHistoryRow }) {
             </DetailRow>
           )}
           {cashClose && (
-            <DetailRow label="Tasa del cierre">{formatCurrencyVES(cashClose.exchange_rate)} por USD</DetailRow>
+            <DetailRow label="Tasa del cierre">{formatExchangeRate(cashClose.exchange_rate)} por USD</DetailRow>
           )}
         </dl>
 

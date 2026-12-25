@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { convertUsdToVes } from "@/utils/money";
 import { ProductMaintenanceActions } from "@/features/inventory/components/product-maintenance-actions";
 import { cn } from "@/lib/utils";
 import { formatProductStagnantDays, stockQuantityClass } from "./stock-alerts";
@@ -53,7 +54,7 @@ function renderPriceBsCell({ priceUsd, exchangeRate, isExchangeRateLoading, isEx
     return <div className="text-warning font-medium">Sin tasa</div>;
   }
 
-  const priceBs = priceUsd * exchangeRate;
+  const priceBs = convertUsdToVes(priceUsd, exchangeRate);
 
   return <div className="data-value text-muted-foreground">{formatCurrencyVES(priceBs)}</div>;
 }

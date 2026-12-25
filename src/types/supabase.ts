@@ -74,6 +74,41 @@ export type Database = {
           },
         ];
       };
+      exchange_rates: {
+        Row: {
+          business_id: string | null;
+          id: string | null;
+          rate: number | null;
+          source: Database["public"]["Enums"]["exchange_modes"] | null;
+          updated_at: string | null;
+          updated_by: string | null;
+        };
+        Insert: {
+          business_id?: string | null;
+          id?: string | null;
+          rate?: number | null;
+          source?: Database["public"]["Enums"]["exchange_modes"] | null;
+          updated_at?: string | null;
+          updated_by?: string | null;
+        };
+        Update: {
+          business_id?: string | null;
+          id?: string | null;
+          rate?: number | null;
+          source?: Database["public"]["Enums"]["exchange_modes"] | null;
+          updated_at?: string | null;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "exchange_rates_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Functions: {
       adjust_product_stock: {
@@ -116,6 +151,17 @@ export type Database = {
           p_product_id: string;
         };
         Returns: undefined;
+      };
+      get_current_exchange_rate: {
+        Args: { p_business_id: string };
+        Returns: {
+          business_id: string;
+          id: string;
+          rate: number;
+          source: Database["public"]["Enums"]["exchange_modes"];
+          updated_at: string;
+          updated_by: string;
+        }[];
       };
       get_inventory_entry: {
         Args: { p_business_id: string; p_movement_id: string };
@@ -221,6 +267,21 @@ export type Database = {
           business_ids: string[];
           permissions: Database["public"]["Enums"]["app_permission"][];
           profile: Database["public"]["Tables"]["users"]["Row"];
+        }[];
+      };
+      record_exchange_rate: {
+        Args: {
+          p_business_id: string;
+          p_rate: number;
+          p_source?: Database["public"]["Enums"]["exchange_modes"];
+        };
+        Returns: {
+          business_id: string;
+          id: string;
+          rate: number;
+          source: Database["public"]["Enums"]["exchange_modes"];
+          updated_at: string;
+          updated_by: string;
         }[];
       };
       set_product_active: {
@@ -832,7 +893,7 @@ export type Database = {
           id: string;
           rate: number;
           source: Database["public"]["Enums"]["exchange_modes"];
-          updated_at: string | null;
+          updated_at: string;
           updated_by: string | null;
         };
         Insert: {
@@ -840,7 +901,7 @@ export type Database = {
           id?: string;
           rate: number;
           source: Database["public"]["Enums"]["exchange_modes"];
-          updated_at?: string | null;
+          updated_at?: string;
           updated_by?: string | null;
         };
         Update: {
@@ -848,7 +909,7 @@ export type Database = {
           id?: string;
           rate?: number;
           source?: Database["public"]["Enums"]["exchange_modes"];
-          updated_at?: string | null;
+          updated_at?: string;
           updated_by?: string | null;
         };
         Relationships: [

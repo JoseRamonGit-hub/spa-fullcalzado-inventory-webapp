@@ -16,6 +16,7 @@ import { ReturnSummaryFooter } from "./components/return-summary-footer";
 import { ConfirmReturnDialog } from "./components/confirm-return-dialog";
 import type { PendingReturnItem, PendingExchangeItem, ReturnSummary } from "./types";
 import { useModalKeyboardShortcuts } from "@/components/modals/shared/use-modal-keyboard-shortcuts";
+import { convertUsdToVes, multiplyUsdByQuantity } from "@/utils/money";
 
 type ReturnTabValue = "return" | "exchange";
 
@@ -47,7 +48,7 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
     differenceUsd,
     differenceVes,
     returnType,
-  } = usePendingReturn();
+  } = usePendingReturn(exchangeRate.isReady ? exchangeRate.value : undefined);
   const summary: ReturnSummary = {
     returnType,
     creditUsd,
@@ -106,20 +107,22 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
   useModalKeyboardShortcuts({ enabled: isOpen, shortcuts: keyboardShortcuts });
 
   const handleAddReturnItem = (item: Omit<PendingReturnItem, "tempId" | "totalUsd" | "totalVes">) => {
+    const totalUsd = multiplyUsdByQuantity(item.priceUsd, item.quantity);
     addReturnItem({
       ...item,
       tempId: crypto.randomUUID(),
-      totalUsd: item.quantity * item.priceUsd,
-      totalVes: item.quantity * item.priceVes,
+      totalUsd,
+      totalVes: exchangeRate.isReady ? convertUsdToVes(totalUsd, exchangeRate.value) : 0,
     });
   };
 
   const handleAddExchangeItem = (item: Omit<PendingExchangeItem, "tempId" | "totalUsd" | "totalVes">) => {
+    const totalUsd = multiplyUsdByQuantity(item.priceUsd, item.quantity);
     addExchangeItem({
       ...item,
       tempId: crypto.randomUUID(),
-      totalUsd: item.quantity * item.priceUsd,
-      totalVes: item.quantity * item.priceVes,
+      totalUsd,
+      totalVes: exchangeRate.isReady ? convertUsdToVes(totalUsd, exchangeRate.value) : 0,
     });
   };
 

@@ -1,6 +1,6 @@
 import { SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { formatCurrencyUSD, formatExchangeRate } from "@/utils/formatters";
 import { CASHEA_VES_INPUT_PROPS, type CasheaDepositPreview } from "./cashea-deposit-draft";
 import type { CasheaDepositFormController } from "./use-cashea-deposit-form";
 import { CasheaDetails } from "../shared/cashea-details";
@@ -78,7 +78,7 @@ export function CasheaDepositPreviewSummary({ preview }: { preview: CasheaDeposi
   if (preview.receivedVes === null) return null;
 
   const previewRows: CasheaDialogSummaryRow[] = [
-    { label: "Tasa implícita", value: preview.impliedRate === null ? "—" : formatCurrencyVES(preview.impliedRate) },
+    { label: "Tasa implícita", value: preview.impliedRate === null ? "—" : formatExchangeRate(preview.impliedRate) },
   ];
 
   if (preview.receivedUsd !== null && preview.differenceUsd !== null) {

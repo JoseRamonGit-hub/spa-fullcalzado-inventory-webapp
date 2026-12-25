@@ -1,6 +1,6 @@
 import type { CasheaDepositInput, CasheaOrder } from "@/types";
 import { isCalendarDate } from "@/utils/formatters";
-import { fromCents, hasAtMostDecimals, toCents } from "@/utils/money";
+import { calculateImpliedRate, convertVesToUsd, fromCents, hasAtMostDecimals, toCents } from "@/utils/money";
 import { summarizePendingCasheaOrders, type SummableCasheaOrder } from "../data/cashea-receivables";
 import { DRAFT_MESSAGES, parseAmountCents } from "../order-form/cashea-order-draft";
 
@@ -72,14 +72,14 @@ export function evaluateCasheaDepositDraft(
   const expectedNetCents = toCents(expectedNetUsd);
   const receivedVes = fieldErrors.receivedVes || !("cents" in received) ? null : fromCents(received.cents);
   const rate = appliedRate && "rate" in appliedRate ? appliedRate.rate : null;
-  const receivedUsdCents = receivedVes !== null && rate !== null ? toCents(receivedVes / rate) : null;
-  const differenceCents = receivedUsdCents === null ? null : expectedNetCents - receivedUsdCents;
+  const receivedUsd = receivedVes !== null && rate !== null ? convertVesToUsd(receivedVes, rate) : null;
+  const differenceCents = receivedUsd === null ? null : expectedNetCents - toCents(receivedUsd);
 
   const preview: CasheaDepositPreview = {
     expectedNetUsd,
     receivedVes,
-    impliedRate: receivedVes !== null && expectedNetCents > 0 ? receivedVes / expectedNetUsd : null,
-    receivedUsd: receivedUsdCents === null ? null : fromCents(receivedUsdCents),
+    impliedRate: receivedVes !== null ? calculateImpliedRate(receivedVes, expectedNetUsd) : null,
+    receivedUsd,
     differenceUsd: differenceCents === null ? null : fromCents(differenceCents),
     hasDiscrepancy: differenceCents !== null && Math.abs(differenceCents) >= DISCREPANCY_TOLERANCE_CENTS,
   };

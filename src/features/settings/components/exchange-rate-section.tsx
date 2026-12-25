@@ -6,17 +6,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAuthStore } from "@/features/auth";
+import { useCan } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
 import { useUpdateExchangeRate, useExchangeRate, useExchangeRateHistory } from "@/features/exchange-rates";
 import { useAppForm } from "@/hooks/form";
 import { cn } from "@/lib/utils";
-import { formatCurrencyVES, formatDateTime } from "@/utils/formatters";
+import { formatDateTime, formatExchangeRate } from "@/utils/formatters";
 import { hasAtMostDecimals } from "@/utils/money";
 import { SettingsGroup, SettingsRow } from "./settings-group";
 
 const SAVE_ERROR_MESSAGE = "No se pudo actualizar la tasa. Revisa la conexión e intenta de nuevo.";
 const MAX_RATE_DECIMALS = 4;
+const MAX_RATE_EXCLUSIVE = 100_000_000;
 
 export function ExchangeRateSection() {
   return (
@@ -63,6 +64,7 @@ function validateExchangeRate(value: number | null) {
   if (!Number.isFinite(value)) return "Tasa inválida";
   if (!hasAtMostDecimals(value, MAX_RATE_DECIMALS)) return `Máximo ${MAX_RATE_DECIMALS} decimales`;
   if (value <= 0) return "Debe ser mayor que cero";
+  if (value >= MAX_RATE_EXCLUSIVE) return "Excede el máximo permitido";
   return undefined;
 }
 
@@ -73,19 +75,19 @@ const rateFieldOptions = {
 };
 
 function CurrentRateForm({ currentRate }: { currentRate: number | null }) {
-  const user = useAuthStore((s) => s.user);
+  const canOperate = useCan("operations.use");
   const updateRate = useUpdateExchangeRate();
   const defaultValues: { rate: number | null } = { rate: currentRate };
   const form = useAppForm({
     defaultValues,
     onSubmit: ({ value }) => {
-      if (value.rate === null || validateExchangeRate(value.rate) || !user) return;
+      if (value.rate === null || validateExchangeRate(value.rate) || !canOperate) return;
       const rate = value.rate;
 
       updateRate.mutate(
-        { rate, source: "manual", updated_by: user.id },
+        { rate, source: "manual" },
         {
-          onSuccess: () => toast.success(`Tasa actualizada a ${formatCurrencyVES(rate)}`),
+          onSuccess: () => toast.success(`Tasa actualizada a ${formatExchangeRate(rate)}`),
           onError: () => toast.error(SAVE_ERROR_MESSAGE),
         },
       );
@@ -94,7 +96,7 @@ function CurrentRateForm({ currentRate }: { currentRate: number | null }) {
 
   const rate = useStore(form.store, (state) => state.values.rate);
   const nextRate = rate !== null && !validateExchangeRate(rate) ? rate : null;
-  const canSubmit = nextRate !== null && nextRate !== currentRate && !!user;
+  const canSubmit = nextRate !== null && nextRate !== currentRate && canOperate;
 
   return (
     <form
@@ -104,7 +106,7 @@ function CurrentRateForm({ currentRate }: { currentRate: number | null }) {
       }}
       className="flex justify-end"
     >
-      <fieldset disabled={updateRate.isPending} className="flex items-center gap-2">
+      <fieldset disabled={updateRate.isPending || !canOperate} className="flex items-center gap-2">
         <div className="w-36">
           <form.AppField name="rate" {...rateFieldOptions}>
             {(field) => (
@@ -131,7 +133,7 @@ function CurrentRateForm({ currentRate }: { currentRate: number | null }) {
 
 function ExchangeRateHistory() {
   const [isOpen, setIsOpen] = useState(false);
-  const { data: history, isLoading } = useExchangeRateHistory({ enabled: isOpen });
+  const { data: history, isLoading, isError, refetch } = useExchangeRateHistory({ enabled: isOpen });
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -149,6 +151,13 @@ function ExchangeRateHistory() {
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-full" />
           </div>
+        ) : isError && history === undefined ? (
+          <p className="text-muted-foreground flex items-center justify-center gap-2 px-3 py-4 text-xs">
+            No se pudo cargar.
+            <Button variant="link" className="h-auto p-0 text-xs" onClick={() => void refetch()}>
+              Reintentar
+            </Button>
+          </p>
         ) : !history?.length ? (
           <p className="text-muted-foreground px-3 py-4 text-center text-xs">Sin cambios registrados</p>
         ) : (
@@ -160,7 +169,7 @@ function ExchangeRateHistory() {
                   {entry.source === "bcv" && <Badge variant="outline">BCV</Badge>}
                 </span>
                 <span className={cn("shrink-0 text-[13px] tabular-nums", index === 0 && "font-semibold")}>
-                  {formatCurrencyVES(entry.rate)}
+                  {formatExchangeRate(entry.rate)}
                 </span>
               </li>
             ))}

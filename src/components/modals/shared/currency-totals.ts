@@ -1,3 +1,5 @@
+import { convertUsdToVes, sumAmounts } from "@/utils/money";
+
 type CurrencyTotalItem = {
   totalUsd: number;
   totalVes: number;
@@ -8,14 +10,12 @@ export type CurrencyTotals = {
   ves: number;
 };
 
-const EMPTY_CURRENCY_TOTALS: CurrencyTotals = { usd: 0, ves: 0 };
+export function sumCurrencyTotals(items: readonly CurrencyTotalItem[], exchangeRate?: number): CurrencyTotals {
+  const usd = sumAmounts(items.map((item) => item.totalUsd));
+  const ves =
+    exchangeRate !== undefined && Number.isFinite(exchangeRate) && exchangeRate > 0
+      ? convertUsdToVes(usd, exchangeRate)
+      : sumAmounts(items.map((item) => item.totalVes));
 
-export function sumCurrencyTotals(items: readonly CurrencyTotalItem[]): CurrencyTotals {
-  return items.reduce(
-    (totals, item) => ({
-      usd: totals.usd + item.totalUsd,
-      ves: totals.ves + item.totalVes,
-    }),
-    EMPTY_CURRENCY_TOTALS,
-  );
+  return { usd, ves };
 }

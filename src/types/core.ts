@@ -1,11 +1,14 @@
-import type { Database, Tables, TablesInsert, TablesUpdate } from "./supabase";
+import type { Database, Tables } from "./supabase";
 
 export type User = Tables<"users">;
 type AccessibleBusinessRow = Tables<{ schema: "api" }, "accessible_businesses">;
 // The view projects NOT NULL columns, but Postgres reports all view columns as nullable.
 export type Business = { [Field in keyof AccessibleBusinessRow]: NonNullable<AccessibleBusinessRow[Field]> };
 export type UserBusinessAccess = Tables<"user_business_access">;
-export type ExchangeRate = Tables<"exchange_rates">;
+type ApiExchangeRateRow = Database["api"]["Functions"]["get_current_exchange_rate"]["Returns"][number];
+export type ExchangeRate = Omit<ApiExchangeRateRow, "updated_by"> & {
+  updated_by: string | null;
+};
 export type AppSettings = Tables<"app_settings">;
 
 export type CalendarDateRange = {
@@ -13,9 +16,10 @@ export type CalendarDateRange = {
   to?: string;
 };
 
-export type ExchangeRateInsert = TablesInsert<"exchange_rates">;
-export type ExchangeRateCreateInput = Omit<ExchangeRateInsert, "business_id">;
-export type ExchangeRateUpdate = TablesUpdate<"exchange_rates">;
+export type ExchangeRateCreateInput = {
+  rate: number;
+  source?: ExchangeRate["source"];
+};
 
 export type UserRole = User["role"];
 export type Permission = Database["public"]["Enums"]["app_permission"];

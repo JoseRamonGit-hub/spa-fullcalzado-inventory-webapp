@@ -1,8 +1,9 @@
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
 import { sumCurrencyTotals } from "@/components/modals/shared/currency-totals";
 import { usePendingItems } from "@/components/modals/shared/use-pending-items";
+import { fromCents, toCents } from "@/utils/money";
 
-export function usePendingReturn() {
+export function usePendingReturn(exchangeRate?: number) {
   const {
     items: returnItems,
     addItem: addReturnItem,
@@ -21,11 +22,11 @@ export function usePendingReturn() {
     clearExchangeItems();
   };
 
-  const credit = sumCurrencyTotals(returnItems);
-  const newPurchase = sumCurrencyTotals(exchangeItems);
+  const credit = sumCurrencyTotals(returnItems, exchangeRate);
+  const newPurchase = sumCurrencyTotals(exchangeItems, exchangeRate);
 
-  const differenceUsd = newPurchase.usd - credit.usd;
-  const differenceVes = newPurchase.ves - credit.ves;
+  const differenceUsd = fromCents(toCents(newPurchase.usd) - toCents(credit.usd));
+  const differenceVes = fromCents(toCents(newPurchase.ves) - toCents(credit.ves));
 
   const returnType = exchangeItems.length > 0 ? "exchange" : "refund";
 

@@ -76,4 +76,43 @@ describe("usePendingReturn", () => {
     expect(result.current.creditUsd).toBe(0);
     expect(result.current.newPurchaseUsd).toBe(0);
   });
+
+  it("mantiene paridad de $49.20 y Bs 4488.74 para tres pares de $16.40 a 91.2345 Bs/USD juntos o separados", () => {
+    const grouped = renderHook(() => usePendingReturn(91.2345));
+    act(() => {
+      grouped.result.current.addReturnItem(
+        makeReturnItem({
+          tempId: "g-1",
+          quantity: 3,
+          priceUsd: 16.4,
+          priceVes: 1496.25,
+          totalUsd: 49.2,
+          totalVes: 4488.74,
+        }),
+      );
+    });
+
+    expect(grouped.result.current.creditUsd).toBe(49.2);
+    expect(grouped.result.current.creditVes).toBe(4488.74);
+    expect(grouped.result.current.differenceUsd).toBe(-49.2);
+    expect(grouped.result.current.differenceVes).toBe(-4488.74);
+
+    const split = renderHook(() => usePendingReturn(91.2345));
+    act(() => {
+      split.result.current.addReturnItem(
+        makeReturnItem({ tempId: "s-1", priceUsd: 16.4, priceVes: 1496.25, totalUsd: 16.4, totalVes: 1496.25 }),
+      );
+      split.result.current.addReturnItem(
+        makeReturnItem({ tempId: "s-2", priceUsd: 16.4, priceVes: 1496.25, totalUsd: 16.4, totalVes: 1496.25 }),
+      );
+      split.result.current.addReturnItem(
+        makeReturnItem({ tempId: "s-3", priceUsd: 16.4, priceVes: 1496.25, totalUsd: 16.4, totalVes: 1496.25 }),
+      );
+    });
+
+    expect(split.result.current.creditUsd).toBe(49.2);
+    expect(split.result.current.creditVes).toBe(4488.74);
+    expect(split.result.current.differenceUsd).toBe(-49.2);
+    expect(split.result.current.differenceVes).toBe(-4488.74);
+  });
 });

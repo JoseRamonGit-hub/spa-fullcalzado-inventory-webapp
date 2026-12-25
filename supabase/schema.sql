@@ -156,6 +156,17 @@ $_$;
 ALTER FUNCTION "api"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying, "p_description" character varying, "p_price_usd" numeric) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."get_current_exchange_rate"("p_business_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "rate" numeric, "source" "public"."exchange_modes", "updated_by" "uuid", "updated_at" timestamp with time zone)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.get_current_exchange_rate(p_business_id)
+$$;
+
+
+ALTER FUNCTION "api"."get_current_exchange_rate"("p_business_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") RETURNS TABLE("entry_id" "uuid", "business_id" "uuid", "created_at" timestamp with time zone, "author_name" "text", "lines" "jsonb")
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
@@ -251,6 +262,17 @@ $$;
 
 
 ALTER FUNCTION "api"."my_access"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes" DEFAULT 'manual'::"public"."exchange_modes") RETURNS TABLE("id" "uuid", "business_id" "uuid", "rate" numeric, "source" "public"."exchange_modes", "updated_by" "uuid", "updated_at" timestamp with time zone)
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select * from private.record_exchange_rate(p_business_id, p_rate, p_source)
+$$;
+
+
+ALTER FUNCTION "api"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
@@ -1469,6 +1491,78 @@ $$;
 ALTER FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."allocate_ves_amounts"("p_amounts_usd" numeric[], "p_exchange_rate" numeric) RETURNS numeric[]
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_rate numeric;
+  v_item numeric;
+  v_total_usd numeric := 0;
+  v_total_ves_cents bigint;
+  v_result numeric[];
+begin
+  v_rate := private.validate_exchange_rate(p_exchange_rate);
+
+  if p_amounts_usd is null or cardinality(p_amounts_usd) = 0 then
+    return '{}'::numeric[];
+  end if;
+
+  foreach v_item in array p_amounts_usd loop
+    v_total_usd := v_total_usd + private.validate_money_amount(v_item, 'El importe en USD');
+  end loop;
+
+  v_total_ves_cents := (private.usd_to_ves(v_total_usd, v_rate) * 100)::bigint;
+
+  with items as (
+    select
+      u.ord,
+      u.amount_usd * v_rate * 100 as exact_cents,
+      trunc(u.amount_usd * v_rate * 100)::bigint as base_cents,
+      (u.amount_usd * v_rate * 100) - trunc(u.amount_usd * v_rate * 100) as rem
+    from unnest(p_amounts_usd) with ordinality as u(amount_usd, ord)
+  ),
+  residual as (
+    select v_total_ves_cents - coalesce(sum(base_cents), 0) as diff
+    from items
+  ),
+  ranked as (
+    select
+      i.ord,
+      i.base_cents,
+      r.diff,
+      row_number() over (
+        order by
+          case when r.diff >= 0 then -i.rem else i.rem end asc,
+          i.ord asc
+      ) as rank_pos
+    from items i
+    cross join residual r
+  )
+  select array_agg(
+    round(
+      (
+        base_cents + case
+          when diff > 0 and rank_pos <= diff then 1
+          when diff < 0 and rank_pos <= -diff then -1
+          else 0
+        end
+      )::numeric / 100,
+      2
+    )
+    order by ord
+  )
+  into v_result
+  from ranked;
+
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."allocate_ves_amounts"("p_amounts_usd" numeric[], "p_exchange_rate" numeric) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."archive_cash_close_version"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO ''
@@ -1856,6 +1950,35 @@ $$;
 ALTER FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" "jsonb", "p_exchange_rate" numeric) OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."exchange_rates" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "rate" numeric(12,4) NOT NULL,
+    "source" "public"."exchange_modes" NOT NULL,
+    "updated_by" "uuid",
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    CONSTRAINT "exchange_rates_rate_check" CHECK (("rate" > (0)::numeric))
+);
+
+
+ALTER TABLE "public"."exchange_rates" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."current_exchange_rate"("p_business_id" "uuid") RETURNS SETOF "public"."exchange_rates"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select er.*
+  from public.exchange_rates er
+  where er.business_id = p_business_id
+  order by er.updated_at desc, er.id desc
+  limit 1
+$$;
+
+
+ALTER FUNCTION "private"."current_exchange_rate"("p_business_id" "uuid") OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."cash_closes" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
@@ -1905,10 +2028,7 @@ begin
 
   select er.rate
   into v_exchange_rate
-  from public.exchange_rates er
-  where er.business_id = p_business_id
-  order by er.updated_at desc
-  limit 1;
+  from private.current_exchange_rate(p_business_id) er;
 
   if v_exchange_rate is null or v_exchange_rate <= 0 then
     raise exception 'El negocio no tiene una tasa de cambio vigente';
@@ -2078,6 +2198,29 @@ $$;
 ALTER FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."get_current_exchange_rate"("p_business_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "rate" numeric, "source" "public"."exchange_modes", "updated_by" "uuid", "updated_at" timestamp with time zone)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+begin
+  perform private.require_business_permission(p_business_id, 'operations.use');
+
+  return query
+  select
+    er.id,
+    er.business_id,
+    er.rate,
+    er.source,
+    er.updated_by,
+    er.updated_at
+  from private.current_exchange_rate(p_business_id) er;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."get_current_exchange_rate"("p_business_id" "uuid") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."get_dashboard_daily_metrics"("p_business_id" "uuid") RETURNS TABLE("dashboard_date" "date", "total_billed_usd" numeric, "total_produced_usd" numeric, "returns_credit_usd" numeric, "billed_operations" integer, "units_sold" integer, "stock_units" integer, "products_in_stock" integer, "low_stock_products" integer, "exchange_rate" numeric, "exchange_rate_source" "public"."exchange_modes", "exchange_rate_updated_at" timestamp with time zone)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
@@ -2114,10 +2257,7 @@ begin
       rate.rate as exchange_rate,
       rate.source as exchange_rate_source,
       rate.updated_at as exchange_rate_updated_at
-    from public.exchange_rates rate
-    where rate.business_id = p_business_id
-    order by rate.updated_at desc
-    limit 1
+    from private.current_exchange_rate(p_business_id) rate
   )
   select
     v_dashboard_date,
@@ -3355,6 +3495,7 @@ CREATE OR REPLACE FUNCTION "private"."process_return"("p_business_id" "uuid", "p
 declare
   v_actor uuid := (select auth.uid());
   v_return_id uuid;
+  v_exchange_rate numeric(12,4);
   v_credit_usd numeric(12,2) := 0;
   v_credit_ves numeric(12,2) := 0;
   v_new_total_usd numeric(12,2) := 0;
@@ -3382,6 +3523,8 @@ begin
   if p_exchange_rate is null or p_exchange_rate <= 0 then
     raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
   end if;
+
+  v_exchange_rate := private.validate_exchange_rate(p_exchange_rate);
 
   if p_returned_items is null
      or jsonb_typeof(p_returned_items) <> 'array'
@@ -3433,18 +3576,18 @@ begin
     end loop;
   end if;
 
-  select
-    coalesce(sum((item->>'price_usd')::numeric * (item->>'quantity')::integer), 0),
-    coalesce(sum((item->>'price_ves')::numeric * (item->>'quantity')::integer), 0)
-  into v_credit_usd, v_credit_ves
+  select coalesce(sum((item->>'price_usd')::numeric * (item->>'quantity')::integer), 0)
+  into v_credit_usd
   from jsonb_array_elements(p_returned_items) item;
 
+  v_credit_ves := private.usd_to_ves(v_credit_usd, v_exchange_rate);
+
   if p_new_items is not null and jsonb_array_length(p_new_items) > 0 then
-    select
-      coalesce(sum((item->>'price_usd')::numeric * (item->>'quantity')::integer), 0),
-      coalesce(sum((item->>'price_ves')::numeric * (item->>'quantity')::integer), 0)
-    into v_new_total_usd, v_new_total_ves
+    select coalesce(sum((item->>'price_usd')::numeric * (item->>'quantity')::integer), 0)
+    into v_new_total_usd
     from jsonb_array_elements(p_new_items) item;
+
+    v_new_total_ves := private.usd_to_ves(v_new_total_usd, v_exchange_rate);
   end if;
 
   v_diff_usd := v_new_total_usd - v_credit_usd;
@@ -3497,7 +3640,7 @@ begin
     v_credit_ves,
     v_diff_usd,
     v_diff_ves,
-    p_exchange_rate,
+    v_exchange_rate,
     v_actor,
     v_date,
     v_time,
@@ -3545,7 +3688,7 @@ begin
         (v_item->>'quantity')::integer,
         (v_item->>'price_usd')::numeric,
         (v_item->>'price_ves')::numeric,
-        p_exchange_rate,
+        v_exchange_rate,
         v_actor,
         v_date,
         v_time,
@@ -3562,7 +3705,7 @@ begin
     'credit_ves', v_credit_ves,
     'difference_usd', v_diff_usd,
     'difference_ves', v_diff_ves,
-    'exchange_rate', p_exchange_rate,
+    'exchange_rate', v_exchange_rate,
     'date', v_date,
     'time', v_time
   );
@@ -3684,6 +3827,49 @@ $$;
 ALTER FUNCTION "private"."process_sale_transaction"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes" DEFAULT 'manual'::"public"."exchange_modes") RETURNS TABLE("id" "uuid", "business_id" "uuid", "rate" numeric, "source" "public"."exchange_modes", "updated_by" "uuid", "updated_at" timestamp with time zone)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_rate numeric;
+begin
+  perform private.require_business_permission(p_business_id, 'operations.use');
+  v_rate := private.validate_exchange_rate(p_rate);
+
+  if p_source is null then
+    raise exception 'El origen de la tasa de cambio es requerido';
+  end if;
+
+  return query
+  insert into public.exchange_rates (
+    business_id,
+    rate,
+    source,
+    updated_by,
+    updated_at
+  )
+  values (
+    p_business_id,
+    v_rate,
+    p_source,
+    (select auth.uid()),
+    clock_timestamp()
+  )
+  returning
+    public.exchange_rates.id,
+    public.exchange_rates.business_id,
+    public.exchange_rates.rate,
+    public.exchange_rates.source,
+    public.exchange_rates.updated_by,
+    public.exchange_rates.updated_at;
+end;
+$$;
+
+
+ALTER FUNCTION "private"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text" DEFAULT NULL::"text", "p_applied_rate" numeric DEFAULT NULL::numeric, "p_reference" "text" DEFAULT NULL::"text") RETURNS TABLE("business_id" "uuid", "deposit_id" "uuid")
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -3774,7 +3960,9 @@ begin
         adjustment_note = nullif(btrim(p_note), ''),
         expected_net_usd = v_net,
         implied_rate = case when v_rate < 100000000 then v_rate end,
-        difference_usd = v_net - round(d.received_ves / d.applied_rate, 2)
+        difference_usd = case
+          when d.applied_rate is not null then v_net - private.ves_to_usd(d.received_ves, d.applied_rate)
+        end
       where d.id = deposit_id;
     end if;
     return next;
@@ -3908,7 +4096,7 @@ begin
     p_applied_rate,
     v_expected_net_usd,
     v_implied_rate,
-    case when p_applied_rate is not null then v_expected_net_usd - round(p_received_ves / p_applied_rate, 2) end,
+    case when p_applied_rate is not null then v_expected_net_usd - private.ves_to_usd(p_received_ves, p_applied_rate) end,
     nullif(btrim(p_reference), ''),
     (select auth.uid())
   )
@@ -4244,6 +4432,17 @@ $$;
 ALTER FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", "p_deposit_id" "uuid", "p_note" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."round_money"("p_amount" numeric) RETURNS numeric
+    LANGUAGE "sql" IMMUTABLE STRICT
+    SET "search_path" TO ''
+    AS $$
+  select round(p_amount, 2)
+$$;
+
+
+ALTER FUNCTION "private"."round_money"("p_amount" numeric) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4343,6 +4542,24 @@ $$;
 
 
 ALTER FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."usd_to_ves"("p_amount_usd" numeric, "p_exchange_rate" numeric) RETURNS numeric
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_amount_usd numeric;
+  v_rate numeric;
+begin
+  v_amount_usd := private.validate_money_amount(p_amount_usd, 'El importe en USD');
+  v_rate := private.validate_exchange_rate(p_exchange_rate);
+  return private.round_money(v_amount_usd * v_rate);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."usd_to_ves"("p_amount_usd" numeric, "p_exchange_rate" numeric) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."validate_cashea_order_input"("p_cashea" "jsonb") RETURNS "void"
@@ -4489,6 +4706,74 @@ $$;
 ALTER FUNCTION "private"."validate_cashea_receivable_cap"("p_financed_usd" numeric, "p_initial_coupon_usd" numeric, "p_sale_total_usd" numeric) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "private"."validate_exchange_rate"("p_rate" numeric) RETURNS numeric
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_rate is null or p_rate <= 0 then
+    raise exception 'La tasa de cambio debe ser mayor a 0';
+  end if;
+
+  if p_rate <> round(p_rate, 4) then
+    raise exception 'La tasa de cambio admite como máximo cuatro decimales';
+  end if;
+
+  if p_rate >= 100000000 then
+    raise exception 'La tasa de cambio excede el máximo permitido';
+  end if;
+
+  return round(p_rate, 4);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."validate_exchange_rate"("p_rate" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."validate_money_amount"("p_amount" numeric, "p_label" "text" DEFAULT 'El importe'::"text") RETURNS numeric
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_amount is null then
+    raise exception '% es requerido', p_label;
+  end if;
+
+  if p_amount <> round(p_amount, 2) then
+    raise exception '% admite como máximo dos decimales', p_label;
+  end if;
+
+  if abs(p_amount) >= 1000000000000 then
+    raise exception '% excede el máximo permitido', p_label;
+  end if;
+
+  return round(p_amount, 2);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."validate_money_amount"("p_amount" numeric, "p_label" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "private"."ves_to_usd"("p_amount_ves" numeric, "p_exchange_rate" numeric) RETURNS numeric
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_amount_ves numeric;
+  v_rate numeric;
+begin
+  v_amount_ves := private.validate_money_amount(p_amount_ves, 'El importe en bolívares');
+  v_rate := private.validate_exchange_rate(p_exchange_rate);
+  return private.round_money(v_amount_ves / v_rate);
+end;
+$$;
+
+
+ALTER FUNCTION "private"."ves_to_usd"("p_amount_ves" numeric, "p_exchange_rate" numeric) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "private"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
@@ -4533,10 +4818,7 @@ begin
   if p_reason = 'customer_return' then
     select er.rate
     into v_void_exchange_rate
-    from public.exchange_rates er
-    where er.business_id = p_business_id
-    order by er.updated_at desc, er.id desc
-    limit 1;
+    from private.current_exchange_rate(p_business_id) er;
 
     v_void_exchange_rate := coalesce(v_void_exchange_rate, v_order_exchange_rate);
   else
@@ -5007,6 +5289,19 @@ CREATE OR REPLACE VIEW "api"."entry_products" WITH ("security_invoker"='true') A
 ALTER VIEW "api"."entry_products" OWNER TO "postgres";
 
 
+CREATE OR REPLACE VIEW "api"."exchange_rates" WITH ("security_invoker"='true') AS
+ SELECT "id",
+    "business_id",
+    "rate",
+    "source",
+    "updated_by",
+    "updated_at"
+   FROM "public"."exchange_rates";
+
+
+ALTER VIEW "api"."exchange_rates" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "inventory"."entry_lines" (
     "business_id" "uuid" NOT NULL,
     "entry_id" "uuid" NOT NULL,
@@ -5239,20 +5534,6 @@ COMMENT ON COLUMN "public"."cashea_orders"."initial_coupon_usd" IS 'Porción del
 
 COMMENT ON COLUMN "public"."cashea_orders"."void_exchange_rate" IS 'Tasa de cambio vigente al anular la Orden Cashea por devolución del cliente; valora Cashea anulado por devolución en bolívares.';
 
-
-
-CREATE TABLE IF NOT EXISTS "public"."exchange_rates" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "rate" numeric(12,4) NOT NULL,
-    "source" "public"."exchange_modes" NOT NULL,
-    "updated_by" "uuid",
-    "updated_at" timestamp with time zone DEFAULT "now"(),
-    "business_id" "uuid" NOT NULL,
-    CONSTRAINT "exchange_rates_rate_check" CHECK (("rate" > (0)::numeric))
-);
-
-
-ALTER TABLE "public"."exchange_rates" OWNER TO "postgres";
 
 
 CREATE SEQUENCE IF NOT EXISTS "public"."new_user_fallback_seq"
@@ -5609,7 +5890,7 @@ CREATE INDEX "cashea_orders_business_voided_return_date_idx" ON "public"."cashea
 
 
 
-CREATE INDEX "exchange_rates_business_updated_idx" ON "public"."exchange_rates" USING "btree" ("business_id", "updated_at" DESC);
+CREATE INDEX "exchange_rates_business_updated_idx" ON "public"."exchange_rates" USING "btree" ("business_id", "updated_at" DESC, "id" DESC);
 
 
 
@@ -6122,7 +6403,7 @@ CREATE POLICY "cashea_orders_select" ON "public"."cashea_orders" FOR SELECT TO "
 ALTER TABLE "public"."exchange_rates" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "exchange_rates_insert" ON "public"."exchange_rates" FOR INSERT TO "authenticated" WITH CHECK (("private"."can_write_business"("business_id") AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL) AND ("updated_by" = ( SELECT "auth"."uid"() AS "uid"))));
+CREATE POLICY "exchange_rates_insert" ON "public"."exchange_rates" FOR INSERT TO "authenticated" WITH CHECK (("private"."has_permission"('operations.use'::"public"."app_permission") AND "private"."can_write_business"("business_id") AND (( SELECT "auth"."uid"() AS "uid") IS NOT NULL) AND ("updated_by" = ( SELECT "auth"."uid"() AS "uid"))));
 
 
 
@@ -6236,6 +6517,12 @@ GRANT ALL ON FUNCTION "api"."edit_product"("p_business_id" "uuid", "p_product_id
 
 
 
+REVOKE ALL ON FUNCTION "api"."get_current_exchange_rate"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."get_current_exchange_rate"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "api"."get_current_exchange_rate"("p_business_id" "uuid") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."get_inventory_entry"("p_business_id" "uuid", "p_movement_id" "uuid") TO "authenticated";
 
@@ -6275,6 +6562,12 @@ GRANT SELECT("fullname") ON TABLE "public"."users" TO "authenticated";
 
 REVOKE ALL ON FUNCTION "api"."my_access"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."my_access"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") TO "authenticated";
+GRANT ALL ON FUNCTION "api"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") TO "service_role";
 
 
 
@@ -6413,6 +6706,10 @@ GRANT ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p
 
 
 
+REVOKE ALL ON FUNCTION "private"."allocate_ves_amounts"("p_amounts_usd" numeric[], "p_exchange_rate" numeric) FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."archive_cash_close_version"() FROM PUBLIC;
 
 
@@ -6466,6 +6763,15 @@ GRANT ALL ON FUNCTION "private"."create_sale"("p_business_id" "uuid", "p_items" 
 
 
 
+GRANT ALL ON TABLE "public"."exchange_rates" TO "service_role";
+GRANT SELECT,INSERT ON TABLE "public"."exchange_rates" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "private"."current_exchange_rate"("p_business_id" "uuid") FROM PUBLIC;
+
+
+
 GRANT ALL ON TABLE "public"."cash_closes" TO "service_role";
 GRANT SELECT ON TABLE "public"."cash_closes" TO "authenticated";
 
@@ -6496,6 +6802,12 @@ REVOKE ALL ON FUNCTION "private"."get_cashea_rates"("p_business_id" "uuid") FROM
 REVOKE ALL ON FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "authenticated";
 GRANT ALL ON FUNCTION "private"."get_cashea_receivable_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."get_current_exchange_rate"("p_business_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."get_current_exchange_rate"("p_business_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."get_current_exchange_rate"("p_business_id" "uuid") TO "service_role";
 
 
 
@@ -6588,6 +6900,12 @@ REVOKE ALL ON FUNCTION "private"."process_sale_transaction"() FROM PUBLIC;
 
 
 
+REVOKE ALL ON FUNCTION "private"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") FROM PUBLIC;
+GRANT ALL ON FUNCTION "private"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") TO "authenticated";
+GRANT ALL ON FUNCTION "private"."record_exchange_rate"("p_business_id" "uuid", "p_rate" numeric, "p_source" "public"."exchange_modes") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "private"."register_adjusted_cashea_deposits"("p_entries" "jsonb", "p_total_received_ves" numeric, "p_deposit_date" "date", "p_report_business_id" "uuid", "p_adjustments" "jsonb", "p_note" "text", "p_applied_rate" numeric, "p_reference" "text") TO "service_role";
@@ -6630,9 +6948,17 @@ GRANT ALL ON FUNCTION "private"."revert_cashea_deposit"("p_business_id" "uuid", 
 
 
 
+REVOKE ALL ON FUNCTION "private"."round_money"("p_amount" numeric) FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "authenticated";
 GRANT ALL ON FUNCTION "private"."update_cashea_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "private"."usd_to_ves"("p_amount_usd" numeric, "p_exchange_rate" numeric) FROM PUBLIC;
 
 
 
@@ -6645,6 +6971,18 @@ REVOKE ALL ON FUNCTION "private"."validate_cashea_order_values"("p_order_number"
 
 
 REVOKE ALL ON FUNCTION "private"."validate_cashea_receivable_cap"("p_financed_usd" numeric, "p_initial_coupon_usd" numeric, "p_sale_total_usd" numeric) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."validate_exchange_rate"("p_rate" numeric) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."validate_money_amount"("p_amount" numeric, "p_label" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "private"."ves_to_usd"("p_amount_ves" numeric, "p_exchange_rate" numeric) FROM PUBLIC;
 
 
 
@@ -6856,6 +7194,10 @@ GRANT SELECT ON TABLE "api"."entry_products" TO "authenticated";
 
 
 
+GRANT SELECT ON TABLE "api"."exchange_rates" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."app_settings" TO "service_role";
 GRANT SELECT ON TABLE "public"."app_settings" TO "authenticated";
 
@@ -6894,11 +7236,6 @@ GRANT ALL ON TABLE "public"."cashea_order_deposit_reversals" TO "service_role";
 
 GRANT SELECT ON TABLE "public"."cashea_orders" TO "authenticated";
 GRANT ALL ON TABLE "public"."cashea_orders" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."exchange_rates" TO "service_role";
-GRANT SELECT,INSERT ON TABLE "public"."exchange_rates" TO "authenticated";
 
 
 

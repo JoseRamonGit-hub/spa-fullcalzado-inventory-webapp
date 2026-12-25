@@ -6,6 +6,7 @@ import type { useExchangeRate } from "@/features/exchange-rates";
 import { cn } from "@/lib/utils";
 import type { ProductDetail } from "@/types";
 import { formatDateTime, formatCalendarDateString, formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { convertUsdToVes } from "@/utils/money";
 import {
   formatProductStagnantDays,
   StockAlertCriteria,
@@ -97,7 +98,9 @@ export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoa
             value={<span className="tabular-value">{formatCurrencyUSD(product.price_usd)}</span>}
             hint={
               exchangeRate.data ? (
-                <span className="tabular-value">{formatCurrencyVES(product.price_usd * exchangeRate.data.rate)}</span>
+                <span className="tabular-value">
+                  {formatCurrencyVES(convertUsdToVes(product.price_usd, exchangeRate.data.rate))}
+                </span>
               ) : exchangeRate.isPending ? (
                 "Consultando tasa…"
               ) : exchangeRate.isError ? (

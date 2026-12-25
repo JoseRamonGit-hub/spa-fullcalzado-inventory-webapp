@@ -5,6 +5,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Plus } from "lucide-react";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { convertUsdToVes, multiplyUsdByQuantity } from "@/utils/money";
 import type { PendingSaleLine } from "../types";
 import {
   focusFirstNumberInput,
@@ -42,7 +43,8 @@ export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductS
       const product = getProductById(value.productId);
       if (!product) return;
 
-      const priceVes = product.price_usd * exchangeRate.value;
+      const priceVes = convertUsdToVes(product.price_usd, exchangeRate.value);
+      const totalUsd = multiplyUsdByQuantity(product.price_usd, value.quantity);
 
       onAddPendingSaleLine({
         tempId: crypto.randomUUID(),
@@ -52,8 +54,8 @@ export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductS
         quantity: value.quantity,
         priceUsd: product.price_usd,
         priceVes,
-        totalUsd: value.quantity * product.price_usd,
-        totalVes: value.quantity * priceVes,
+        totalUsd,
+        totalVes: convertUsdToVes(totalUsd, exchangeRate.value),
         availableStock: product.stock,
       });
 
@@ -143,8 +145,8 @@ export function ProductSaleForm({ exchangeRate, onAddPendingSaleLine }: ProductS
               const product = getProductById(productId);
               if (!product || !quantity || quantity < MINIMUM_PRODUCT_QUANTITY || quantity > product.stock) return null;
 
-              const totalUsd = quantity * product.price_usd;
-              const totalVes = quantity * product.price_usd * exchangeRate.value;
+              const totalUsd = multiplyUsdByQuantity(product.price_usd, quantity);
+              const totalVes = convertUsdToVes(totalUsd, exchangeRate.value);
 
               return (
                 <div className="bg-popover text-popover-foreground animate-in fade-in slide-in-from-top-1 absolute top-full left-0 z-30 mt-1.5 w-44 rounded-md border px-2.5 py-2 text-[11px] shadow-md">

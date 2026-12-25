@@ -32,7 +32,7 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
     clearPendingSaleLines,
     totalAmountUsd,
     totalAmountVes,
-  } = usePendingSaleLines();
+  } = usePendingSaleLines(exchangeRate.isReady ? exchangeRate.value : undefined);
 
   const [isCasheaPayment, setIsCasheaPayment] = useState(false);
   const casheaOrderForm = useCasheaOrderForm(pendingSaleLines.length ? totalAmountUsd : null);

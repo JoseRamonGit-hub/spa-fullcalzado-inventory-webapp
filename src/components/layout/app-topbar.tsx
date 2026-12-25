@@ -12,7 +12,7 @@ import { entryProductsQueryOptions, productsListQueryOptions } from "@/features/
 import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { preloadInModal, preloadOutModal, preloadReturnModal } from "@/components/modals/preload";
 import { queryClient } from "@/lib/query-client";
-import { formatCurrencyVES } from "@/utils/formatters";
+import { formatExchangeRate } from "@/utils/formatters";
 
 const ACTION_BUTTON_CLASS =
   "text-foreground hover:text-primary hover:bg-primary/8 hidden h-7 gap-1.5 px-2 text-xs md:inline-flex [&_svg]:size-3.5";
@@ -61,7 +61,7 @@ export function AppTopbar() {
 
   const hasExchangeRate = !!exchangeRate?.rate;
   const isExchangeRateUnavailable = !isExchangeRateLoading && !hasExchangeRate;
-  const exchangeRateDisplayValue = hasExchangeRate ? formatCurrencyVES(exchangeRate.rate) : "Sin tasa vigente";
+  const exchangeRateDisplayValue = hasExchangeRate ? formatExchangeRate(exchangeRate.rate) : "Sin tasa vigente";
 
   return (
     <header className="topbar-height border-border bg-card/80 flex shrink-0 items-center justify-between gap-2 border-b px-3 backdrop-blur-sm md:px-4">

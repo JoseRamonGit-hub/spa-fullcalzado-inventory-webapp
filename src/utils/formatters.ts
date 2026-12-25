@@ -1,4 +1,5 @@
 import type { CalendarDateRange } from "@/types";
+import { roundCents, roundRate } from "./money";
 
 const LOCALE_VE = "es-VE";
 const LOCALE_US = "en-US";
@@ -16,6 +17,12 @@ const currencyVesFormatter = new Intl.NumberFormat(LOCALE_VE, {
   style: "decimal",
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
+});
+
+const exchangeRateFormatter = new Intl.NumberFormat(LOCALE_VE, {
+  style: "decimal",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
 });
 
 const integerFormatter = new Intl.NumberFormat(LOCALE_VE, {
@@ -60,12 +67,19 @@ function safelyParseDate(date?: DateInput): Date | null {
 }
 
 export function formatCurrencyUSD(value: number): string {
-  if (typeof value !== "number" || isNaN(value)) return "$0.00";
-  return currencyUsdFormatter.format(value);
+  if (typeof value !== "number" || !Number.isFinite(value)) return "$0.00";
+  return currencyUsdFormatter.format(roundCents(value));
 }
 
 export function formatCurrencyVES(value: number, options?: { includeCurrency?: boolean }): string {
-  const formattedValue = typeof value !== "number" || isNaN(value) ? "0,00" : currencyVesFormatter.format(value);
+  const formattedValue =
+    typeof value !== "number" || !Number.isFinite(value) ? "0,00" : currencyVesFormatter.format(roundCents(value));
+  return options?.includeCurrency === false ? formattedValue : `${formattedValue} Bs.`;
+}
+
+export function formatExchangeRate(value: number, options?: { includeCurrency?: boolean }): string {
+  const formattedValue =
+    typeof value !== "number" || !Number.isFinite(value) ? "0,00" : exchangeRateFormatter.format(roundRate(value));
   return options?.includeCurrency === false ? formattedValue : `${formattedValue} Bs.`;
 }
 

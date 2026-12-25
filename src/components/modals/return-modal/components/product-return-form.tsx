@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
 import { Plus } from "lucide-react";
+import { convertUsdToVes } from "@/utils/money";
 import {
   focusFirstNumberInput,
   useProductLookup,
@@ -48,7 +49,7 @@ export function ProductReturnForm({ exchangeRate, requireStock = false, onAddIte
       const product = getProductById(value.productId);
       if (!product) return;
 
-      const priceVes = product.price_usd * exchangeRate.value;
+      const priceVes = convertUsdToVes(product.price_usd, exchangeRate.value);
 
       onAddItem({
         productId: product.id,
