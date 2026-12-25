@@ -20,9 +20,9 @@ function getLoginErrorMessage(error: AuthError): string {
 }
 
 async function getProfile(userId: string): Promise<SessionUser | null> {
-  const { data, error } = await supabase.rpc("my_access").maybeSingle();
+  const { data, error } = await supabase.schema("api").rpc("my_access").maybeSingle();
   if (error) throw error;
-  if (!data || data.profile.id !== userId || !data.profile.is_active || !data.permissions.includes("operations.use")) {
+  if (!data || data.profile.id !== userId || !data.profile.is_active) {
     return null;
   }
   return { ...data.profile, permissions: data.permissions, businessIds: data.business_ids };

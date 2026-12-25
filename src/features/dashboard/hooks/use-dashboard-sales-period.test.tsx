@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { useBusinessStore } from "@/features/business";
 import { DashboardServiceError, dashboardService } from "@/services/dashboard-service";
@@ -27,6 +27,16 @@ describe("useDashboardSalesPeriod", () => {
     renderHook(() => useDashboardSalesPeriod(null), { wrapper: createWrapper() });
 
     expect(getSalesPeriodSpy).not.toHaveBeenCalled();
+  });
+
+  it("no muestra las cifras anteriores mientras se carga otro Negocio", async () => {
+    const { result } = renderHook(() => useDashboardSalesPeriod({ preset: "week" }), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    getSalesPeriodSpy.mockImplementationOnce(() => new Promise(() => {}));
+    act(() => {
+      useBusinessStore.setState({ activeBusinessId: "business-2" });
+    });
+    expect(result.current.data).toBeUndefined();
   });
 
   it("cancela la solicitud anterior al cambiar de período", async () => {

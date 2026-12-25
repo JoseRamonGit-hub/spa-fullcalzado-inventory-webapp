@@ -69,7 +69,7 @@ describe("useBusinessStore", () => {
 
   it("persiste únicamente la selección por usuario mediante Zustand", () => {
     useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID, ESTILOS_ID]);
-    useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, businesses);
+    useBusinessStore.getState().setActiveBusiness(ESTILOS_ID);
 
     const persisted = JSON.parse(window.localStorage.getItem("business-selection") ?? "{}");
 
@@ -103,7 +103,7 @@ describe("useBusinessStore", () => {
   it("rechaza seleccionar un negocio que no está en los accesos cargados", () => {
     useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID]);
 
-    const changed = useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, [businesses[0]]);
+    const changed = useBusinessStore.getState().setActiveBusiness(ESTILOS_ID);
 
     expect(changed).toBe(false);
     expect(useBusinessStore.getState().activeBusinessId).toBe(FULL_ID);
@@ -135,7 +135,7 @@ describe("useBusinessStore", () => {
 
   it("limpia el contexto en memoria sin borrar la preferencia persistida", () => {
     useBusinessStore.getState().syncBusinessContext(admin, [FULL_ID, ESTILOS_ID]);
-    useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, businesses);
+    useBusinessStore.getState().setActiveBusiness(ESTILOS_ID);
 
     useBusinessStore.getState().clear();
 
@@ -144,7 +144,7 @@ describe("useBusinessStore", () => {
     expect(useBusinessStore.getState().selectedBusinessByUser[admin.id]).toBe(ESTILOS_ID);
   });
 
-  it("conserva el negocio seleccionado al navegar cuando la lista de negocios está más actualizada que el perfil", () => {
+  it("ni una lista en caché ni una preferencia amplían el alcance verificado del perfil", () => {
     const sessionEmployee: SessionUser = {
       ...employee,
       is_active: true,
@@ -156,15 +156,16 @@ describe("useBusinessStore", () => {
     };
 
     useAuthStore.getState().setAuth(sessionEmployee);
+    useBusinessStore.setState({ selectedBusinessByUser: { [employee.id]: ESTILOS_ID } });
     queryClient.setQueryData(accessibleBusinessesQueryOptions(sessionEmployee.id).queryKey, businesses);
 
     const beforeLoad = AppRoute.options.beforeLoad!;
     beforeLoad({ location: { pathname: "/dashboard", href: "/dashboard" } } as never);
     expect(useBusinessStore.getState().activeBusinessId).toBe(FULL_ID);
 
-    expect(useBusinessStore.getState().setActiveBusiness(ESTILOS_ID, businesses)).toBe(true);
+    expect(useBusinessStore.getState().setActiveBusiness(ESTILOS_ID)).toBe(false);
 
     beforeLoad({ location: { pathname: "/inventory", href: "/inventory" } } as never);
-    expect(useBusinessStore.getState().activeBusinessId).toBe(ESTILOS_ID);
+    expect(useBusinessStore.getState().activeBusinessId).toBe(FULL_ID);
   });
 });

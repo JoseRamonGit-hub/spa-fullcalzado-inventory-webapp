@@ -127,7 +127,7 @@ function renderReconcilePage() {
       role: "admin",
       is_active: true,
       permissions: ["operations.use", "cashea.manage"],
-      businessIds: [fullCalzado.id],
+      businessIds: [fullCalzado.id, estilos.id],
       default_business_id: fullCalzado.id,
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",

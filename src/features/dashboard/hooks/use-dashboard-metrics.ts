@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { useBusinessStore } from "@/features/business";
 import { DashboardServiceError, dashboardService } from "@/services/dashboard-service";
 import type { DashboardSalesPeriodRequest, DashboardTopProductsRankMode, ProductStockAlertType } from "@/types";
@@ -44,7 +44,7 @@ export const dashboardSalesPeriodQueryOptions = (
       businessId && request ? ({ signal }) => dashboardService.getSalesPeriod(businessId, request, signal) : skipToken,
     staleTime: 30_000,
     retry: retryDashboardQuery,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => (query?.queryKey[1] === businessId ? previous : undefined),
   });
 
 export const dashboardTopProductsQueryOptions = (
@@ -60,7 +60,7 @@ export const dashboardTopProductsQueryOptions = (
         : skipToken,
     staleTime: 30_000,
     retry: retryDashboardQuery,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => (query?.queryKey[1] === businessId ? previous : undefined),
   });
 
 export const dashboardProductStockAlertsQueryOptions = (businessId: string | null, type: ProductStockAlertType) =>

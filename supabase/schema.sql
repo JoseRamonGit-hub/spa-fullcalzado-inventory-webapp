@@ -19,6 +19,12 @@ CREATE SCHEMA IF NOT EXISTS "api";
 ALTER SCHEMA "api" OWNER TO "postgres";
 
 
+CREATE SCHEMA IF NOT EXISTS "identity";
+
+
+ALTER SCHEMA "identity" OWNER TO "postgres";
+
+
 CREATE SCHEMA IF NOT EXISTS "inventory";
 
 
@@ -114,6 +120,34 @@ CREATE TYPE "public"."roles" AS ENUM (
 
 ALTER TYPE "public"."roles" OWNER TO "postgres";
 
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."businesses" (
+    "id" "uuid" NOT NULL,
+    "name" character varying(120) NOT NULL,
+    "slug" character varying(80) NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."businesses" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."accessible_businesses"() RETURNS SETOF "public"."businesses"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select id, name, slug, is_active, created_at, updated_at from public.businesses
+$$;
+
+
+ALTER FUNCTION "api"."accessible_businesses"() OWNER TO "postgres";
+
 
 CREATE OR REPLACE FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS TABLE("movement_id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "stock_before" integer, "stock_after" integer, "quantity" integer, "reason" "text")
     LANGUAGE "sql"
@@ -195,6 +229,32 @@ $$;
 ALTER FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."users" (
+    "id" "uuid" NOT NULL,
+    "role" "public"."roles" DEFAULT 'employee'::"public"."roles" NOT NULL,
+    "email" character varying(120) NOT NULL,
+    "fullname" character varying(120) NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "updated_at" timestamp with time zone DEFAULT "now"(),
+    "default_business_id" "uuid" NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL
+);
+
+
+ALTER TABLE "public"."users" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."my_access"() RETURNS TABLE("profile" "public"."users", "permissions" "public"."app_permission"[], "business_ids" "uuid"[])
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  select * from private.my_access()
+$$;
+
+
+ALTER FUNCTION "api"."my_access"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) RETURNS "void"
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -205,9 +265,33 @@ $_$;
 
 ALTER FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) OWNER TO "postgres";
 
-SET default_tablespace = '';
 
-SET default_table_access_method = "heap";
+CREATE OR REPLACE FUNCTION "identity"."my_access"() RETURNS TABLE("profile" "public"."users", "permissions" "public"."app_permission"[], "business_ids" "uuid"[])
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  with actor as (
+    select u as profile, private.permissions_for(u.role) as grants
+    from public.users u
+    where u.id = (select auth.uid()) and u.is_active
+  ), scoped as (
+    select actor.*, array(
+      select b.id from public.businesses b
+      where b.is_active and 'operations.use' = any(actor.grants)
+        and ('businesses.all' = any(actor.grants) or exists (
+          select 1 from public.user_business_access a
+          where a.user_id = (actor.profile).id and a.business_id = b.id
+        ))
+      order by b.id
+    ) as ids
+    from actor
+  )
+  select profile, case when cardinality(ids) > 0 then grants else '{}'::public.app_permission[] end, ids
+  from scoped
+$$;
+
+
+ALTER FUNCTION "identity"."my_access"() OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."inventory_movements" (
@@ -919,18 +1003,7 @@ CREATE OR REPLACE FUNCTION "private"."accessible_business_ids"() RETURNS "uuid"[
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select array(
-    select b.id from public.businesses b
-    where b.is_active and (select private.has_permission('operations.use'))
-      and (
-        (select private.has_permission('businesses.all'))
-        or b.id in (
-          select a.business_id from public.user_business_access a
-          where a.user_id = (select auth.uid())
-        )
-      )
-    order by b.id
-  )
+  select coalesce((select business_ids from identity.my_access()), '{}'::uuid[])
 $$;
 
 
@@ -1083,21 +1156,6 @@ $$;
 
 
 ALTER FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."users" (
-    "id" "uuid" NOT NULL,
-    "role" "public"."roles" DEFAULT 'employee'::"public"."roles" NOT NULL,
-    "email" character varying(120) NOT NULL,
-    "fullname" character varying(120) NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"(),
-    "updated_at" timestamp with time zone DEFAULT "now"(),
-    "default_business_id" "uuid" NOT NULL,
-    "is_active" boolean DEFAULT true NOT NULL
-);
-
-
-ALTER TABLE "public"."users" OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "private"."admin_set_user_business_access"("p_user_id" "uuid", "p_business_ids" "uuid"[], "p_default_business_id" "uuid") RETURNS "public"."users"
@@ -2679,11 +2737,7 @@ CREATE OR REPLACE FUNCTION "private"."has_permission"("p_permission" "public"."a
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select exists (
-    select 1 from public.users u
-    where u.id = (select auth.uid()) and u.is_active
-      and p_permission = any(private.permissions_for(u.role))
-  )
+  select exists (select 1 from identity.my_access() where p_permission = any(permissions))
 $$;
 
 
@@ -2830,10 +2884,7 @@ CREATE OR REPLACE FUNCTION "private"."my_access"() RETURNS TABLE("profile" "publ
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-  select u, private.permissions_for(u.role), private.accessible_business_ids()
-  from public.users u
-  where u.id = (select auth.uid()) and u.is_active
-    and 'operations.use' = any(private.permissions_for(u.role))
+  select * from identity.my_access()
 $$;
 
 
@@ -4889,19 +4940,6 @@ CREATE TABLE IF NOT EXISTS "public"."app_settings" (
 ALTER TABLE "public"."app_settings" OWNER TO "postgres";
 
 
-CREATE TABLE IF NOT EXISTS "public"."businesses" (
-    "id" "uuid" NOT NULL,
-    "name" character varying(120) NOT NULL,
-    "slug" character varying(80) NOT NULL,
-    "is_active" boolean DEFAULT true NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
-);
-
-
-ALTER TABLE "public"."businesses" OWNER TO "postgres";
-
-
 CREATE TABLE IF NOT EXISTS "public"."cash_close_previous_versions" (
     "id" bigint NOT NULL,
     "business_id" "uuid" NOT NULL,
@@ -6048,6 +6086,16 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
+GRANT ALL ON TABLE "public"."businesses" TO "service_role";
+GRANT SELECT ON TABLE "public"."businesses" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."accessible_businesses"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."accessible_businesses"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
@@ -6084,8 +6132,29 @@ GRANT ALL ON FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "
 
 
 
+GRANT ALL ON TABLE "public"."users" TO "service_role";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."users" TO "authenticated";
+
+
+
+GRANT SELECT("fullname") ON TABLE "public"."users" TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."my_access"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."my_access"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."set_product_active"("p_business_id" "uuid", "p_product_id" "uuid", "p_active" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "identity"."my_access"() FROM PUBLIC;
 
 
 
@@ -6173,18 +6242,6 @@ GRANT ALL ON FUNCTION "private"."accessible_business_ids"() TO "service_role";
 REVOKE ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) FROM PUBLIC;
 GRANT ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "authenticated";
 GRANT ALL ON FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_order_number" "text", "p_invoice_number" "text", "p_total_usd" numeric, "p_paid_today_usd" numeric, "p_financed_usd" numeric, "p_note" "text", "p_coupon_usd" numeric, "p_initial_coupon_usd" numeric) TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."users" TO "service_role";
-
-
-
-GRANT SELECT("id") ON TABLE "public"."users" TO "authenticated";
-
-
-
-GRANT SELECT("fullname") ON TABLE "public"."users" TO "authenticated";
 
 
 
@@ -6664,11 +6721,6 @@ GRANT UPDATE("updated_by") ON TABLE "public"."app_settings" TO "authenticated";
 
 
 GRANT UPDATE("updated_at") ON TABLE "public"."app_settings" TO "authenticated";
-
-
-
-GRANT ALL ON TABLE "public"."businesses" TO "service_role";
-GRANT SELECT ON TABLE "public"."businesses" TO "authenticated";
 
 
 

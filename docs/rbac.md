@@ -4,7 +4,7 @@ Referencia para agentes al implementar o extender permisos por rol y alcance de 
 
 ## Modelo y matriz de permisos
 
-Toda operación de negocio exige una cuenta activa, el permiso requerido y un negocio activo dentro del alcance del actor. Una cuenta sin negocios activos obtiene solo su propio perfil y carece de acceso a datos operativos.
+Toda operación de negocio exige una cuenta activa, el permiso requerido y un negocio activo dentro del alcance del actor. `identity.my_access()` calcula el alcance y los permisos efectivos para la API y las políticas RLS. Sin negocios activos, la cuenta conserva solo su perfil y recibe listas vacías de negocios y permisos.
 
 | Permiso | `employee` | `admin` | Alcance |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Toda operación de negocio exige una cuenta activa, el permiso requerido y un ne
 | `cashea.attach_past` | No | Sí | Asociar una orden a una venta de otra fecha |
 
 - El alcance de negocio de un `employee` proviene de `user_business_access`; `businesses.all` otorga todos los negocios activos.
-- El negocio predeterminado y la selección guardada en el navegador son solo preferencias. En la edición de un `admin`, las asignaciones acotan únicamente las opciones de negocio predeterminado.
+- El negocio predeterminado y la selección guardada en el navegador son solo preferencias. La lista de `api.accessible_businesses()` se limita al alcance verificado del perfil. En la edición de un `admin`, las asignaciones acotan únicamente las opciones de negocio predeterminado.
 
 ## Contrato por capa
 
@@ -28,7 +28,7 @@ Toda operación de negocio exige una cuenta activa, el permiso requerido y un ne
 - **Verificación de permisos:** usar `private.has_permission(permission)` (evalúa `auth.uid()` y el estado vigente en base de datos).
 - **Alcance de negocio:** usar `private.accessible_business_ids()`. En políticas RLS, envolver la llamada en `(select ...)` para evaluarla una vez por consulta.
 - **RPC `SECURITY DEFINER`:** validar permiso y alcance antes de leer o escribir datos. Usar `private.require_business_permission(business_id, permission)` para escrituras por negocio; en operaciones multi-negocio, validar cada `business_id` involucrado.
-- **Lectura de `public.users`:** los clientes autenticados solo tienen `SELECT` directo sobre `id` y `fullname` (compartido entre negocios para atribución histórica). Obtener el perfil propio vía `public.my_access()` y el directorio completo vía `public.list_managed_users()` (requiere `users.manage`).
+- **Lectura de `public.users`:** los clientes autenticados solo tienen `SELECT` directo sobre `id` y `fullname` (compartido entre negocios para atribución histórica). Obtener el perfil propio vía `api.my_access()` y el directorio completo vía `public.list_managed_users()` (requiere `users.manage`).
 
 ### Edge Functions y gestión de usuarios
 
@@ -41,7 +41,7 @@ Toda operación de negocio exige una cuenta activa, el permiso requerido y un ne
 - Autorizar siempre por permiso con `can(user, permission)` (rutas y lógica fuera de React) y `useCan(permission)` (`src/features/auth/permissions.ts`) en componentes, nunca por nombre de rol.
 - Pasar capacidades booleanas derivadas (como `canManageProducts`) a componentes hijos.
 - Usar el tipo `Permission` generado desde Supabase (`src/types/supabase.ts` / `@/types`).
-- El acceso se actualiza vía `public.my_access()` al iniciar sesión, recargar, recuperar foco, renovar sesión y editar la propia cuenta (sin suscripción en tiempo real). Ante un fallo de red en segundo plano, conservar el último estado verificado y delegar la denegación inmediata a PostgreSQL.
+- El acceso se actualiza vía `api.my_access()` al iniciar sesión, recargar, recuperar foco, renovar sesión y editar la propia cuenta (sin suscripción en tiempo real). Ante un fallo de red en segundo plano, conservar el último estado verificado y delegar la denegación inmediata a PostgreSQL.
 
 ## Cómo extender permisos o roles
 

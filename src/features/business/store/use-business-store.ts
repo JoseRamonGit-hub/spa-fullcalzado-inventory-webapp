@@ -1,13 +1,14 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { Business, User } from "@/types";
+import type { User } from "@/types";
 
 type BusinessState = {
+  businessIds: readonly string[];
   userId: string | null;
   activeBusinessId: string | null;
   selectedBusinessByUser: Record<string, string>;
   syncBusinessContext: (user: User, businessIds: readonly string[]) => void;
-  setActiveBusiness: (businessId: string, businesses: readonly Business[]) => boolean;
+  setActiveBusiness: (businessId: string) => boolean;
   clear: () => void;
 };
 
@@ -28,6 +29,7 @@ function resolvePreferredBusiness(user: User, businessIds: readonly string[], pe
 export const useBusinessStore = create<BusinessState>()(
   persist(
     (set, get) => ({
+      businessIds: [],
       userId: null,
       activeBusinessId: null,
       selectedBusinessByUser: {},
@@ -40,7 +42,12 @@ export const useBusinessStore = create<BusinessState>()(
         const selectionChanged =
           activeBusinessId !== null ? selectedBusinessByUser[user.id] !== activeBusinessId : hasPersistedSelection;
 
-        if (current.userId === user.id && current.activeBusinessId === activeBusinessId && !selectionChanged) {
+        if (
+          current.userId === user.id &&
+          current.activeBusinessId === activeBusinessId &&
+          current.businessIds === businessIds &&
+          !selectionChanged
+        ) {
           return;
         }
 
@@ -51,15 +58,16 @@ export const useBusinessStore = create<BusinessState>()(
             : Object.fromEntries(Object.entries(selectedBusinessByUser).filter(([id]) => id !== user.id));
 
         set({
+          businessIds,
           userId: user.id,
           activeBusinessId,
           selectedBusinessByUser: nextSelectedBusinessByUser,
         });
       },
 
-      setActiveBusiness: (businessId, businesses) => {
-        const { userId, selectedBusinessByUser } = get();
-        if (!userId || !businesses.some((business) => business.id === businessId)) {
+      setActiveBusiness: (businessId) => {
+        const { userId, businessIds, selectedBusinessByUser } = get();
+        if (!userId || !businessIds.includes(businessId)) {
           return false;
         }
 
@@ -70,7 +78,7 @@ export const useBusinessStore = create<BusinessState>()(
         return true;
       },
 
-      clear: () => set({ userId: null, activeBusinessId: null }),
+      clear: () => set({ businessIds: [], userId: null, activeBusinessId: null }),
     }),
     {
       name: "business-selection",
@@ -80,12 +88,3 @@ export const useBusinessStore = create<BusinessState>()(
     },
   ),
 );
-
-export function requireActiveBusinessId() {
-  const businessId = useBusinessStore.getState().activeBusinessId;
-  if (!businessId) {
-    throw new Error("No hay un negocio activo.");
-  }
-
-  return businessId;
-}

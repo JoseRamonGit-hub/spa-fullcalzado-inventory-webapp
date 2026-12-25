@@ -21,5 +21,8 @@ export function useBusinessDocumentTitle() {
       Object.entries(MODULE_TITLES).find(([route]) => pathname.startsWith(route))?.[1] ?? "Inventario";
 
     document.title = business ? `${moduleTitle} · ${business.name}` : moduleTitle;
+    return () => {
+      document.title = "Full Calzado";
+    };
   }, [business, pathname]);
 }

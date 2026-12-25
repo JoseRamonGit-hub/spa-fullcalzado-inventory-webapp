@@ -82,6 +82,20 @@ describe("useLogin", () => {
     expect(mockNavigate).toHaveBeenCalledWith({ to: "/dashboard" });
   });
 
+  it("no restaura el perfil si se cierra la sesión mientras termina el inicio de sesión", async () => {
+    mockLogin.mockImplementationOnce(async () => {
+      useAuthStore.getState().clearAuth();
+      return { success: true, user: fakeUser };
+    });
+    const { result } = renderHook(() => useLogin(), { wrapper: createWrapper() });
+    await act(async () => {
+      await result.current.mutateAsync({ email: fakeUser.email, password: "pass123" });
+    });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(businessesService.getAccessible).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it("con redirect seguro: vuelve a la ruta original y recuerda el correo", async () => {
     mockLogin.mockResolvedValueOnce({ success: true, user: fakeUser });
 

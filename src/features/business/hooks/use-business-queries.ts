@@ -16,9 +16,11 @@ export const accessibleBusinessesQueryOptions = (userId: string | null) =>
   });
 
 export function useBusinesses() {
-  const userId = useAuthStore((state) => state.user?.id);
-
-  return useQuery(accessibleBusinessesQueryOptions(userId ?? null));
+  const user = useAuthStore((state) => state.user);
+  return useQuery({
+    ...accessibleBusinessesQueryOptions(user?.id ?? null),
+    select: (businesses) => businesses.filter((business) => user?.businessIds.includes(business.id)),
+  });
 }
 
 export function useActiveBusiness() {

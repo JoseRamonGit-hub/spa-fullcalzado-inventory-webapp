@@ -8,19 +8,21 @@ import { queryClient } from "@/lib/query-client";
 export const Route = createFileRoute("/_app")({
   beforeLoad: ({ location }) => {
     const user = useAuthStore.getState().user;
-    if (!user || !can(user, "operations.use")) {
+    if (!user) {
       throw redirect({
         to: "/login",
         search: location.pathname === "/dashboard" ? {} : { redirect: location.href },
       });
     }
 
-    const businessesQuery = accessibleBusinessesQueryOptions(user.id);
-    const cachedBusinesses = queryClient.getQueryData(businessesQuery.queryKey);
-    const accessibleBusinessIds = cachedBusinesses ? cachedBusinesses.map((business) => business.id) : user.businessIds;
+    if (!can(user, "operations.use")) {
+      useBusinessStore.getState().clear();
+      if (location.pathname !== "/dashboard") throw redirect({ to: "/dashboard" });
+      return;
+    }
 
-    useBusinessStore.getState().syncBusinessContext(user, accessibleBusinessIds);
-    void queryClient.prefetchQuery(businessesQuery);
+    useBusinessStore.getState().syncBusinessContext(user, user.businessIds);
+    void queryClient.prefetchQuery(accessibleBusinessesQueryOptions(user.id));
 
     const activeBusinessId = useBusinessStore.getState().activeBusinessId;
     if (activeBusinessId) {

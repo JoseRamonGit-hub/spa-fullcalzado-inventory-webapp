@@ -53,7 +53,12 @@ export function useSubmitReturn({
 
     const label = returnType === "exchange" ? "cambio" : "devolución";
 
-    const returnPromise = createReturnMutation.mutateAsync(payload);
+    const returnPromise = createReturnMutation.mutateAsync(payload, {
+      onSuccess: () => {
+        clearAll();
+        onSuccess();
+      },
+    });
 
     toast.promise(returnPromise, {
       loading: `Registrando ${label}...`,
@@ -63,8 +68,6 @@ export function useSubmitReturn({
     });
 
     await returnPromise;
-    clearAll();
-    onSuccess();
   };
 
   return { submitReturn, isSubmissionPending };

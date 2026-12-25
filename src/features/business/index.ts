@@ -5,5 +5,6 @@ export { BusinessTransitionOverlay } from "./components/business-transition-over
 export { useBusinessDocumentTitle } from "./hooks/use-business-document-title";
 export { accessibleBusinessesQueryOptions, businessKeys, useBusinesses } from "./hooks/use-business-queries";
 export { useBusinessStore } from "./store/use-business-store";
-export { activeBusinessMutationOptions } from "./utils/active-business-mutation";
+export { useBusinessMutation } from "./hooks/use-business-mutation";
+export { useBusinessTransitionStore } from "./store/use-business-transition-store";
 export { getBusinessDotStyle, getBusinessTheme } from "./utils/business-theme";

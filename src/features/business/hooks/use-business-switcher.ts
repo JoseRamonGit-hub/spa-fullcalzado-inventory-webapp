@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useBusinesses } from "@/features/business/hooks/use-business-queries";
 import { useBusinessStore } from "@/features/business/store/use-business-store";
@@ -8,7 +7,6 @@ import { useModalStore } from "@/components/modals/store/use-modal-store";
 
 export function useBusinessSwitcher() {
   const [open, setOpen] = useState(false);
-  const queryClient = useQueryClient();
   const activeBusinessId = useBusinessStore((state) => state.activeBusinessId);
   const isTransitioning = useBusinessTransitionStore((state) => state.targetBusinessId !== null);
   const businessesQuery = useBusinesses();
@@ -22,10 +20,7 @@ export function useBusinessSwitcher() {
       return false;
     }
 
-    if (queryClient.isMutating() > 0 || isTransitioning) {
-      toast.warning("Espera a que termine la operación actual antes de cambiar de negocio.");
-      return false;
-    }
+    if (isTransitioning) return false;
 
     const selectedBusiness = businesses.find((business) => business.id === businessId);
     if (!selectedBusiness) {
@@ -33,15 +28,12 @@ export function useBusinessSwitcher() {
       return false;
     }
 
-    const modalStore = useModalStore.getState();
-    modalStore.setInModalOpen(false);
-    modalStore.setOutModalOpen(false);
-    modalStore.setReturnModalOpen(false);
+    useModalStore.setState(useModalStore.getInitialState());
 
     const transitionStore = useBusinessTransitionStore.getState();
     transitionStore.startTransition(selectedBusiness.id, selectedBusiness.name);
 
-    if (!useBusinessStore.getState().setActiveBusiness(selectedBusiness.id, businesses)) {
+    if (!useBusinessStore.getState().setActiveBusiness(selectedBusiness.id)) {
       transitionStore.finishTransition();
       toast.error("No tienes acceso al negocio seleccionado.");
       return false;

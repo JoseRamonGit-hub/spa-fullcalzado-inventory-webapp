@@ -29,16 +29,24 @@ export function useSubmitSale({
     const hasNoLines = pendingSaleLines.length === 0;
     if (!currentUser || hasNoLines) return;
 
-    const salePromise = createSaleMutation.mutateAsync({
-      p_items: pendingSaleLines.map((saleLine) => ({
-        product_id: saleLine.productId,
-        quantity: saleLine.quantity,
-        price_usd: saleLine.priceUsd,
-        price_ves: saleLine.priceVes,
-      })),
-      p_exchange_rate: currentExchangeRate,
-      ...(casheaOrder && { p_cashea: casheaOrder }),
-    });
+    const salePromise = createSaleMutation.mutateAsync(
+      {
+        p_items: pendingSaleLines.map((saleLine) => ({
+          product_id: saleLine.productId,
+          quantity: saleLine.quantity,
+          price_usd: saleLine.priceUsd,
+          price_ves: saleLine.priceVes,
+        })),
+        p_exchange_rate: currentExchangeRate,
+        ...(casheaOrder && { p_cashea: casheaOrder }),
+      },
+      {
+        onSuccess: () => {
+          clearPendingSaleLines();
+          onSuccess();
+        },
+      },
+    );
 
     const lineCount = pendingSaleLines.length;
     const lineLabel = lineCount === 1 ? "1 producto" : `${lineCount} productos`;
@@ -52,8 +60,6 @@ export function useSubmitSale({
     });
 
     await salePromise;
-    clearPendingSaleLines();
-    onSuccess();
   };
 
   return { submitSale, isSubmissionPending };

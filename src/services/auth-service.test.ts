@@ -36,13 +36,13 @@ describe("Auth Service", () => {
     vi.clearAllMocks();
   });
 
-  it("solo admite el perfil activo del usuario solicitado con acceso operativo", async () => {
+  it("conserva solo el perfil propio activo incluso sin negocios ni permisos", async () => {
     mockProfileQuery(fakeUser);
     expect(await authService.getProfile("another-id")).toBeNull();
     mockProfileQuery({ ...fakeUser, is_active: false });
     expect(await authService.getProfile(fakeUser.id)).toBeNull();
     mockProfileQuery({ ...fakeUser, permissions: [] });
-    expect(await authService.getProfile(fakeUser.id)).toBeNull();
+    expect(await authService.getProfile(fakeUser.id)).toEqual({ ...fakeUser, permissions: [] });
     expect(mockRpc).toHaveBeenCalledWith("my_access");
   });
 

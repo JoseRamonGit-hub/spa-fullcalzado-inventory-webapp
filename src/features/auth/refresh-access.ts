@@ -1,6 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { useModalStore } from "@/components/modals/store/use-modal-store";
-import { useBusinessStore } from "@/features/business";
+import { useBusinessStore, useBusinessTransitionStore } from "@/features/business";
 import { queryClient } from "@/lib/query-client";
 import { authService } from "@/services/auth-service";
 import { useAuthStore } from "./store/use-auth-store";
@@ -9,6 +9,7 @@ let latestRequest = 0;
 let bootstrap: Promise<void> | undefined;
 
 function clearScopedData() {
+  useBusinessTransitionStore.getState().finishTransition();
   useModalStore.setState(useModalStore.getInitialState());
   queryClient.clear();
 }

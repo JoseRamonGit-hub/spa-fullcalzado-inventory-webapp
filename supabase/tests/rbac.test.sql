@@ -1,5 +1,5 @@
 begin;
-select plan(22);
+select plan(27);
 
 select ok(not has_function_privilege('anon', 'public.my_access()', 'execute'), 'Anonymous sessions cannot resolve access');
 select ok(not has_function_privilege('anon', 'public.list_managed_users()', 'execute'), 'Anonymous sessions cannot list profiles');
@@ -15,6 +15,15 @@ select is((select permissions from public.my_access()), array['operations.use']:
 select is((select business_ids from public.my_access()), array['10000000-0000-0000-0000-000000000001']::uuid[], 'Employee scope matches assignment');
 select is((select count(*) from public.list_managed_users()), 0::bigint, 'Management RPC denies employees');
 select ok(exists(select 1 from public.transactions t join public.users u on u.id=t.user_id where u.fullname is not null), 'Historical operator names remain available');
+
+reset role;
+delete from public.user_business_access where user_id = auth.uid();
+set local role authenticated;
+select is((select permissions from public.my_access()), '{}'::public.app_permission[], 'No effective grants without an active business');
+select is_empty('select id from public.users', 'No attribution directory without operational access');
+select is((select (profile).id from api.my_access()), auth.uid(), 'The caller keeps their own profile');
+select is_empty('select id from api.accessible_businesses()', 'A default business grants no access');
+select ok(not has_function_privilege('anon', 'api.my_access()', 'execute'), 'Anonymous sessions cannot read identity');
 
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 select is((select permissions from public.my_access()), array[

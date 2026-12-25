@@ -18,6 +18,7 @@ vi.mock("@/lib/supabase", () => ({
         })),
       })),
     })),
+    schema: vi.fn().mockReturnThis(),
     rpc: vi.fn(),
     functions: {
       invoke: vi.fn(),

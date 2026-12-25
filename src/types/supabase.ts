@@ -41,6 +41,16 @@ export type Database = {
       };
     };
     Functions: {
+      accessible_businesses: {
+        Args: never;
+        Returns: Database["public"]["Tables"]["businesses"]["Row"][];
+        SetofOptions: {
+          from: "*";
+          to: "businesses";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
       adjust_product_stock: {
         Args: {
           p_business_id: string;
@@ -163,6 +173,14 @@ export type Database = {
           stagnant_since: string;
           stock: number;
           updated_at: string;
+        }[];
+      };
+      my_access: {
+        Args: never;
+        Returns: {
+          business_ids: string[];
+          permissions: Database["public"]["Enums"]["app_permission"][];
+          profile: Database["public"]["Tables"]["users"]["Row"];
         }[];
       };
       set_product_active: {
