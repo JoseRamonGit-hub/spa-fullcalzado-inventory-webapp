@@ -4,7 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { stockAlertCriteria } from "@/features/inventory";
+import { StockAlertCriteria, stockAlertCriteria } from "@/features/inventory";
 import type { ProductStockAlertType } from "@/types";
 import { useDashboardProductStockAlerts } from "../hooks/use-dashboard-metrics";
 import { ProductStockAlertsTable } from "./product-stock-alerts-table";
@@ -46,8 +46,15 @@ function ProductStockAlertCard({ type }: { type: ProductStockAlertType }) {
   return (
     <Card className="min-h-0 min-w-0 gap-0 py-0">
       <CardHeader className="gap-1 px-4 py-3">
-        <CardTitle className="font-heading text-sm">{copy.title}</CardTitle>
-        <CardDescription className="text-xs">{stockAlertCriteria[type].definition}</CardDescription>
+        <CardTitle className="font-heading flex items-center gap-1 text-sm">
+          {copy.title}
+          {type === "stagnant" && <StockAlertCriteria status={type} />}
+        </CardTitle>
+        <CardDescription className="text-xs">
+          {type === "stagnant"
+            ? "Con existencias y al menos 30 días completos sin salida comercial."
+            : stockAlertCriteria[type].definition}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex min-h-0 w-full min-w-0 flex-1 p-0">
         {query.isError ? (

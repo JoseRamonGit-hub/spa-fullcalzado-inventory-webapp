@@ -41,13 +41,21 @@ beforeEach(() => {
   });
 });
 
-it.each([undefined, "low_stock"] as const)("incluye códigos de páginas posteriores con filtro %s", async (status) => {
-  const products = await productsService.getAll("estilos", undefined, status);
-  expect(products).toHaveLength(rows.length);
-  expect(products[1016].code).toBe("JORDAN");
-  const order = status ? "alert_rank.asc" : "created_at.desc,id.desc";
-  expect(new URL(String(request.mock.lastCall?.[0])).searchParams.get("order")).toBe(order);
-});
+it.each([undefined, "low_stock", "stagnant"] as const)(
+  "incluye códigos de páginas posteriores con filtro %s",
+  async (status) => {
+    const products = await productsService.getAll("estilos", undefined, status);
+    expect(products).toHaveLength(rows.length);
+    expect(products[1016].code).toBe("JORDAN");
+    if (status) {
+      const [, init] = request.mock.lastCall!;
+      expect(new Headers(init?.headers).get("Content-Profile")).toBe("api");
+      expect(JSON.parse(String(init?.body))).toEqual({ p_business_id: "estilos", p_alert_type: status });
+    }
+    const order = status ? "alert_rank.asc" : "created_at.desc,id.desc";
+    expect(new URL(String(request.mock.lastCall?.[0])).searchParams.get("order")).toBe(order);
+  },
+);
 
 it("carga el catálogo completo de Entrada con desempate estable y solo los campos del selector", async () => {
   const products = await productsService.getEntryProducts("estilos");

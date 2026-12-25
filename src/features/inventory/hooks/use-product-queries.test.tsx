@@ -6,70 +6,87 @@ import { dashboardMetricsQueryOptions, dashboardProductStockAlertsQueryOptions }
 import { useAdjustProductStock } from "./use-product-mutations";
 import { useProductDetail, useProducts } from "./use-product-queries";
 import { useProductSearch } from "./use-product-search";
-
-const request = vi.hoisted(() => vi.fn<typeof fetch>());
-vi.mock("@/lib/supabase", async () => {
-  const { createClient } = await import("@supabase/supabase-js");
-  return {
-    supabase: createClient("https://inventory.test", "test", {
-      global: { fetch: request },
-      auth: { persistSession: false, autoRefreshToken: false },
-    }),
-  };
-});
+import { productsService } from "@/services/products-service";
+import { dashboardService } from "@/services/dashboard-service";
+import type { InventoryProduct } from "@/types";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   act(() => useBusinessStore.getState().clear());
 });
 
 it("reconcilia filtros paginados, ficha y Dashboard tras agotar un producto solo en su Negocio", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const page = Array.from({ length: 1000 }, (_, index) => ({
-    product_id: String(index),
-    code: String(index),
-    description: "Bota",
-    stock: 1,
+  const target: InventoryProduct = {
+    business_id: "centro",
+    id: "target",
+    code: "FC-101",
+    description: "Sandalia",
+    stock: 4,
     active: true,
+    price_usd: 10,
+    created_at: null,
+    updated_at: null,
+    stagnantDays: 30,
+    stagnantSince: "2026-10-01",
+  };
+  const page = Array.from({ length: 1000 }, (_, index) => ({
+    ...target,
+    id: String(index),
+    code: String(index),
+    stock: 1,
+    description: "Bota",
   }));
+  const other = { ...target, business_id: "norte", stock: 2 };
+  const exhausted = { ...target, stock: 0 };
   let adjusted = false;
-  request.mockImplementation(async (input, init) => {
-    const url = new URL(String(input));
-    const { p_business_id: business, p_alert_type: type, p_limit: limit } = JSON.parse(String(init?.body));
-    const local = business === "centro";
-    const stock = local ? (adjusted ? 0 : 4) : 2;
-    const product = {
-      business_id: business,
-      code: "FC-101",
-      description: "Sandalia",
-      active: true,
-      stock,
-      stagnant_days: 30,
-      stagnant_since: "2026-10-01",
+  vi.spyOn(productsService, "adjustStock").mockImplementation(async () => {
+    adjusted = true;
+    return {
+      business_id: "centro",
+      product_id: "target",
+      stock_before: 4,
+      stock_after: 0,
+      quantity: -4,
+      reason: "Conteo físico",
+      user_id: "user",
+      movement_id: "count",
+      created_at: "2026-11-01T12:00:00Z",
     };
-    if (url.pathname.endsWith("/get_dashboard_daily_metrics"))
-      return Response.json({ low_stock_products: local ? (adjusted ? 1001 : 1000) : 1 });
-    if (new Headers(init?.headers).get("Content-Profile") !== "api") return new Response(null, { status: 403 });
-    if (url.pathname.endsWith("/adjust_product_stock")) {
-      adjusted = true;
-      return Response.json({ stock_after: 0 });
-    }
-    if (url.pathname.endsWith("/get_product_stock_status")) {
-      return Response.json([
-        {
-          ...product,
-          id: "target",
-          is_low_stock: !local || adjusted,
-          is_stagnant: stock > 0,
-          has_commercial_exit: true,
-        },
-      ]);
-    }
-    const rows = local ? [...page] : [];
-    const target = { ...product, product_id: "target" };
-    if (type === "low_stock" && (!local || adjusted)) rows.unshift(target);
-    if (type === "stagnant" && stock > 0) rows.push(target);
-    const offset = Number(url.searchParams.get("offset"));
-    return Response.json(rows.slice(offset, offset + (limit ?? 1000)));
+  });
+  vi.spyOn(productsService, "getAll").mockImplementation(async (business, _range, status) => {
+    if (business === "norte") return [other];
+    if (status === "low_stock") return adjusted ? [exhausted, ...page] : page;
+    return adjusted ? page : [...page, target];
+  });
+  vi.spyOn(productsService, "getDetail").mockImplementation(async (business) => ({
+    product: business === "norte" ? other : adjusted ? exhausted : target,
+    isLowStock: business === "norte" || adjusted,
+    isStagnant: business === "norte" || !adjusted,
+    stagnantDays: 30,
+    stagnantSince: "2026-10-01",
+    hasCommercialExit: true,
+    lastSaleAt: null,
+  }));
+  vi.spyOn(dashboardService, "getDailyMetrics").mockImplementation(async (business) => ({
+    low_stock_products: business === "norte" ? 1 : adjusted ? 1001 : 1000,
+    dashboard_date: "2026-11-01",
+    total_billed_usd: 0,
+    total_produced_usd: 0,
+    returns_credit_usd: 0,
+    billed_operations: 0,
+    units_sold: 0,
+    stock_units: 0,
+    products_in_stock: 0,
+    exchange_rate: null,
+    exchange_rate_source: null,
+    exchange_rate_updated_at: null,
+  }));
+  vi.spyOn(dashboardService, "getProductStockAlerts").mockImplementation(async (business, type) => {
+    const hasTarget = type === "low_stock" ? adjusted : !adjusted;
+    const first = type === "low_stock" ? exhausted : target;
+    const products = business === "norte" ? [other] : hasTarget ? [first, ...page.slice(0, 4)] : page.slice(0, 5);
+    return products.map((product, index) => ({ ...product, productId: product.id, rank: index + 1, type }));
   });
 
   useBusinessStore.setState({ activeBusinessId: "centro" });
@@ -82,6 +99,7 @@ it("reconcilia filtros paginados, ficha y Dashboard tras agotar un producto solo
       const detail = useProductDetail("target");
       const metrics = useQuery(dashboardMetricsQueryOptions(business));
       const priorities = useQuery(dashboardProductStockAlertsQueryOptions(business, "low_stock"));
+      const stagnantPriorities = useQuery(dashboardProductStockAlertsQueryOptions(business, "stagnant"));
       const adjustment = useAdjustProductStock();
       return {
         low: low.data,
@@ -90,6 +108,7 @@ it("reconcilia filtros paginados, ficha y Dashboard tras agotar un producto solo
         detail: detail.data,
         total: metrics.data?.low_stock_products,
         priorities: priorities.data,
+        stagnantPriorities: stagnantPriorities.data,
         adjustment,
       };
     },
@@ -103,6 +122,7 @@ it("reconcilia filtros paginados, ficha y Dashboard tras agotar un producto solo
     expect(result.current.stagnant).toHaveLength(1001);
     expect(result.current.total).toBe(1000);
     expect(result.current.priorities).toHaveLength(5);
+    expect(result.current.stagnantPriorities?.[0]).toMatchObject({ productId: "target", stagnantDays: 30 });
     expect(result.current.detail).toMatchObject({ isStagnant: true, stagnantDays: 30 });
   });
 
@@ -122,6 +142,7 @@ it("reconcilia filtros paginados, ficha y Dashboard tras agotar un producto solo
     expect(result.current.low).toHaveLength(1001);
     expect(result.current.total).toBe(1001);
     expect(result.current.priorities?.[0]).toMatchObject({ productId: "target", stock: 0 });
+    expect(result.current.stagnantPriorities?.map((item) => item.productId)).not.toContain("target");
     expect(result.current.low?.[0]).toMatchObject({ id: "target", stock: 0 });
     expect(result.current.detail).toMatchObject({ isStagnant: false, isLowStock: true, product: { stock: 0 } });
   });
@@ -132,6 +153,7 @@ it("reconcilia filtros paginados, ficha y Dashboard tras agotar un producto solo
     expect(result.current.low).toHaveLength(1);
     expect(result.current.stagnant).toHaveLength(1);
     expect(result.current.priorities).toHaveLength(1);
+    expect(result.current.stagnantPriorities).toHaveLength(1);
     expect(result.current.detail).toMatchObject({ isStagnant: true, product: { business_id: "norte", stock: 2 } });
   });
 });

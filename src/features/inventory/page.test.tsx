@@ -11,6 +11,7 @@ let isMobile = false;
 let inventoryStatus: "low_stock" | "stagnant" | undefined;
 let inventoryFrom: string | undefined;
 let inventoryTo: string | undefined;
+let inventoryRows: InventoryProduct[];
 let productsQueryError = false;
 let productsQueryHasStaleData = false;
 let productsQueryLoading = false;
@@ -38,7 +39,7 @@ vi.mock("@/hooks/use-mobile", () => ({
 
 vi.mock("./hooks/use-product-queries", () => ({
   useProducts: () => ({
-    data: productsQueryLoading || (productsQueryError && !productsQueryHasStaleData) ? undefined : [product],
+    data: productsQueryLoading || (productsQueryError && !productsQueryHasStaleData) ? undefined : inventoryRows,
     isLoading: productsQueryLoading,
     isError: productsQueryError,
     isFetching: false,
@@ -112,6 +113,7 @@ describe("InventoryPage product navigation", () => {
     inventoryStatus = undefined;
     inventoryFrom = undefined;
     inventoryTo = undefined;
+    inventoryRows = [product];
     productsQueryError = false;
     productsQueryHasStaleData = false;
     productsQueryLoading = false;
@@ -120,6 +122,35 @@ describe("InventoryPage product navigation", () => {
 
   afterEach(() => {
     act(() => useAuthStore.getState().clearAuth());
+  });
+
+  it("permite consultar ambos criterios antes de filtrar en móvil", () => {
+    isMobile = true;
+    render(<InventoryPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Ver criterios de alertas" }));
+    expect(screen.getByText(/activos con 0 a 3 unidades/)).toBeInTheDocument();
+    expect(screen.getByText(/30 días completos/)).toBeInTheDocument();
+  });
+
+  it("recalcula el total y conserva la búsqueda al salir un estancado de otra página", () => {
+    inventoryStatus = "stagnant";
+    const others = Array.from({ length: 100 }, (_, index) => ({
+      ...product,
+      id: String(index),
+      code: `OT-${index}`,
+      description: "Bota",
+    }));
+    inventoryRows = [...others, product];
+    const { rerender } = render(<InventoryPage />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar productos por código o descripción" }), {
+      target: { value: product.code },
+    });
+    expect(screen.getByText("1 coincidencia de 101 productos por revisar")).toBeInTheDocument();
+    expect(screen.getByText("40 días")).toBeInTheDocument();
+    inventoryRows = others;
+    rerender(<InventoryPage />);
+    expect(screen.getByText("0 coincidencias de 100 productos por revisar")).toBeInTheDocument();
+    expect(screen.queryByText(product.description)).not.toBeInTheDocument();
   });
 
   it("tolera espacios y diferencias de acentuación en la búsqueda", () => {

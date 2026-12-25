@@ -5,8 +5,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { useExchangeRate } from "@/features/exchange-rates";
 import { cn } from "@/lib/utils";
 import type { ProductDetail } from "@/types";
-import { formatCalendarDateString, formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
-import { formatProductStagnantDays, StockAlertCriteria, stockAlertCriteria } from "@/features/inventory";
+import { formatDateTime, formatCalendarDateString, formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import {
+  formatProductStagnantDays,
+  StockAlertCriteria,
+  stockAlertCriteria,
+  stockQuantityClass,
+} from "@/features/inventory";
 import type { StockPoint } from "../product-detail-presentation";
 import { ProductStockChart } from "./product-stock-chart";
 
@@ -70,6 +75,9 @@ export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoa
             {isLowStock && <Badge variant="warning">{stockAlertCriteria.low_stock.title}</Badge>}
             {isStagnant && <Badge variant="warning">{stockAlertCriteria.stagnant.title}</Badge>}
             <StockAlertCriteria />
+            <span className="text-muted-foreground tabular-value">
+              {detail.lastSaleAt ? `Última venta · ${formatDateTime(detail.lastSaleAt)}` : "Sin ventas"}
+            </span>
           </div>
         </div>
         {actions}
@@ -80,10 +88,7 @@ export function ProductSummary({ detail, exchangeRate, stockPoints, isHistoryLoa
           <Metric
             label="Stock actual"
             value={product.stock}
-            valueClassName={cn(
-              "tabular-value",
-              outOfStock ? "text-destructive" : isLowStock && "text-warning-foreground dark:text-warning",
-            )}
+            valueClassName={cn("tabular-value", stockQuantityClass(product))}
             hint={outOfStock && <Badge variant="destructive">Agotado</Badge>}
           />
 

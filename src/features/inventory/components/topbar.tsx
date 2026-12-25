@@ -1,4 +1,5 @@
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { StockAlertCriteria } from "./stock-alert-criteria";
 import { Search } from "lucide-react";
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import { filterControlTextClassName, filterStateClassName } from "@/components/ui/filter-control";
@@ -52,21 +53,24 @@ export function Topbar({
       </div>
 
       <div className="grid w-full shrink-0 grid-cols-2 gap-1.5 md:flex md:w-auto">
-        <NativeSelect
-          ref={stockStatusRef}
-          size="sm"
-          value={stockStatus ?? ""}
-          onChange={(event) =>
-            onStockStatusChange((event.target.value || undefined) as ProductStockAlertType | undefined)
-          }
-          aria-label="Estado de inventario"
-          wrapperClassName="min-w-0 w-full md:w-36"
-          className={cn(filterControlTextClassName, filterStateClassName(Boolean(stockStatus)))}
-        >
-          <NativeSelectOption value="">Todos</NativeSelectOption>
-          <NativeSelectOption value="low_stock">Stock bajo</NativeSelectOption>
-          <NativeSelectOption value="stagnant">Estancado</NativeSelectOption>
-        </NativeSelect>
+        <div className="flex min-w-0 items-center gap-1">
+          <NativeSelect
+            ref={stockStatusRef}
+            size="sm"
+            value={stockStatus ?? ""}
+            onChange={(event) =>
+              onStockStatusChange((event.target.value || undefined) as ProductStockAlertType | undefined)
+            }
+            aria-label="Estado de inventario"
+            wrapperClassName="min-w-0 w-full md:w-36"
+            className={cn(filterControlTextClassName, filterStateClassName(Boolean(stockStatus)))}
+          >
+            <NativeSelectOption value="">Todos</NativeSelectOption>
+            <NativeSelectOption value="low_stock">Stock bajo</NativeSelectOption>
+            <NativeSelectOption value="stagnant">Estancado</NativeSelectOption>
+          </NativeSelect>
+          <StockAlertCriteria status={stockStatus} />
+        </div>
         <DateRangeFilter
           title="Rango de fecha de creación"
           from={from}

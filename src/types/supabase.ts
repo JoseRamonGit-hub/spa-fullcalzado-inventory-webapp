@@ -168,6 +168,7 @@ export type Database = {
           id: string;
           is_low_stock: boolean;
           is_stagnant: boolean;
+          last_sale_at: string;
           price_usd: number;
           stagnant_days: number;
           stagnant_since: string;

@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import { RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { StockAlertCriteria } from "./stock-alert-criteria";
 import { stockAlertCriteria } from "../stock-alerts";
 import type { ProductStockAlertType } from "@/types";
 import { formatInteger } from "@/utils/formatters";
@@ -66,7 +65,6 @@ export function InventoryAlertContext({
           <span className="text-warning-foreground/75 text-[11px] leading-tight">
             Orden de revisión: <span className="text-warning-foreground font-medium">{orderLabel}</span>
           </span>
-          <StockAlertCriteria status={status} />
         </div>
       </div>
 

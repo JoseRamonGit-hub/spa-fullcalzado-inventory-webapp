@@ -84,11 +84,13 @@ export const productsService = {
     if (error) throw toServiceError(error);
     if (!data) return null;
 
-    const { stagnant_since, stagnant_days, has_commercial_exit, is_low_stock, is_stagnant, ...product } = data;
+    const { stagnant_since, stagnant_days, has_commercial_exit, is_low_stock, is_stagnant, last_sale_at, ...product } =
+      data;
     return {
       product,
       stagnantSince: stagnant_since,
       stagnantDays: stagnant_days,
+      lastSaleAt: last_sale_at,
       hasCommercialExit: has_commercial_exit,
       isLowStock: is_low_stock,
       isStagnant: is_stagnant,

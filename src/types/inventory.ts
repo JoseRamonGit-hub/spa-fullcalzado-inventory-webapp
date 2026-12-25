@@ -63,6 +63,7 @@ export type InventoryMovementWithRelations = InventoryMovement & {
 
 export type ProductDetail = {
   product: Product;
+  lastSaleAt: string | null;
   hasCommercialExit: boolean;
   isLowStock: boolean;
   isStagnant: boolean;

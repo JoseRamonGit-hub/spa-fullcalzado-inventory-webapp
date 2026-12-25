@@ -37,7 +37,7 @@ select results_eq(
 
 select results_eq(
   $$select s.alert_type, s.stock, s.stagnant_days from adjustment a cross join lateral
-    public.get_product_stock_alerts(a.business_id, null, 10000) s
+    api.get_product_stock_alerts(a.business_id, null) s
     where s.product_id = a.product_id and s.business_id = a.business_id order by s.alert_type$$,
   $$values ('low_stock', 3, null::integer), ('stagnant', 3, 34)$$,
   'El ajuste activa Stock bajo sin reiniciar el plazo de Producto estancado');
@@ -99,6 +99,12 @@ select ok((select count(distinct m.created_at) = 4
   from adjustment a join public.inventory_movements m
     on m.business_id = a.business_id and m.product_id = a.product_id
   where m.type in ('edit', 'exit')), 'Los Movimientos tienen instantes distintos y hora local coherente');
+
+select results_eq(
+  $$select s.stock, s.is_low_stock, s.is_stagnant, s.stagnant_days, s.last_sale_at is not null
+    from adjustment a cross join lateral api.get_product_stock_status(a.business_id, a.product_id) s$$,
+  $$values (4, false, false, 0, true)$$,
+  'La Venta reinicia el plazo y al quedar cuatro unidades la ficha no muestra alertas');
 
 reset role;
 update public.users set is_active = false where id = auth.uid();

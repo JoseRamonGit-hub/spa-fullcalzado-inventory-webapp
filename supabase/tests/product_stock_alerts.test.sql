@@ -214,6 +214,20 @@ select results_eq(
   $$select count(*)::int from api.get_product_stock_alerts('10000000-0000-0000-0000-000000000001', 'low_stock')$$,
   'El total del Dashboard corresponde al filtro completo del Negocio');
 
+select api.adjust_product_stock('10000000-0000-0000-0000-000000000001', gen_random_uuid(),
+  '40000000-0000-0000-0000-000000000014', 6, 0, 'Conteo sin existencias');
+select results_eq(
+  $$select alert_type from api.get_product_stock_alerts('10000000-0000-0000-0000-000000000001', null)
+    where code = 'ST-D'$$,
+  $$values ('low_stock'::text)$$, 'Agotar un estancado activo lo deja solo en Stock bajo');
+
+select api.adjust_product_stock('10000000-0000-0000-0000-000000000001', gen_random_uuid(),
+  '40000000-0000-0000-0000-000000000014', 0, 3, 'Segundo conteo');
+select results_eq(
+  $$select is_low_stock, is_stagnant, stagnant_days from api.get_product_stock_status(
+    '10000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000014')$$,
+  $$values (true, true, 30)$$, 'Recuperar tres unidades restaura el plazo de la última Venta');
+
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000004', true);
 
 select throws_ok(

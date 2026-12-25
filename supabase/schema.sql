@@ -210,19 +210,30 @@ CREATE OR REPLACE FUNCTION "api"."get_product_stock_alerts"("p_business_id" "uui
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select * from private.get_product_stock_alerts(p_business_id, p_alert_type, p_limit)
+  select * from inventory.get_product_stock_alerts(p_business_id, p_alert_type, p_limit)
 $$;
 
 
 ALTER FUNCTION "api"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer) OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer, "has_commercial_exit" boolean, "is_low_stock" boolean, "is_stagnant" boolean)
+CREATE OR REPLACE FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer, "has_commercial_exit" boolean, "is_low_stock" boolean, "is_stagnant" boolean, "last_sale_at" timestamp with time zone)
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-  select * from inventory.get_product_stock_status(p_business_id, p_product_id, null)
-  where id = p_product_id
+  select s.*, (
+    select m.created_at
+    from public.inventory_movements m
+    where m.business_id = s.business_id and m.product_id = s.id and m.type = 'exit'
+      and m.return_id is null
+      and not exists (
+        select 1 from public.returns r
+        where r.business_id = m.business_id and r.replacement_sale_id = m.sale_id
+      )
+    order by m.created_at desc, m.id desc limit 1
+  )
+  from inventory.get_product_stock_status(p_business_id, p_product_id, null) s
+  where s.id = p_product_id
 $$;
 
 
@@ -800,6 +811,47 @@ $$;
 
 
 ALTER FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 5, "p_anchor_date" "date" DEFAULT NULL::"date") RETURNS TABLE("alert_type" "text", "alert_rank" integer, "product_id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer)
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO ''
+    AS $$
+begin
+  if p_alert_type not in ('low_stock', 'stagnant') then
+    raise exception 'Estado de inventario inválido';
+  end if;
+  if p_limit < 1 then
+    raise exception 'El límite debe ser mayor que cero';
+  end if;
+  if not private.has_business_access(p_business_id) then
+    raise exception 'Negocio inexistente, inactivo o no autorizado';
+  end if;
+
+  if p_alert_type is null or p_alert_type = 'low_stock' then
+    return query
+    select 'low_stock'::text, (row_number() over w)::integer, p.id, p.business_id, p.code::text,
+      p.description::text, p.stock, p.price_usd, p.active, p.created_at, p.updated_at, null::date, null::integer
+    from public.products p
+    where p.business_id = p_business_id and inventory.is_low_stock(p.active, p.stock)
+    window w as (order by p.stock, p.code, p.id)
+    order by p.stock, p.code, p.id limit p_limit;
+  end if;
+
+  if p_alert_type is null or p_alert_type = 'stagnant' then
+    return query
+    select 'stagnant'::text, (row_number() over w)::integer, s.id, s.business_id, s.code,
+      s.description, s.stock, s.price_usd, s.active, s.created_at, s.updated_at, s.stagnant_since, s.stagnant_days
+    from inventory.get_product_stock_status(p_business_id, null, p_anchor_date) s
+    where s.is_stagnant
+    window w as (order by s.stagnant_since, s.code, s.id)
+    order by s.stagnant_since, s.code, s.id limit p_limit;
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "inventory"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid", "p_anchor_date" "date") RETURNS TABLE("id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer, "has_commercial_exit" boolean, "is_low_stock" boolean, "is_stagnant" boolean)
@@ -2306,40 +2358,10 @@ ALTER FUNCTION "private"."get_product_stagnation"("p_business_id" "uuid", "p_pro
 
 
 CREATE OR REPLACE FUNCTION "private"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text" DEFAULT NULL::"text", "p_limit" integer DEFAULT 5, "p_anchor_date" "date" DEFAULT NULL::"date") RETURNS TABLE("alert_type" "text", "alert_rank" integer, "product_id" "uuid", "business_id" "uuid", "code" "text", "description" "text", "stock" integer, "price_usd" numeric, "active" boolean, "created_at" timestamp with time zone, "updated_at" timestamp with time zone, "stagnant_since" "date", "stagnant_days" integer)
-    LANGUAGE "plpgsql" STABLE
+    LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
-begin
-  if p_alert_type not in ('low_stock', 'stagnant') then
-    raise exception 'Estado de inventario inválido';
-  end if;
-  if p_limit < 1 then
-    raise exception 'El límite debe ser mayor que cero';
-  end if;
-  if not private.has_business_access(p_business_id) then
-    raise exception 'Negocio inexistente, inactivo o no autorizado';
-  end if;
-
-  if p_alert_type is null or p_alert_type = 'low_stock' then
-    return query
-    select 'low_stock'::text, (row_number() over w)::integer, p.id, p.business_id, p.code::text,
-      p.description::text, p.stock, p.price_usd, p.active, p.created_at, p.updated_at, null::date, null::integer
-    from public.products p
-    where p.business_id = p_business_id and inventory.is_low_stock(p.active, p.stock)
-    window w as (order by p.stock, p.code, p.id)
-    order by p.stock, p.code, p.id limit p_limit;
-  end if;
-
-  if p_alert_type is null or p_alert_type = 'stagnant' then
-    return query
-    select 'stagnant'::text, (row_number() over w)::integer, s.id, s.business_id, s.code,
-      s.description, s.stock, s.price_usd, s.active, s.created_at, s.updated_at, s.stagnant_since, s.stagnant_days
-    from inventory.get_product_stock_status(p_business_id, null, p_anchor_date) s
-    where s.is_stagnant
-    window w as (order by s.stagnant_since, s.code, s.id)
-    order by s.stagnant_since, s.code, s.id limit p_limit;
-  end if;
-end;
+  select * from inventory.get_product_stock_alerts(p_business_id, p_alert_type, p_limit, p_anchor_date)
 $$;
 
 
@@ -6200,6 +6222,12 @@ GRANT ALL ON FUNCTION "inventory"."get_entry"("p_business_id" "uuid", "p_movemen
 REVOKE ALL ON FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) TO "authenticated";
 GRANT ALL ON FUNCTION "inventory"."get_product_history"("p_business_id" "uuid", "p_product_id" "uuid", "p_start_date" "date", "p_end_date" "date", "p_show_all" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "inventory"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "inventory"."get_product_stock_alerts"("p_business_id" "uuid", "p_alert_type" "text", "p_limit" integer, "p_anchor_date" "date") TO "service_role";
 
 
 

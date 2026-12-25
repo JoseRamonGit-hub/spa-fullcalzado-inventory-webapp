@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Package, ReceiptText, RefreshCw, TriangleAlert } from "lucide-react";
 import { CashStack } from "@/components/icons/cash-stack";
+import { stockAlertCriteria } from "@/features/inventory";
 import { PackageLow } from "@/components/icons/package-low";
 import { Button } from "@/components/ui/button";
 import { BusinessModuleTitle } from "@/features/business";
@@ -98,6 +99,7 @@ export function DashboardPage() {
                 />
                 <DashboardMetricCard
                   title="Stock bajo"
+                  description={stockAlertCriteria.low_stock.definition}
                   value={String(metricsQuery.data.low_stock_products)}
                   icon={PackageLow}
                   emphasis={metricsQuery.data.low_stock_products > 0 ? "warning" : undefined}

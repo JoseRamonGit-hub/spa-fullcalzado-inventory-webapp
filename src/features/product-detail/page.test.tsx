@@ -133,6 +133,7 @@ describe("ProductDetailPage", () => {
     detail = {
       product,
       hasCommercialExit: true,
+      lastSaleAt: "2026-06-28T19:25:00Z",
       isStagnant: true,
       isLowStock: false,
       stagnantSince: "2026-06-29",
@@ -159,6 +160,7 @@ describe("ProductDetailPage", () => {
     expect(screen.getByText("Stock bajo")).toBeInTheDocument();
     expect(screen.getByText("Estancado")).toBeInTheDocument();
     expect(screen.getByText("40 días")).toBeInTheDocument();
+    expect(screen.getByText(/Última venta.*03:25/)).toBeInTheDocument();
     expect(screen.getByText(/Última salida/)).toBeInTheDocument();
 
     detail = { ...detail, product: { ...product, stock: 0 }, isStagnant: false };
@@ -169,7 +171,12 @@ describe("ProductDetailPage", () => {
   });
 
   it("explica el estancamiento de un inactivo sin ventas ni cambios", () => {
-    detail = { ...detail!, product: { ...product, active: false, stock: 1 }, hasCommercialExit: false };
+    detail = {
+      ...detail!,
+      product: { ...product, active: false, stock: 1 },
+      lastSaleAt: null,
+      hasCommercialExit: false,
+    };
     render(<ProductDetailPage />);
     expect(screen.getByText("Estancado")).toBeInTheDocument();
     expect(screen.getByText(/Primera existencia/)).toBeInTheDocument();
