@@ -84,6 +84,10 @@ const replacementSaleRecord: SaleRecord = {
   quantity: 1,
   total_usd: 60,
   total_ves: 6000,
+  products_total_usd: 60,
+  products_total_ves: 6000,
+  surcharge_usd: 0,
+  surcharge_ves: 0,
   lines: [
     {
       id: "replacement-line",

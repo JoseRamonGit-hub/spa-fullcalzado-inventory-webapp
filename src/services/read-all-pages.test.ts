@@ -64,6 +64,10 @@ const rows = Array.from({ length: 3160 }, (_, index) => ({
   code: index === 1016 ? "JORDAN" : String(index),
   total_usd: 1,
   total_ves: 90,
+  products_total_usd: 1,
+  products_total_ves: 90,
+  surcharge_usd: 0,
+  surcharge_ves: 0,
 }));
 
 beforeEach(() => {
@@ -141,7 +145,7 @@ it("pagina api.sales y api.sale_lines con perfil api y desempate determinista", 
   const linesUrl = new URL(String(linesInput));
   expect(new Headers(linesInit?.headers).get("Accept-Profile")).toBe("api");
   expect(linesUrl.pathname).toBe("/rest/v1/sale_lines");
-  expect(linesUrl.searchParams.get("order")).toBe("created_at.asc,id.asc");
+  expect(linesUrl.searchParams.get("order")).toBe("line_number.asc.nullslast,created_at.asc,id.asc");
 });
 
 it("suma todas las páginas desde api.sale_lines al calcular el total para asociar a Cashea", async () => {

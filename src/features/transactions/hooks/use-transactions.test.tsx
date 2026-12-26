@@ -6,11 +6,15 @@ import { useAuthStore, refreshAccess } from "@/features/auth";
 import { authService } from "@/services/auth-service";
 import { queryClient } from "@/lib/query-client";
 import type { SalesSummaryMetrics, SessionUser } from "@/types";
-import { useCreateSale } from "./use-transaction-mutations";
+import { useConfirmSale, useCreateSale } from "./use-transaction-mutations";
 import { transactionsService } from "@/services/transactions-service";
 import { useBusinessStore } from "@/features/business";
 import { movementKeys } from "@/features/movements";
 import { cashCloseKeys } from "@/features/cash-closes";
+import { returnKeys } from "@/features/returns";
+import { productKeys } from "@/features/inventory";
+import { dashboardKeys } from "@/features/dashboard";
+import { casheaKeys } from "@/features/cashea";
 
 const BUSINESS_ID = "business-1";
 
@@ -126,9 +130,104 @@ describe("useTransactions Hook", () => {
 
       expect(createSaleSpy).toHaveBeenCalledWith(BUSINESS_ID, payload);
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: transactionKeys.business(BUSINESS_ID) });
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["products", BUSINESS_ID] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: productKeys.business(BUSINESS_ID) });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: movementKeys.business(BUSINESS_ID) });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: returnKeys.business(BUSINESS_ID) });
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: cashCloseKeys.summaries(BUSINESS_ID) });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: cashCloseKeys.unclosed(BUSINESS_ID) });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: dashboardKeys.business(BUSINESS_ID) });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: casheaKeys.business(BUSINESS_ID) });
+    });
+
+    it("useConfirmSale invalida Inventario, Historial, Movimientos, Ventas, Devoluciones, Cashea, Caja y Dashboard solo del Negocio original aunque cambie el Negocio activo", async () => {
+      let complete!: (value: Awaited<ReturnType<typeof transactionsService.confirmSale>>) => void;
+      const pending = new Promise<Awaited<ReturnType<typeof transactionsService.confirmSale>>>(
+        (resolve) => (complete = resolve),
+      );
+      const confirmSaleSpy = vi.spyOn(transactionsService, "confirmSale").mockReturnValueOnce(pending);
+
+      const originalKeys = [
+        productKeys.lists(BUSINESS_ID),
+        productKeys.history(BUSINESS_ID, "prod-1", null),
+        movementKeys.business(BUSINESS_ID),
+        transactionKeys.business(BUSINESS_ID),
+        returnKeys.business(BUSINESS_ID),
+        casheaKeys.business(BUSINESS_ID),
+        cashCloseKeys.summaries(BUSINESS_ID),
+        cashCloseKeys.unclosed(BUSINESS_ID),
+        dashboardKeys.business(BUSINESS_ID),
+      ];
+      const otherBusiness = "business-2";
+      const otherKeys = [
+        productKeys.lists(otherBusiness),
+        productKeys.history(otherBusiness, "prod-1", null),
+        movementKeys.business(otherBusiness),
+        transactionKeys.business(otherBusiness),
+        returnKeys.business(otherBusiness),
+        casheaKeys.business(otherBusiness),
+        cashCloseKeys.summaries(otherBusiness),
+        cashCloseKeys.unclosed(otherBusiness),
+        dashboardKeys.business(otherBusiness),
+      ];
+      for (const key of [...originalKeys, ...otherKeys]) {
+        testQueryClient.setQueryData(key, ["cached"]);
+      }
+
+      const { result } = renderHook(() => useConfirmSale(), { wrapper });
+      const payload = {
+        requestId: "req-confirm-1",
+        lines: [{ product_id: "prod-1", quantity: 1, price_usd: 89 }],
+        exchangeRate: 91.2345,
+        surchargeUsd: 1,
+      };
+
+      let promise!: Promise<unknown>;
+      act(() => {
+        promise = result.current.mutateAsync(payload);
+        useBusinessStore.setState({ activeBusinessId: otherBusiness });
+      });
+
+      await waitFor(() => expect(confirmSaleSpy).toHaveBeenCalledWith(BUSINESS_ID, payload));
+
+      await act(async () => {
+        complete({
+          sale_id: "sale-90",
+          business_id: BUSINESS_ID,
+          user_id: "user-1",
+          date: "2026-12-26",
+          time: "10:00:00",
+          created_at: "2026-12-26T14:00:00Z",
+          exchange_rate: 91.2345,
+          products_total_usd: 89,
+          products_total_ves: 8119.87,
+          surcharge_usd: 1,
+          surcharge_ves: 91.24,
+          total_usd: 90,
+          total_ves: 8211.11,
+          lines: [
+            {
+              id: "tx-1",
+              line_number: 1,
+              product_id: "prod-1",
+              product_code: "FC-89",
+              product_description: "Producto 89",
+              quantity: 1,
+              price_usd: 89,
+              price_ves: 8119.87,
+              total_usd: 89,
+              total_ves: 8119.87,
+            },
+          ],
+        });
+        await promise;
+      });
+
+      for (const key of originalKeys) {
+        expect(testQueryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      }
+      for (const key of otherKeys) {
+        expect(testQueryClient.getQueryState(key)?.isInvalidated).toBe(false);
+      }
     });
   });
 });

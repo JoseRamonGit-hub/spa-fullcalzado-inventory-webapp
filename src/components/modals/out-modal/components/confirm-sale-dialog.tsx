@@ -21,6 +21,10 @@ type ConfirmSaleDialogProps = {
   onOpenChange: (isOpen: boolean) => void;
   pendingSaleLines: PendingSaleLine[];
   exchangeRate: ModalExchangeRate;
+  productsTotalUsd?: number;
+  productsTotalVes?: number;
+  surchargeUsd?: number;
+  surchargeVes?: number;
   totalAmountUsd: number;
   totalAmountVes: number;
   casheaOrder?: CasheaOrderInput | null;
@@ -34,6 +38,10 @@ export function ConfirmSaleDialog({
   onOpenChange,
   pendingSaleLines,
   exchangeRate,
+  productsTotalUsd,
+  productsTotalVes,
+  surchargeUsd = 0,
+  surchargeVes = 0,
   totalAmountUsd,
   totalAmountVes,
   casheaOrder = null,
@@ -51,6 +59,21 @@ export function ConfirmSaleDialog({
   const hasOrderTotalMismatch = casheaOrder !== null && casheaSaleTotalMismatch;
   const isOrderTotalPending = hasOrderTotalMismatch && !isOrderTotalConfirmed;
   const initialCouponUsd = casheaOrder?.initial_coupon_usd ?? 0;
+  const surchargeDetails =
+    surchargeUsd > 0
+      ? [
+          {
+            label: "Subtotal productos",
+            usd: productsTotalUsd ?? totalAmountUsd,
+            ves: exchangeRate.isReady ? (productsTotalVes ?? totalAmountVes) : null,
+          },
+          {
+            label: "Recargo comercial",
+            usd: surchargeUsd,
+            ves: exchangeRate.isReady ? surchargeVes : null,
+          },
+        ]
+      : undefined;
 
   return (
     <ModalConfirmDialog
@@ -74,6 +97,7 @@ export function ConfirmSaleDialog({
           priceUsd: saleLine.priceUsd,
           totalUsd: saleLine.totalUsd,
         }))}
+        details={surchargeDetails}
         totalUsd={totalAmountUsd}
         totalVes={exchangeRate.isReady ? totalAmountVes : null}
         exchangeRate={exchangeRate.isReady ? exchangeRate.displayValue : null}

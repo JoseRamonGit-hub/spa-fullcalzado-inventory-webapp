@@ -168,4 +168,63 @@ describe("ConfirmSaleDialog", () => {
       expect(screen.getByRole("button", { name: "Registrar venta" })).toBeEnabled();
     });
   });
+
+  describe("Venta ordinaria con recargo comercial", () => {
+    it("muestra por separado el subtotal de productos ($89), el recargo ($1) y el total facturado ($90 / 8.211,11 Bs.)", () => {
+      render(
+        <ConfirmSaleDialog
+          isOpen
+          onOpenChange={vi.fn()}
+          pendingSaleLines={[
+            {
+              tempId: "line-50",
+              productId: "prod-50",
+              code: "BOTA-50",
+              description: "Bota cuero",
+              quantity: 1,
+              priceUsd: 50,
+              priceVes: 4561.73,
+              totalUsd: 50,
+              totalVes: 4561.73,
+              availableStock: 5,
+            },
+            {
+              tempId: "line-39",
+              productId: "prod-39",
+              code: "SAND-39",
+              description: "Sandalia clásica",
+              quantity: 1,
+              priceUsd: 39,
+              priceVes: 3558.15,
+              totalUsd: 39,
+              totalVes: 3558.15,
+              availableStock: 5,
+            },
+          ]}
+          exchangeRate={{ ...exchangeRate, value: 91.2345, displayValue: "91,2345 Bs." }}
+          productsTotalUsd={89}
+          productsTotalVes={8119.88}
+          surchargeUsd={1}
+          surchargeVes={91.23}
+          totalAmountUsd={90}
+          totalAmountVes={8211.11}
+          isSubmissionPending={false}
+          onConfirmSubmit={vi.fn()}
+        />,
+        { wrapper: createWrapper() },
+      );
+
+      const subtotalRow = screen.getByText("Subtotal productos").closest("tr")!;
+      expect(within(subtotalRow).getByText("$89.00")).toBeInTheDocument();
+      expect(within(subtotalRow).getByText("8.119,88 Bs.")).toBeInTheDocument();
+
+      const surchargeRow = screen.getByText("Recargo comercial").closest("tr")!;
+      expect(within(surchargeRow).getByText("$1.00")).toBeInTheDocument();
+      expect(within(surchargeRow).getByText("91,23 Bs.")).toBeInTheDocument();
+
+      const totalRow = screen.getByText("Total de la venta").closest("tr")!;
+      expect(within(totalRow).getByText("$90.00")).toBeInTheDocument();
+      expect(within(totalRow).getByText("8.211,11 Bs.")).toBeInTheDocument();
+    });
+  });
 });

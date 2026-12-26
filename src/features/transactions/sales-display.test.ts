@@ -140,6 +140,58 @@ describe("toSaleTableRows", () => {
 
     expect(rows[0].products).toEqual({ code: "CUR-01", description: "2 unidades", currentReference: true });
   });
+
+  it("desglosa el recargo comercial separado de los renglones de producto incluso en una Venta de un solo producto", () => {
+    const rows = toSaleTableRows([
+      makeSaleFixture({
+        id: "sale:sale-surcharge-1",
+        sale_id: "sale-surcharge-1",
+        line_count: 1,
+        quantity: 1,
+        exchange_rate: 91.2345,
+        products_total_usd: 89,
+        products_total_ves: 8119.87,
+        surcharge_usd: 1,
+        surcharge_ves: 91.24,
+        total_usd: 90,
+        total_ves: 8211.11,
+        lines: [
+          {
+            id: "line-89",
+            product_id: "product-89",
+            quantity: 1,
+            price_usd: 89,
+            price_ves: 8119.87,
+            total_usd: 89,
+            total_ves: 8119.87,
+            products: { code: "HIST-89", description: "Bota histórica" },
+          },
+        ],
+      }),
+    ]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      total_usd: 90,
+      total_ves: 8211.11,
+      surcharge_usd: 1,
+      products: { code: "HIST-89", description: "Bota histórica" },
+    });
+    expect(rows[0].lines).toHaveLength(2);
+    expect(rows[0].lines?.[0]).toMatchObject({
+      products: { code: "HIST-89", description: "Bota histórica" },
+      quantity: 1,
+      total_usd: 89,
+      total_ves: 8119.87,
+    });
+    expect(rows[0].lines?.[1]).toMatchObject({
+      is_surcharge: true,
+      products: { code: "Recargo", description: "Recargo comercial" },
+      quantity: null,
+      total_usd: 1,
+      total_ves: 91.24,
+    });
+  });
 });
 
 describe("canAttachCasheaOrder", () => {

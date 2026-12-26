@@ -274,4 +274,49 @@ describe("columnas de Ventas", () => {
     expect(within(rows[0]).getByText("CUR-01")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Catálogo actual · 2 unidades")).toBeInTheDocument();
   });
+
+  it("muestra una Venta de $89 en productos y $1 de recargo como $90 facturados y desglosa el recargo comercial al expandir", async () => {
+    const { rows } = await renderRows([
+      makeSaleFixture({
+        id: "sale:sale-surcharge",
+        sale_id: "sale-surcharge",
+        line_count: 1,
+        quantity: 1,
+        exchange_rate: 91.2345,
+        products_total_usd: 89,
+        products_total_ves: 8119.87,
+        surcharge_usd: 1,
+        surcharge_ves: 91.24,
+        total_usd: 90,
+        total_ves: 8211.11,
+        lines: [
+          {
+            id: "line-89",
+            product_id: "product-89",
+            quantity: 1,
+            price_usd: 89,
+            price_ves: 8119.87,
+            total_usd: 89,
+            total_ves: 8119.87,
+            products: { code: "HIST-89", description: "Bota histórica" },
+          },
+        ],
+      }),
+    ]);
+
+    expect(within(rows[0]).getByText("HIST-89")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("+$1.00 recargo")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("$90.00")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("8.211,11 Bs.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver Bota histórica" }));
+
+    const productSubRow = screen.getByRole("row", { name: /Bota histórica/ });
+    expect(within(productSubRow).getByText("$89.00")).toBeInTheDocument();
+    expect(within(productSubRow).getByText("8.119,87 Bs.")).toBeInTheDocument();
+
+    const surchargeSubRow = screen.getByRole("row", { name: /Recargo comercial/ });
+    expect(within(surchargeSubRow).getByText("$1.00")).toBeInTheDocument();
+    expect(within(surchargeSubRow).getByText("91,24 Bs.")).toBeInTheDocument();
+  });
 });

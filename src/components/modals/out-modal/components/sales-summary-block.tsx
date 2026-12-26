@@ -1,67 +1,77 @@
+import { useId } from "react";
 import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
 import { OverflowTooltip } from "@/components/ui/overflow-tooltip";
+import { NumericInput } from "@/components/ui/numeric-input";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
 
 type SalesSummaryBlockProps = {
   exchangeRate: ModalExchangeRate;
+  productsTotalUsd: number;
+  surchargeUsd: number | null;
+  onSurchargeUsdChange: (value: number | null) => void;
   totalAmountUsd: number;
   totalAmountVes: number;
+  surchargeDisabled?: boolean;
 };
 
-export function SalesSummaryBlock({ exchangeRate, totalAmountUsd, totalAmountVes }: SalesSummaryBlockProps) {
+export function SalesSummaryBlock({
+  exchangeRate,
+  productsTotalUsd,
+  surchargeUsd,
+  onSurchargeUsdChange,
+  totalAmountUsd,
+  totalAmountVes,
+  surchargeDisabled = false,
+}: SalesSummaryBlockProps) {
+  const surchargeInputId = useId();
+
   return (
-    <>
-      {/* Desktop: payment summary */}
-      <section className="bg-card hidden h-72 flex-col justify-between rounded-md border p-4 md:flex">
-        <div>
-          <p className="text-muted-foreground text-[10px] font-semibold uppercase">Resumen de cobro</p>
-          <p className="text-muted-foreground mt-1 text-xs">Total calculado con la tasa vigente.</p>
+    <section
+      aria-label="Resumen de cobro"
+      className="bg-card flex flex-col justify-between gap-2.5 rounded-md border p-3 md:h-72 md:p-4"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="operational-label text-muted-foreground">Resumen de cobro</p>
+        <p className="text-muted-foreground text-[11px] font-medium tabular-nums">
+          Tasa: <span className="text-foreground/80">{exchangeRate.isLoading ? "..." : exchangeRate.displayValue}</span>
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">Subtotal productos</span>
+          <span className="data-value font-medium">{formatCurrencyUSD(productsTotalUsd)}</span>
         </div>
 
-        <div className="flex flex-col gap-3">
-          <div>
-            <p className="text-muted-foreground text-[10px] font-semibold uppercase">Total USD</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums">{formatCurrencyUSD(totalAmountUsd)}</p>
-          </div>
-
-          <div className="border-border/70 border-t pt-3">
-            <p className="text-muted-foreground text-[10px] font-semibold uppercase">Total Bs</p>
-            <p className="text-foreground/75 mt-1 text-sm font-semibold tabular-nums">
-              {exchangeRate.isReady ? formatCurrencyVES(totalAmountVes) : "—"}
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={surchargeInputId} className="text-muted-foreground text-xs">
+            Recargo USD
+          </label>
+          <NumericInput
+            id={surchargeInputId}
+            value={surchargeUsd}
+            onValueChange={onSurchargeUsdChange}
+            decimalScale={2}
+            placeholder="0.00"
+            disabled={surchargeDisabled}
+            className="h-9 w-24 text-right text-xs"
+          />
         </div>
+      </div>
 
-        <div className="border-border/70 border-t pt-3">
-          <p className="text-muted-foreground text-[10px] font-semibold uppercase">Tasa</p>
-          <p className="text-muted-foreground mt-1 text-xs font-medium tabular-nums">
-            {exchangeRate.isLoading ? "..." : exchangeRate.displayValue}
-          </p>
-        </div>
-      </section>
-
-      {/* Mobile: compact payment summary */}
-      <section className="bg-card rounded-md border p-3 md:hidden">
+      <div className="border-border/70 flex flex-col gap-2 border-t pt-2.5">
         <div className="min-w-0">
-          <p className="text-muted-foreground text-[10px] font-semibold uppercase">Total USD</p>
-          <p className="mt-1 text-lg font-bold tabular-nums">{formatCurrencyUSD(totalAmountUsd)}</p>
+          <p className="operational-label text-muted-foreground">Total USD</p>
+          <p className="mt-0.5 text-xl font-bold tabular-nums md:text-2xl">{formatCurrencyUSD(totalAmountUsd)}</p>
         </div>
 
-        <div className="border-border/70 mt-3 grid grid-cols-2 gap-3 border-t pt-3">
-          <div className="min-w-0">
-            <p className="text-muted-foreground text-[10px] font-semibold uppercase">Bs</p>
-            <OverflowTooltip className="text-xs font-semibold tabular-nums">
-              {exchangeRate.isReady ? formatCurrencyVES(totalAmountVes) : "—"}
-            </OverflowTooltip>
-          </div>
-          <div className="min-w-0">
-            <p className="text-muted-foreground text-[10px] font-semibold uppercase">Tasa</p>
-            <OverflowTooltip className="text-xs font-medium tabular-nums">
-              {exchangeRate.isLoading ? "..." : exchangeRate.displayValue}
-            </OverflowTooltip>
-          </div>
+        <div className="border-border/70 flex items-baseline justify-between gap-2 border-t pt-2">
+          <span className="operational-label text-muted-foreground">Total Bs</span>
+          <OverflowTooltip className="text-foreground/75 text-xs font-semibold tabular-nums md:text-sm">
+            {exchangeRate.isReady ? formatCurrencyVES(totalAmountVes) : "—"}
+          </OverflowTooltip>
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

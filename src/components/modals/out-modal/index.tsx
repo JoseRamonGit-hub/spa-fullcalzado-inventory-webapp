@@ -24,17 +24,23 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
   const exchangeRate = useModalExchangeRate();
 
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
+  const [isCasheaPayment, setIsCasheaPayment] = useState(false);
+  const [rawSurchargeUsd, setRawSurchargeUsd] = useState<number | null>(null);
 
+  const effectiveSurchargeInput = isCasheaPayment ? 0 : rawSurchargeUsd;
   const {
     pendingSaleLines,
     addPendingSaleLine,
     removePendingSaleLine,
     clearPendingSaleLines,
+    productsTotalUsd,
+    productsTotalVes,
+    surchargeUsd,
+    surchargeVes,
     totalAmountUsd,
     totalAmountVes,
-  } = usePendingSaleLines(exchangeRate.isReady ? exchangeRate.value : undefined);
+  } = usePendingSaleLines(exchangeRate.isReady ? exchangeRate.value : undefined, effectiveSurchargeInput);
 
-  const [isCasheaPayment, setIsCasheaPayment] = useState(false);
   const casheaOrderForm = useCasheaOrderForm(pendingSaleLines.length ? totalAmountUsd : null);
   const casheaOrder = isCasheaPayment ? casheaOrderForm.evaluation.order : null;
   const isCasheaIncomplete = isCasheaPayment && casheaOrder === null;
@@ -42,6 +48,7 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
 
   const clearSale = () => {
     clearPendingSaleLines();
+    setRawSurchargeUsd(null);
     setIsCasheaPayment(false);
     casheaOrderForm.form.reset();
   };
@@ -52,9 +59,10 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
     navigate({ to: "/transactions" });
   };
 
-  const { submitSale, isSubmissionPending } = useSubmitSale({
+  const { submitSale, isSubmissionPending, resetPendingSaleRequest } = useSubmitSale({
     pendingSaleLines,
     currentExchangeRate: exchangeRate.value,
+    surchargeUsd,
     casheaOrder,
     clearPendingSaleLines: clearSale,
     onSuccess: handleSubmissionSuccess,
@@ -66,6 +74,7 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
 
   const handleModalOpenChange = (isCurrentlyOpen: boolean) => {
     if (!isCurrentlyOpen) {
+      resetPendingSaleRequest();
       clearSale();
     }
     onOpenChange(isCurrentlyOpen);
@@ -113,8 +122,12 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
             />
             <SalesSummaryBlock
               exchangeRate={exchangeRate}
+              productsTotalUsd={productsTotalUsd}
+              surchargeUsd={isCasheaPayment ? null : rawSurchargeUsd}
+              onSurchargeUsdChange={setRawSurchargeUsd}
               totalAmountUsd={totalAmountUsd}
               totalAmountVes={totalAmountVes}
+              surchargeDisabled={isSubmissionPending || isCasheaPayment}
             />
           </div>
 
@@ -132,6 +145,10 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
         onOpenChange={setIsConfirmDialogOpen}
         pendingSaleLines={pendingSaleLines}
         exchangeRate={exchangeRate}
+        productsTotalUsd={productsTotalUsd}
+        productsTotalVes={productsTotalVes}
+        surchargeUsd={surchargeUsd}
+        surchargeVes={surchargeVes}
         totalAmountUsd={totalAmountUsd}
         totalAmountVes={totalAmountVes}
         casheaOrder={casheaOrder}

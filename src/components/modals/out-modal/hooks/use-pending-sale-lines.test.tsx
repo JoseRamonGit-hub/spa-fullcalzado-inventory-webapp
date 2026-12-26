@@ -43,4 +43,24 @@ describe("usePendingSaleLines", () => {
     expect(split.result.current.totalAmountVes).toBe(4488.74);
     expect(split.result.current.pendingSaleLines.map((line) => line.totalVes)).toEqual([1496.25, 1496.25, 1496.24]);
   });
+
+  it("separa $89 en productos y $1 de recargo en $90 facturados y conserva la suma en Bs. al distribuir céntimos", () => {
+    const { result } = renderHook(() => usePendingSaleLines(91.2345, 1));
+    act(() => {
+      result.current.addPendingSaleLine(
+        makeLine({ tempId: "l-1", code: "BOTA-50", priceUsd: 50, totalUsd: 50, totalVes: 4561.73 }),
+      );
+      result.current.addPendingSaleLine(
+        makeLine({ tempId: "l-2", code: "SAND-39", priceUsd: 39, totalUsd: 39, totalVes: 3558.15 }),
+      );
+    });
+
+    expect(result.current.productsTotalUsd).toBe(89);
+    expect(result.current.productsTotalVes).toBe(8119.88);
+    expect(result.current.surchargeUsd).toBe(1);
+    expect(result.current.surchargeVes).toBe(91.23);
+    expect(result.current.totalAmountUsd).toBe(90);
+    expect(result.current.totalAmountVes).toBe(8211.11);
+    expect(result.current.pendingSaleLines.map((line) => line.totalVes)).toEqual([4561.73, 3558.15]);
+  });
 });

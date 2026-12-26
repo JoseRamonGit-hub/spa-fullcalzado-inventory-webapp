@@ -44,6 +44,10 @@ describe("transactionsService", () => {
           quantity: 3,
           total_usd: 65,
           total_ves: 5_850,
+          products_total_usd: 65,
+          products_total_ves: 5_850,
+          surcharge_usd: 0,
+          surcharge_ves: 0,
           lines: [
             {
               id: "line-1",
@@ -94,6 +98,10 @@ describe("transactionsService", () => {
           quantity: 1,
           total_usd: 18,
           total_ves: 1_620,
+          products_total_usd: 18,
+          products_total_ves: 1_620,
+          surcharge_usd: 0,
+          surcharge_ves: 0,
           lines: [
             {
               id: "tx-legacy",
@@ -204,7 +212,7 @@ describe("transactionsService", () => {
     expect(new Headers(init?.headers).get("Accept-Profile")).toBe("api");
     expect(url.searchParams.get("business_id")).toBe("eq.business-1");
     expect(url.searchParams.get("sale_id")).toBe("eq.sale-1");
-    expect(url.searchParams.get("order")).toBe("created_at.asc,id.asc");
+    expect(url.searchParams.get("order")).toBe("line_number.asc.nullslast,created_at.asc,id.asc");
 
     expect(lines).toEqual([
       {
@@ -288,6 +296,10 @@ describe("transactionsService", () => {
           quantity: 0,
           total_usd: 0,
           total_ves: 0,
+          products_total_usd: 0,
+          products_total_ves: 0,
+          surcharge_usd: 0,
+          surcharge_ves: 0,
           lines: [],
           cashea_order_id: null,
           cashea_order_number: null,
@@ -302,5 +314,90 @@ describe("transactionsService", () => {
     );
 
     await expect(transactionsService.getAll("business-1")).rejects.toThrow("Respuesta inválida de venta");
+  });
+
+  it("confirma una Venta ordinaria con recargo mediante api.confirm_sale y devuelve el comprobante histórico", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          sale_id: "sale-90",
+          business_id: "business-1",
+          user_id: "user-1",
+          date: "2026-12-26",
+          time: "10:15:00",
+          created_at: "2026-12-26T14:15:00Z",
+          exchange_rate: 91.2345,
+          products_total_usd: 89,
+          products_total_ves: 8119.88,
+          surcharge_usd: 1,
+          surcharge_ves: 91.23,
+          total_usd: 90,
+          total_ves: 8211.11,
+          lines: [
+            {
+              id: "tx-1",
+              line_number: 1,
+              product_id: "prod-1",
+              product_code: "BOTA-50",
+              product_description: "Bota cuero",
+              quantity: 1,
+              price_usd: 50,
+              price_ves: 4561.73,
+              total_usd: 50,
+              total_ves: 4561.73,
+            },
+            {
+              id: "tx-2",
+              line_number: 2,
+              product_id: "prod-2",
+              product_code: "SAND-39",
+              product_description: "Sandalia clásica",
+              quantity: 1,
+              price_usd: 39,
+              price_ves: 3558.15,
+              total_usd: 39,
+              total_ves: 3558.15,
+            },
+          ],
+        },
+      ]),
+    );
+
+    const receipt = await transactionsService.confirmSale("business-1", {
+      requestId: "req-147",
+      lines: [
+        { product_id: "prod-1", quantity: 1, price_usd: 50 },
+        { product_id: "prod-2", quantity: 1, price_usd: 39 },
+      ],
+      exchangeRate: 91.2345,
+      surchargeUsd: 1,
+    });
+
+    const [input, init] = request.mock.calls[0];
+    const url = new URL(String(input));
+    expect(url.pathname).toBe("/rest/v1/rpc/confirm_sale");
+    expect(new Headers(init?.headers).get("Content-Profile")).toBe("api");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      p_business_id: "business-1",
+      p_request_id: "req-147",
+      p_lines: [
+        { product_id: "prod-1", quantity: 1, price_usd: 50 },
+        { product_id: "prod-2", quantity: 1, price_usd: 39 },
+      ],
+      p_exchange_rate: 91.2345,
+      p_surcharge_usd: 1,
+    });
+
+    expect(receipt).toMatchObject({
+      sale_id: "sale-90",
+      products_total_usd: 89,
+      products_total_ves: 8119.88,
+      surcharge_usd: 1,
+      surcharge_ves: 91.23,
+      total_usd: 90,
+      total_ves: 8211.11,
+    });
+    expect(receipt.lines).toHaveLength(2);
+    expect(receipt.lines[0].product_code).toBe("BOTA-50");
   });
 });

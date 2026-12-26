@@ -65,14 +65,22 @@ export const columns = columnHelper.columns([
     cell: ({ getValue, row }) => {
       const linkedReturn = row.depth ? null : row.original.linked_return;
       const casheaOrder = row.depth ? null : row.original.cashea_order;
+      const surchargeUsd = row.depth ? undefined : row.original.surcharge_usd;
 
       return (
         <span className="relative flex items-center gap-1.5">
           {row.depth > 0 && <span aria-hidden="true" className="sale-line-branch" />}
-          {row.original.lines && getValue() === "Varios" ? (
+          {row.original.is_surcharge ? (
+            <span className="text-muted-foreground text-xs">Recargo</span>
+          ) : row.original.lines && getValue() === "Varios" ? (
             <span className="text-muted-foreground text-xs">Varios</span>
           ) : (
             <OverflowTooltip className="product-code max-w-36 uppercase">{getValue() || "—"}</OverflowTooltip>
+          )}
+          {surchargeUsd != null && surchargeUsd > 0 && (
+            <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+              +{formatCurrencyUSD(surchargeUsd)} recargo
+            </Badge>
           )}
           {linkedReturn && <LinkedReturnBadge linkedReturn={linkedReturn} />}
           {casheaOrder && (
@@ -105,9 +113,14 @@ export const columns = columnHelper.columns([
     enableSorting: true,
     meta: { align: "right" },
     header: ({ column }) => <DataTableColumnHeader column={column} title="Cantidad" />,
-    cell: ({ getValue, row }) => (
-      <span className={row.depth ? "tabular-value text-muted-foreground" : "tabular-value"}>{getValue()}</span>
-    ),
+    cell: ({ getValue, row }) => {
+      const value = getValue();
+      return (
+        <span className={row.depth ? "tabular-value text-muted-foreground" : "tabular-value"}>
+          {value == null ? "—" : value}
+        </span>
+      );
+    },
   }),
   columnHelper.accessor("total_usd", {
     enableSorting: true,
@@ -115,7 +128,11 @@ export const columns = columnHelper.columns([
     header: ({ column }) => <DataTableColumnHeader column={column} title="USD" />,
     cell: ({ getValue, row }) => {
       const value = getValue();
-      const showUnitPrice = !row.original.lines && row.original.quantity > 1 && row.original.price_usd != null;
+      const showUnitPrice =
+        !row.original.lines &&
+        row.original.quantity != null &&
+        row.original.quantity > 1 &&
+        row.original.price_usd != null;
 
       return (
         <span className="inline-flex items-baseline justify-end gap-1.5">

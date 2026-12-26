@@ -3,6 +3,9 @@ import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./read-all-pages";
 import type {
   CalendarDateRange,
+  ConfirmSalePayload,
+  ConfirmedSaleReceipt,
+  ConfirmedSaleReceiptLine,
   DocumentProduct,
   ProcessSalePayload,
   SaleLine,
@@ -30,6 +33,10 @@ const SALE_SELECT = `
   quantity,
   total_usd,
   total_ves,
+  products_total_usd,
+  products_total_ves,
+  surcharge_usd,
+  surcharge_ves,
   lines,
   cashea_order_id,
   cashea_order_number,
@@ -52,6 +59,7 @@ const SALE_LINE_SELECT = `
 ` as const;
 
 type ApiSalesRow = Database["api"]["Views"]["sales"]["Row"];
+type ApiConfirmSaleRow = Database["api"]["Functions"]["confirm_sale"]["Returns"][number];
 type ApiSaleLineRow = Pick<
   Database["api"]["Views"]["sale_lines"]["Row"],
   | "id"
@@ -73,9 +81,9 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function toEmbeddedSaleLine(value: Json): SaleLine {
+function parseSaleLineFields(value: Json, errorMessage: string) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Respuesta inválida de renglón de venta");
+    throw new Error(errorMessage);
   }
   const line = value as Record<string, unknown>;
   if (
@@ -83,25 +91,92 @@ function toEmbeddedSaleLine(value: Json): SaleLine {
     typeof line.product_id !== "string" ||
     typeof line.product_code !== "string" ||
     typeof line.product_description !== "string" ||
-    typeof line.is_current_product_reference !== "boolean" ||
     !isFiniteNumber(line.quantity) ||
     !isFiniteNumber(line.price_usd) ||
     !isFiniteNumber(line.price_ves) ||
     !isFiniteNumber(line.total_usd) ||
     !isFiniteNumber(line.total_ves)
   ) {
-    throw new Error("Respuesta inválida de renglón de venta");
+    throw new Error(errorMessage);
   }
-
   return {
+    raw: line,
     id: line.id,
     product_id: line.product_id,
+    product_code: line.product_code,
+    product_description: line.product_description,
     quantity: line.quantity,
     price_usd: line.price_usd,
     price_ves: line.price_ves,
     total_usd: line.total_usd,
     total_ves: line.total_ves,
-    products: toDocumentProduct(line.product_code, line.product_description, line.is_current_product_reference),
+  };
+}
+
+function toEmbeddedSaleLine(value: Json): SaleLine {
+  const errorMessage = "Respuesta inválida de renglón de venta";
+  const parsed = parseSaleLineFields(value, errorMessage);
+  if (typeof parsed.raw.is_current_product_reference !== "boolean") {
+    throw new Error(errorMessage);
+  }
+
+  return {
+    id: parsed.id,
+    product_id: parsed.product_id,
+    quantity: parsed.quantity,
+    price_usd: parsed.price_usd,
+    price_ves: parsed.price_ves,
+    total_usd: parsed.total_usd,
+    total_ves: parsed.total_ves,
+    products: toDocumentProduct(
+      parsed.product_code,
+      parsed.product_description,
+      parsed.raw.is_current_product_reference,
+    ),
+  };
+}
+
+function toConfirmedSaleReceiptLine(value: Json): ConfirmedSaleReceiptLine {
+  const errorMessage = "Respuesta inválida del comprobante de venta";
+  const parsed = parseSaleLineFields(value, errorMessage);
+  if (!isFiniteNumber(parsed.raw.line_number)) {
+    throw new Error(errorMessage);
+  }
+
+  return {
+    id: parsed.id,
+    line_number: parsed.raw.line_number,
+    product_id: parsed.product_id,
+    product_code: parsed.product_code,
+    product_description: parsed.product_description,
+    quantity: parsed.quantity,
+    price_usd: parsed.price_usd,
+    price_ves: parsed.price_ves,
+    total_usd: parsed.total_usd,
+    total_ves: parsed.total_ves,
+  };
+}
+
+function toConfirmedSaleReceipt(row: ApiConfirmSaleRow): ConfirmedSaleReceipt {
+  if (!Array.isArray(row.lines) || row.lines.length === 0) {
+    throw new Error("Respuesta inválida del comprobante de venta");
+  }
+
+  return {
+    sale_id: row.sale_id,
+    business_id: row.business_id,
+    user_id: row.user_id,
+    date: row.date,
+    time: row.time,
+    created_at: row.created_at,
+    exchange_rate: row.exchange_rate,
+    products_total_usd: row.products_total_usd,
+    products_total_ves: row.products_total_ves,
+    surcharge_usd: row.surcharge_usd,
+    surcharge_ves: row.surcharge_ves,
+    total_usd: row.total_usd,
+    total_ves: row.total_ves,
+    lines: row.lines.map(toConfirmedSaleReceiptLine),
   };
 }
 
@@ -135,11 +210,15 @@ function toSaleRecord(row: ApiSalesRow): SaleRecord {
     !row.user_id ||
     !row.date ||
     !row.time ||
-    row.exchange_rate === null ||
-    row.line_count === null ||
-    row.quantity === null ||
-    row.total_usd === null ||
-    row.total_ves === null ||
+    !isFiniteNumber(row.exchange_rate) ||
+    !isFiniteNumber(row.line_count) ||
+    !isFiniteNumber(row.quantity) ||
+    !isFiniteNumber(row.total_usd) ||
+    !isFiniteNumber(row.total_ves) ||
+    !isFiniteNumber(row.products_total_usd) ||
+    !isFiniteNumber(row.products_total_ves) ||
+    !isFiniteNumber(row.surcharge_usd) ||
+    !isFiniteNumber(row.surcharge_ves) ||
     !Array.isArray(row.lines) ||
     row.lines.length === 0
   ) {
@@ -178,6 +257,10 @@ function toSaleRecord(row: ApiSalesRow): SaleRecord {
     quantity: row.quantity,
     total_usd: row.total_usd,
     total_ves: row.total_ves,
+    products_total_usd: row.products_total_usd,
+    products_total_ves: row.products_total_ves,
+    surcharge_usd: row.surcharge_usd,
+    surcharge_ves: row.surcharge_ves,
     lines: row.lines.map(toEmbeddedSaleLine),
     cashea_order: casheaOrder,
     linked_return: linkedReturn,
@@ -192,6 +275,7 @@ export const transactionsService = {
       .select(SALE_LINE_SELECT)
       .eq("business_id", businessId)
       .eq("sale_id", saleId)
+      .order("line_number", { ascending: true, nullsFirst: false })
       .order("created_at")
       .order("id")
       .abortSignal(signal);
@@ -248,7 +332,25 @@ export const transactionsService = {
     };
   },
 
-  /** Registra la Venta; con `p_cashea` la registra como Venta Cashea junto con su Orden Cashea. */
+  /** Confirma una Venta ordinaria atómica e idempotente mediante api.confirm_sale. */
+  confirmSale: async (businessId: string, payload: ConfirmSalePayload): Promise<ConfirmedSaleReceipt> => {
+    const { data, error } = await supabase.schema("api").rpc("confirm_sale", {
+      p_business_id: businessId,
+      p_request_id: payload.requestId,
+      p_lines: payload.lines as Json,
+      p_exchange_rate: payload.exchangeRate,
+      p_surcharge_usd: payload.surchargeUsd ?? 0,
+    });
+
+    if (error) throw toServiceError(error);
+
+    const receipt = data?.[0];
+    if (!receipt) throw new Error("No se recibió el comprobante de la venta");
+
+    return toConfirmedSaleReceipt(receipt);
+  },
+
+  /** Registra la Venta Cashea heredada junto con su Orden Cashea mientras se migra el flujo Cashea. */
   createSale: async (businessId: string, payload: ProcessSalePayload): Promise<void> => {
     const saleArgs = {
       p_business_id: businessId,

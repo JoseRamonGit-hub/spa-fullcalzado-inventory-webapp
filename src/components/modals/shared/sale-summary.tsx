@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { ModalProductIdentity } from "./modal-ui";
-import { ConfirmationAmounts } from "./confirmation-amounts";
+import { ConfirmationAmounts, type ConfirmationAmountRow } from "./confirmation-amounts";
 import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
 
@@ -16,6 +16,7 @@ export type SaleSummaryLine = {
 type SaleSummaryCardProps = {
   title: string;
   lines: SaleSummaryLine[];
+  details?: ConfirmationAmountRow[];
   totalUsd: number;
   totalVes: number | null;
   exchangeRate: string | null;
@@ -24,7 +25,15 @@ type SaleSummaryCardProps = {
 
 const MAX_VISIBLE_LINES = 5;
 
-export function SaleSummaryCard({ title, lines, totalUsd, totalVes, exchangeRate, notice }: SaleSummaryCardProps) {
+export function SaleSummaryCard({
+  title,
+  lines,
+  details,
+  totalUsd,
+  totalVes,
+  exchangeRate,
+  notice,
+}: SaleSummaryCardProps) {
   const headingId = useId();
   const lineCount = lines.length;
   const units = lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -64,6 +73,7 @@ export function SaleSummaryCard({ title, lines, totalUsd, totalVes, exchangeRate
         </ul>
       </div>
       <ConfirmationAmounts
+        details={details}
         total={{ label: "Total de la venta", usd: totalUsd, ves: totalVes }}
         totalClassName="text-sm leading-tight"
         rate={exchangeRate}
