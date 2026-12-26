@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { useCan } from "@/features/auth";
 import { CasheaLogoIcon } from "@/features/cashea";
 import { usePendingReturn } from "./hooks/use-pending-return";
 import { useSubmitReturn } from "./hooks/use-submit-return";
@@ -14,6 +15,7 @@ import { ProductReturnForm } from "./components/product-return-form";
 import { ReturnItemsPanel } from "./components/return-items-panel";
 import { ReturnSummaryFooter } from "./components/return-summary-footer";
 import { ConfirmReturnDialog } from "./components/confirm-return-dialog";
+import { getReturnPermissionBlock } from "./return-presentation";
 import type { PendingReturnItem, PendingExchangeItem, ReturnSummary } from "./types";
 import { useModalKeyboardShortcuts } from "@/components/modals/shared/use-modal-keyboard-shortcuts";
 import { convertUsdToVes, multiplyUsdByQuantity } from "@/utils/money";
@@ -28,6 +30,8 @@ type ReturnModalProps = {
 export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
   const navigate = useNavigate();
   const exchangeRate = useModalExchangeRate();
+  const canOperate = useCan("operations.use");
+  const canRefund = useCan("returns.refund");
 
   const [activeTab, setActiveTab] = useState<ReturnTabValue>("return");
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
@@ -65,7 +69,7 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
     onOpenChange(false);
   };
 
-  const { submitReturn, isSubmissionPending } = useSubmitReturn({
+  const { submitReturn, isSubmissionPending, resetPendingRequest } = useSubmitReturn({
     returnItems,
     exchangeItems,
     returnType: summary.returnType,
@@ -77,12 +81,15 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
 
   const handleModalOpenChange = (isCurrentlyOpen: boolean) => {
     if (!isCurrentlyOpen) {
+      resetPendingRequest();
       clearAll();
       setNotes("");
       setActiveTab("return");
     }
     onOpenChange(isCurrentlyOpen);
   };
+
+  const permissionBlockedReason = getReturnPermissionBlock(summary, { canOperate, canRefund });
 
   const keyboardShortcuts = [
     {
@@ -98,7 +105,7 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
     {
       key: "enter",
       shiftKey: true,
-      when: returnItems.length > 0 && !isConfirmDialogOpen && exchangeRate.isReady,
+      when: returnItems.length > 0 && !isConfirmDialogOpen && exchangeRate.isReady && !permissionBlockedReason,
       stopPropagation: true,
       onTrigger: () => setIsConfirmDialogOpen(true),
     },
@@ -139,6 +146,7 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
             hasReturnItems={returnItems.length > 0}
             summary={summary}
             exchangeRate={exchangeRate}
+            permissionBlockedReason={permissionBlockedReason}
             isSubmissionPending={isSubmissionPending}
             notes={notes}
             onNotesChange={setNotes}
@@ -252,6 +260,7 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
         exchangeItems={exchangeItems}
         summary={summary}
         exchangeRate={exchangeRate}
+        permissionBlockedReason={permissionBlockedReason}
         isSubmissionPending={isSubmissionPending}
         notes={notes}
         onConfirmSubmit={submitReturn}

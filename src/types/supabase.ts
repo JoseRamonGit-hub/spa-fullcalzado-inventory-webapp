@@ -44,8 +44,12 @@ export type Database = {
           is_replacement_sale: boolean | null;
           line_count: number | null;
           operation_kind: string | null;
+          products_total_usd: number | null;
+          products_total_ves: number | null;
           return_id: string | null;
           sale_id: string | null;
+          surcharge_usd: number | null;
+          surcharge_ves: number | null;
           time: string | null;
           total_usd: number | null;
           total_ves: number | null;
@@ -138,6 +142,7 @@ export type Database = {
           exchange_rate: number | null;
           id: string | null;
           is_current_product_reference: boolean | null;
+          line_number: number | null;
           price_usd: number | null;
           price_ves: number | null;
           product_code: string | null;
@@ -184,12 +189,16 @@ export type Database = {
           lines: Json | null;
           origin_return_date: string | null;
           origin_return_id: string | null;
+          products_total_usd: number | null;
+          products_total_ves: number | null;
           quantity: number | null;
           replacement_return_date: string | null;
           replacement_return_id: string | null;
           sale_id: string | null;
           seller_fullname: string | null;
           source_kind: string | null;
+          surcharge_usd: number | null;
+          surcharge_ves: number | null;
           time: string | null;
           total_usd: number | null;
           total_ves: number | null;
@@ -227,6 +236,59 @@ export type Database = {
           created_at: string;
           entry_id: string;
           lines: Json;
+          user_id: string;
+        }[];
+      };
+      confirm_sale: {
+        Args: {
+          p_business_id: string;
+          p_exchange_rate: number;
+          p_lines: Json;
+          p_request_id: string;
+          p_surcharge_usd?: number;
+        };
+        Returns: {
+          business_id: string;
+          created_at: string;
+          date: string;
+          exchange_rate: number;
+          lines: Json;
+          products_total_usd: number;
+          products_total_ves: number;
+          sale_id: string;
+          surcharge_usd: number;
+          surcharge_ves: number;
+          time: string;
+          total_usd: number;
+          total_ves: number;
+          user_id: string;
+        }[];
+      };
+      confirm_standalone_refund: {
+        Args: {
+          p_business_id: string;
+          p_exchange_rate: number;
+          p_notes?: string;
+          p_request_id: string;
+          p_returned_items: Json;
+        };
+        Returns: {
+          business_id: string;
+          created_at: string;
+          credit_usd: number;
+          credit_ves: number;
+          date: string;
+          difference_usd: number;
+          difference_ves: number;
+          exchange_rate: number;
+          notes: string;
+          origin_cashea_order_id: string;
+          origin_sale_id: string;
+          replacement_sale_id: string;
+          return_id: string;
+          returned_items: Json;
+          time: string;
+          type: Database["public"]["Enums"]["return_types"];
           user_id: string;
         }[];
       };
@@ -1335,7 +1397,10 @@ export type Database = {
           business_id: string;
           created_at: string;
           date: string;
+          exchange_rate: number | null;
           id: string;
+          surcharge_usd: number;
+          surcharge_ves: number;
           time: string;
           user_id: string;
         };
@@ -1343,7 +1408,10 @@ export type Database = {
           business_id: string;
           created_at?: string;
           date?: string;
+          exchange_rate?: number | null;
           id?: string;
+          surcharge_usd?: number;
+          surcharge_ves?: number;
           time?: string;
           user_id: string;
         };
@@ -1351,7 +1419,10 @@ export type Database = {
           business_id?: string;
           created_at?: string;
           date?: string;
+          exchange_rate?: number | null;
           id?: string;
+          surcharge_usd?: number;
+          surcharge_ves?: number;
           time?: string;
           user_id?: string;
         };
@@ -1379,6 +1450,7 @@ export type Database = {
           date: string;
           exchange_rate: number;
           id: string;
+          line_number: number | null;
           price_usd: number;
           price_ves: number;
           product_code: string | null;
@@ -1389,7 +1461,7 @@ export type Database = {
           sale_id: string | null;
           time: string;
           total_usd: number | null;
-          total_ves: number | null;
+          total_ves: number;
           user_id: string;
         };
         Insert: {
@@ -1398,6 +1470,7 @@ export type Database = {
           date?: string;
           exchange_rate: number;
           id?: string;
+          line_number?: number | null;
           price_usd: number;
           price_ves: number;
           product_code?: string | null;
@@ -1408,7 +1481,7 @@ export type Database = {
           sale_id?: string | null;
           time?: string;
           total_usd?: number | null;
-          total_ves?: number | null;
+          total_ves: number;
           user_id: string;
         };
         Update: {
@@ -1417,6 +1490,7 @@ export type Database = {
           date?: string;
           exchange_rate?: number;
           id?: string;
+          line_number?: number | null;
           price_usd?: number;
           price_ves?: number;
           product_code?: string | null;
@@ -1427,7 +1501,7 @@ export type Database = {
           sale_id?: string | null;
           time?: string;
           total_usd?: number | null;
-          total_ves?: number | null;
+          total_ves?: number;
           user_id?: string;
         };
         Relationships: [

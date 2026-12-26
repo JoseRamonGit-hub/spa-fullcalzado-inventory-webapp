@@ -6,7 +6,7 @@ import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
 import type { ReactNode } from "react";
-import type { User } from "@/types";
+import type { StandaloneRefundReceipt, User } from "@/types";
 import { returnsService } from "@/services/returns-service";
 
 const mockUser = {
@@ -49,6 +49,40 @@ function makeExchangeItem(overrides: Partial<PendingExchangeItem> = {}): Pending
   };
 }
 
+function makeReceipt(): StandaloneRefundReceipt {
+  return {
+    return_id: "return-1",
+    business_id: BUSINESS_ID,
+    user_id: mockUser.id,
+    type: "refund",
+    credit_usd: 60,
+    credit_ves: 2400,
+    difference_usd: -60,
+    difference_ves: -2400,
+    exchange_rate: 40,
+    date: "2026-12-26",
+    time: "10:00:00",
+    created_at: "2026-12-26T14:00:00Z",
+    notes: null,
+    origin_sale_id: null,
+    origin_cashea_order_id: null,
+    replacement_sale_id: null,
+    returned_items: [
+      {
+        id: "ri-1",
+        product_id: "prod-1",
+        product_code: "SHO-01",
+        product_description: "Zapatos Nike",
+        quantity: 1,
+        price_usd: 60,
+        price_ves: 2400,
+        total_usd: 60,
+        total_ves: 2400,
+      },
+    ],
+  };
+}
+
 function createWrapper() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -64,12 +98,16 @@ describe("useSubmitReturn", () => {
   const currentExchangeRate = 40;
   const notes = "Producto defectuoso";
 
+  let mockConfirmRefund: ReturnType<typeof vi.spyOn>;
   let mockProcessReturn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockConfirmRefund = vi.spyOn(returnsService, "confirmStandaloneRefund").mockResolvedValue(makeReceipt());
     mockProcessReturn = vi.spyOn(returnsService, "processReturn").mockResolvedValue(undefined);
-    useAuthStore.setState({ user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
+    useAuthStore.setState({
+      user: { ...mockUser, permissions: ["operations.use", "returns.refund"], businessIds: [BUSINESS_ID] },
+    });
     useBusinessStore.setState({ activeBusinessId: BUSINESS_ID });
   });
 
@@ -77,19 +115,23 @@ describe("useSubmitReturn", () => {
     returnItems: PendingReturnItem[],
     exchangeItems: PendingExchangeItem[] = [],
     returnType: "exchange" | "refund" = "refund",
+    overrideNotes = notes,
   ) {
     return renderHook(
-      () =>
+      (props: { returnItems: PendingReturnItem[]; notes: string }) =>
         useSubmitReturn({
-          returnItems,
+          returnItems: props.returnItems,
           exchangeItems,
           returnType,
           currentExchangeRate,
-          notes,
+          notes: props.notes,
           clearAll,
           onSuccess,
         }),
-      { wrapper: createWrapper() },
+      {
+        initialProps: { returnItems, notes: overrideNotes },
+        wrapper: createWrapper(),
+      },
     );
   }
 
@@ -101,47 +143,57 @@ describe("useSubmitReturn", () => {
     const { result: noUserResult } = renderSubmitReturn([makeReturnItem()]);
     await act(() => noUserResult.current.submitReturn());
 
+    expect(mockConfirmRefund).not.toHaveBeenCalled();
     expect(mockProcessReturn).not.toHaveBeenCalled();
     expect(clearAll).not.toHaveBeenCalled();
   });
 
-  it("envía una devolución (refund) omitiendo p_notes cuando notes está vacío", async () => {
-    mockProcessReturn.mockResolvedValue(undefined);
-    const { result } = renderHook(
-      () =>
-        useSubmitReturn({
-          returnItems: [makeReturnItem()],
-          exchangeItems: [],
-          returnType: "refund",
-          currentExchangeRate: 40,
-          notes: "",
-          clearAll,
-          onSuccess,
-        }),
-      { wrapper: createWrapper() },
-    );
+  it("confirma una devolución independiente por confirmStandaloneRefund omitiendo notes vacías", async () => {
+    const { result } = renderSubmitReturn([makeReturnItem()], [], "refund", "   ");
 
     await act(() => result.current.submitReturn());
 
-    expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, {
-      p_type: "refund",
-      p_returned_items: [{ product_id: "prod-1", quantity: 1, price_usd: 60, price_ves: 2400 }],
-      p_new_items: null,
-      p_exchange_rate: 40,
-      p_notes: undefined,
+    expect(mockProcessReturn).not.toHaveBeenCalled();
+    expect(mockConfirmRefund).toHaveBeenCalledWith(BUSINESS_ID, {
+      requestId: expect.any(String),
+      returnedItems: [{ product_id: "prod-1", quantity: 1, price_usd: 60 }],
+      exchangeRate: 40,
+      notes: undefined,
     });
     expect(clearAll).toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalled();
   });
 
-  it("envía un intercambio (exchange) con items nuevos y nota", async () => {
-    mockProcessReturn.mockResolvedValue(undefined);
+  it("reutiliza el mismo requestId al reintentar el mismo borrador y genera uno nuevo si cambia", async () => {
+    mockConfirmRefund
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce(makeReceipt());
+
+    const initialItems = [makeReturnItem()];
+    const { result, rerender } = renderSubmitReturn(initialItems, [], "refund", "Sin factura");
+
+    await expect(act(() => result.current.submitReturn())).rejects.toThrow("network error");
+    await expect(act(() => result.current.submitReturn())).rejects.toThrow("network error");
+
+    const updatedItems = [makeReturnItem({ quantity: 2, totalUsd: 120, totalVes: 4800 })];
+    rerender({ returnItems: updatedItems, notes: "Sin factura" });
+
+    await act(() => result.current.submitReturn());
+
+    const [[, firstPayload], [, retryPayload], [, modifiedPayload]] = mockConfirmRefund.mock.calls;
+    expect(retryPayload.requestId).toBe(firstPayload.requestId);
+    expect(modifiedPayload.requestId).not.toBe(firstPayload.requestId);
+  });
+
+  it("envía un intercambio (exchange) por processReturn con items nuevos y nota", async () => {
     const returnItem = makeReturnItem();
     const exchangeItem = makeExchangeItem();
     const { result } = renderSubmitReturn([returnItem], [exchangeItem], "exchange");
 
     await act(() => result.current.submitReturn());
 
+    expect(mockConfirmRefund).not.toHaveBeenCalled();
     expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, {
       p_type: "exchange",
       p_returned_items: [{ product_id: "prod-1", quantity: 1, price_usd: 60, price_ves: 2400 }],

@@ -47,6 +47,12 @@ COMMENT ON SCHEMA "public" IS 'standard public schema';
 
 
 
+CREATE SCHEMA IF NOT EXISTS "returns";
+
+
+ALTER SCHEMA "returns" OWNER TO "postgres";
+
+
 CREATE SCHEMA IF NOT EXISTS "sales";
 
 
@@ -149,6 +155,41 @@ $$;
 
 
 ALTER FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric DEFAULT 0) RETURNS TABLE("sale_id" "uuid", "business_id" "uuid", "user_id" "uuid", "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "exchange_rate" numeric, "products_total_usd" numeric, "products_total_ves" numeric, "surcharge_usd" numeric, "surcharge_ves" numeric, "total_usd" numeric, "total_ves" numeric, "lines" "jsonb")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select * from sales.confirm_sale(
+    p_business_id,
+    p_request_id,
+    p_lines,
+    p_exchange_rate,
+    p_surcharge_usd
+  );
+$$;
+
+
+ALTER FUNCTION "api"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text" DEFAULT NULL::"text") RETURNS TABLE("return_id" "uuid", "business_id" "uuid", "user_id" "uuid", "type" "public"."return_types", "credit_usd" numeric, "credit_ves" numeric, "difference_usd" numeric, "difference_ves" numeric, "exchange_rate" numeric, "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "notes" "text", "origin_sale_id" "uuid", "origin_cashea_order_id" "uuid", "replacement_sale_id" "uuid", "returned_items" "jsonb")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select *
+  from returns.confirm_standalone_refund(
+    p_business_id,
+    p_request_id,
+    p_returned_items,
+    p_exchange_rate,
+    p_notes
+  );
+$$;
+
+
+ALTER FUNCTION "api"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."edit_product"("p_business_id" "uuid", "p_product_id" "uuid", "p_code" character varying DEFAULT NULL::character varying, "p_description" character varying DEFAULT NULL::character varying, "p_price_usd" numeric DEFAULT NULL::numeric) RETURNS "void"
@@ -727,6 +768,62 @@ $$;
 
 
 ALTER FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "inventory"."apply_commercial_exit"("p_business_id" "uuid", "p_product_id" "uuid", "p_quantity" integer, "p_price_usd" numeric, "p_user_id" "uuid", "p_sale_id" "uuid", "p_return_id" "uuid", "p_date" "date", "p_time" time without time zone, "p_created_at" timestamp with time zone) RETURNS "uuid"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+declare
+  v_product public.products%rowtype;
+  v_recorded_at timestamptz;
+  v_local_time timestamp;
+  v_movement_id uuid;
+begin
+  select * into v_product
+  from public.products
+  where business_id = p_business_id and id = p_product_id
+  for update;
+
+  if not found then
+    raise exception 'Producto inexistente o perteneciente a otro negocio';
+  end if;
+
+  if v_product.stock < p_quantity then
+    raise exception 'Existencia insuficiente para el producto %', v_product.code;
+  end if;
+
+  v_recorded_at := inventory.stock_movement_time(
+    p_business_id,
+    p_product_id,
+    coalesce(p_created_at, now())
+  );
+  v_local_time := case
+    when v_recorded_at = p_created_at then p_date + p_time
+    else v_recorded_at at time zone 'America/Caracas'
+  end;
+
+  update public.products
+  set stock = stock - p_quantity,
+      updated_at = greatest(now(), v_recorded_at)
+  where business_id = p_business_id and id = p_product_id;
+
+  insert into public.inventory_movements (
+    business_id, type, product_id, quantity, user_id, date, time, created_at,
+    sale_id, return_id, stock_before, price_usd
+  ) values (
+    p_business_id, 'exit', p_product_id, p_quantity, p_user_id,
+    v_local_time::date, v_local_time::time, v_recorded_at,
+    p_sale_id, p_return_id, v_product.stock, p_price_usd
+  )
+  returning id into v_movement_id;
+
+  return v_movement_id;
+end;
+$$;
+
+
+ALTER FUNCTION "inventory"."apply_commercial_exit"("p_business_id" "uuid", "p_product_id" "uuid", "p_quantity" integer, "p_price_usd" numeric, "p_user_id" "uuid", "p_sale_id" "uuid", "p_return_id" "uuid", "p_date" "date", "p_time" time without time zone, "p_created_at" timestamp with time zone) OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "inventory"."entries" (
@@ -3782,34 +3879,18 @@ CREATE OR REPLACE FUNCTION "private"."process_sale_transaction"() RETURNS "trigg
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-declare
-  v_product public.products%rowtype;
-  v_recorded_at timestamptz;
-  v_local_time timestamp;
 begin
-  select * into v_product from public.products
-  where business_id = new.business_id and id = new.product_id
-  for update;
-  if not found then
-    raise exception 'Producto inexistente o perteneciente a otro negocio';
-  end if;
-  if v_product.stock < new.quantity then
-    raise exception 'Existencia insuficiente para el producto %', v_product.code;
-  end if;
-
-  v_recorded_at := inventory.stock_movement_time(new.business_id, new.product_id, new.created_at);
-  v_local_time := case when v_recorded_at = new.created_at then new.date + new.time
-    else v_recorded_at at time zone 'America/Caracas' end;
-  update public.products set stock = stock - new.quantity, updated_at = greatest(now(), v_recorded_at)
-  where business_id = new.business_id and id = new.product_id;
-
-  insert into public.inventory_movements (
-    business_id, type, product_id, quantity, user_id, date, time, created_at,
-    sale_id, return_id, stock_before, price_usd
-  ) values (
-    new.business_id, 'exit', new.product_id, new.quantity, new.user_id,
-    v_local_time::date, v_local_time::time, v_recorded_at,
-    new.sale_id, new.return_id, v_product.stock, new.price_usd
+  perform inventory.apply_commercial_exit(
+    new.business_id,
+    new.product_id,
+    new.quantity,
+    new.price_usd,
+    new.user_id,
+    new.sale_id,
+    new.return_id,
+    new.date,
+    new.time,
+    new.created_at
   );
   return new;
 end;
@@ -5222,6 +5303,627 @@ $_$;
 ALTER FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "returns"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text" DEFAULT NULL::"text") RETURNS TABLE("return_id" "uuid", "business_id" "uuid", "user_id" "uuid", "type" "public"."return_types", "credit_usd" numeric, "credit_ves" numeric, "difference_usd" numeric, "difference_ves" numeric, "exchange_rate" numeric, "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "notes" "text", "origin_sale_id" "uuid", "origin_cashea_order_id" "uuid", "replacement_sale_id" "uuid", "returned_items" "jsonb")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_actor uuid := (select auth.uid());
+  v_exchange_rate numeric(12,4);
+  v_notes text := nullif(btrim(p_notes), '');
+  v_item jsonb;
+  v_line_number integer;
+  v_product_id uuid;
+  v_quantity integer;
+  v_price_usd numeric(12,2);
+  v_price_ves numeric(12,2);
+  v_line_total_usd numeric(12,2);
+  v_line_total_ves numeric(12,2);
+  v_normalized_items jsonb := '[]'::jsonb;
+  v_line_totals_usd numeric[] := '{}'::numeric[];
+  v_allocated_line_ves numeric[];
+  v_credit_usd numeric := 0;
+  v_credit_ves numeric;
+  v_diff_usd numeric(12,2);
+  v_diff_ves numeric(12,2);
+  v_request_payload jsonb;
+  v_request returns.return_requests%rowtype;
+  v_return public.returns%rowtype;
+  v_return_item public.return_items%rowtype;
+  v_receipt_lines jsonb := '[]'::jsonb;
+  v_date date := (now() at time zone 'America/Caracas')::date;
+  v_time time := (now() at time zone 'America/Caracas')::time;
+begin
+  perform private.require_business_permission(
+    p_business_id,
+    'returns.refund',
+    'Solo un administrador puede procesar devoluciones'
+  );
+
+  if p_request_id is null then
+    raise exception 'Falta la clave de confirmación de la Devolución.';
+  end if;
+
+  if p_exchange_rate is null or p_exchange_rate <= 0 then
+    raise exception 'La tasa de cambio es requerida y debe ser mayor a 0';
+  end if;
+
+  v_exchange_rate := private.validate_exchange_rate(p_exchange_rate);
+
+  if v_notes is not null and char_length(v_notes) > 500 then
+    raise exception 'El motivo de la devolución no puede superar 500 caracteres.';
+  end if;
+
+  if p_returned_items is null
+     or jsonb_typeof(p_returned_items) is distinct from 'array'
+     or jsonb_array_length(p_returned_items) = 0 then
+    raise exception 'Debe indicar al menos un producto devuelto.';
+  end if;
+
+  for v_item, v_line_number in
+    select value, ordinality
+    from jsonb_array_elements(p_returned_items) with ordinality
+  loop
+    begin
+      if jsonb_typeof(v_item) is distinct from 'object' then
+        raise exception 'Cada renglón debe ser un objeto válido.';
+      end if;
+
+      if v_item - array['product_id', 'quantity', 'price_usd'] <> '{}'::jsonb then
+        raise exception 'El renglón contiene campos no admitidos.';
+      end if;
+
+      if jsonb_typeof(v_item->'product_id') is distinct from 'string' then
+        raise exception 'El producto es requerido.';
+      end if;
+      v_product_id := (v_item->>'product_id')::uuid;
+
+      if jsonb_typeof(v_item->'quantity') is distinct from 'number'
+         or v_item->>'quantity' !~ '^[1-9][0-9]*$' then
+        raise exception 'La cantidad debe ser un entero positivo.';
+      end if;
+      v_quantity := (v_item->>'quantity')::integer;
+
+      if jsonb_typeof(v_item->'price_usd') is distinct from 'number' then
+        raise exception 'El precio unitario es requerido.';
+      end if;
+      v_price_usd := private.validate_money_amount((v_item->>'price_usd')::numeric, 'El precio unitario');
+      if v_price_usd <= 0 then
+        raise exception 'El precio unitario debe ser mayor a 0.';
+      end if;
+      if v_price_usd >= 10000000000 then
+        raise exception 'El precio unitario excede el máximo permitido.';
+      end if;
+
+      v_line_total_usd := private.validate_money_amount(v_price_usd * v_quantity, 'El importe del renglón');
+      if v_line_total_usd >= 10000000000 then
+        raise exception 'El importe del renglón excede el máximo permitido.';
+      end if;
+    exception
+      when raise_exception or invalid_parameter_value then
+        raise exception 'Renglón %: %', v_line_number, sqlerrm;
+      when data_exception then
+        raise exception 'Renglón %: Revisa el formato y los límites de los datos.', v_line_number;
+    end;
+
+    v_credit_usd := private.validate_money_amount(v_credit_usd + v_line_total_usd, 'El Valor de lo devuelto');
+    if v_credit_usd >= 10000000000 then
+      raise exception 'El Valor de lo devuelto excede el máximo permitido.';
+    end if;
+
+    v_line_totals_usd := array_append(v_line_totals_usd, v_line_total_usd);
+    v_normalized_items := v_normalized_items || jsonb_build_array(
+      jsonb_build_object(
+        'product_id', v_product_id,
+        'quantity', v_quantity,
+        'price_usd', v_price_usd
+      )
+    );
+  end loop;
+
+  v_request_payload := jsonb_build_object(
+    'returned_items', v_normalized_items,
+    'exchange_rate', v_exchange_rate,
+    'notes', v_notes
+  );
+
+  insert into returns.return_requests (
+    business_id,
+    user_id,
+    request_id,
+    operation_kind,
+    request_payload
+  )
+  values (
+    p_business_id,
+    v_actor,
+    p_request_id,
+    'standalone_refund',
+    v_request_payload
+  )
+  on conflict on constraint return_requests_pkey do nothing
+  returning * into v_request;
+
+  if not found then
+    select *
+    into strict v_request
+    from returns.return_requests r
+    where r.business_id = p_business_id
+      and r.user_id = v_actor
+      and r.request_id = p_request_id;
+
+    if v_request.operation_kind <> 'standalone_refund'
+       or v_request.request_payload is distinct from v_request_payload then
+      raise exception 'La clave de confirmación ya se usó con otra Devolución.';
+    end if;
+
+    return query
+    select
+      r.id,
+      r.business_id,
+      r.user_id,
+      r.type,
+      r.credit_usd,
+      r.credit_ves,
+      r.difference_usd,
+      r.difference_ves,
+      r.exchange_rate,
+      r.date,
+      r.time,
+      r.created_at,
+      r.notes,
+      r.origin_sale_id,
+      r.origin_cashea_order_id,
+      r.replacement_sale_id,
+      v_request.receipt_lines
+    from public.returns r
+    where r.business_id = p_business_id
+      and r.id = v_request.return_id;
+    return;
+  end if;
+
+  v_credit_ves := private.usd_to_ves(v_credit_usd, v_exchange_rate);
+  if v_credit_ves >= 10000000000 then
+    raise exception 'El Valor de lo devuelto en bolívares excede el máximo permitido.';
+  end if;
+  v_diff_usd := -v_credit_usd;
+  v_diff_ves := -v_credit_ves;
+  v_allocated_line_ves := private.allocate_ves_amounts(v_line_totals_usd, v_exchange_rate);
+
+  insert into public.returns (
+    business_id,
+    type,
+    credit_usd,
+    credit_ves,
+    difference_usd,
+    difference_ves,
+    exchange_rate,
+    user_id,
+    date,
+    time,
+    notes,
+    origin_sale_id,
+    origin_cashea_order_id,
+    replacement_sale_id
+  )
+  values (
+    p_business_id,
+    'refund',
+    v_credit_usd,
+    v_credit_ves,
+    v_diff_usd,
+    v_diff_ves,
+    v_exchange_rate,
+    v_actor,
+    v_date,
+    v_time,
+    v_notes,
+    null,
+    null,
+    null
+  )
+  returning * into v_return;
+
+  for v_item, v_line_number in
+    select value, ordinality
+    from jsonb_array_elements(v_normalized_items) with ordinality
+  loop
+    v_product_id := (v_item->>'product_id')::uuid;
+    v_quantity := (v_item->>'quantity')::integer;
+    v_price_usd := (v_item->>'price_usd')::numeric;
+
+    if not exists (
+      select 1
+      from public.products p
+      where p.business_id = p_business_id
+        and p.id = v_product_id
+    ) then
+      raise exception 'Renglón %: Producto devuelto inexistente o perteneciente a otro negocio.', v_line_number;
+    end if;
+
+    v_line_total_ves := v_allocated_line_ves[v_line_number];
+    v_price_ves := case
+      when v_quantity = 1 then v_line_total_ves
+      else private.usd_to_ves(v_price_usd, v_exchange_rate)
+    end;
+
+    if v_price_ves <= 0 then
+      raise exception 'Renglón %: El importe convertido en bolívares debe ser mayor a 0.', v_line_number;
+    end if;
+
+    -- Triggers capture historical product_code/product_description and apply stock + inventory movement.
+    insert into public.return_items (
+      business_id,
+      return_id,
+      product_id,
+      quantity,
+      price_usd,
+      price_ves
+    )
+    values (
+      p_business_id,
+      v_return.id,
+      v_product_id,
+      v_quantity,
+      v_price_usd,
+      v_price_ves
+    )
+    returning * into v_return_item;
+
+    v_receipt_lines := v_receipt_lines || jsonb_build_array(
+      jsonb_build_object(
+        'id', v_return_item.id,
+        'product_id', v_return_item.product_id,
+        'product_code', v_return_item.product_code,
+        'product_description', v_return_item.product_description,
+        'quantity', v_return_item.quantity,
+        'price_usd', v_return_item.price_usd,
+        'price_ves', v_return_item.price_ves,
+        'total_usd', v_line_totals_usd[v_line_number],
+        'total_ves', v_line_total_ves
+      )
+    );
+  end loop;
+
+  update returns.return_requests
+  set return_id = v_return.id,
+      receipt_lines = v_receipt_lines
+  where returns.return_requests.business_id = p_business_id
+    and returns.return_requests.user_id = v_actor
+    and returns.return_requests.request_id = p_request_id;
+
+  return query
+  select
+    v_return.id,
+    v_return.business_id,
+    v_return.user_id,
+    v_return.type,
+    v_return.credit_usd,
+    v_return.credit_ves,
+    v_return.difference_usd,
+    v_return.difference_ves,
+    v_return.exchange_rate,
+    v_return.date,
+    v_return.time,
+    v_return.created_at,
+    v_return.notes,
+    v_return.origin_sale_id,
+    v_return.origin_cashea_order_id,
+    v_return.replacement_sale_id,
+    v_receipt_lines;
+end;
+$_$;
+
+
+ALTER FUNCTION "returns"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sales"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric DEFAULT 0) RETURNS TABLE("sale_id" "uuid", "business_id" "uuid", "user_id" "uuid", "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "exchange_rate" numeric, "products_total_usd" numeric, "products_total_ves" numeric, "surcharge_usd" numeric, "surcharge_ves" numeric, "total_usd" numeric, "total_ves" numeric, "lines" "jsonb")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $_$
+declare
+  v_actor uuid := (select auth.uid());
+  v_exchange_rate numeric(12,4);
+  v_surcharge_usd numeric(12,2);
+  v_surcharge_ves numeric(12,2);
+  v_line jsonb;
+  v_number integer;
+  v_product_id uuid;
+  v_quantity integer;
+  v_price_usd numeric(12,2);
+  v_line_total_usd numeric(12,2);
+  v_product_ids uuid[] := '{}';
+  v_quantities integer[] := '{}';
+  v_prices_usd numeric(12,2)[] := '{}';
+  v_line_totals_usd numeric[] := '{}';
+  v_normalized_lines jsonb := '[]'::jsonb;
+  v_request_payload jsonb;
+  v_request sales.sale_requests%rowtype;
+  v_distinct_product_ids uuid[];
+  v_locked_count integer;
+  v_alloc_inputs numeric[];
+  v_alloc_ves numeric[];
+  v_line_count integer;
+  v_now timestamptz;
+  v_date date;
+  v_time time without time zone;
+  v_sale_id uuid;
+  v_idx integer;
+  v_price_ves numeric(12,2);
+begin
+  perform private.require_business_permission(p_business_id, 'operations.use');
+
+  if p_request_id is null then
+    raise exception 'Falta la clave de confirmación de la Venta.';
+  end if;
+
+  if jsonb_typeof(p_lines) is distinct from 'array' then
+    raise exception 'La Venta debe contener una lista de Renglones';
+  end if;
+
+  if jsonb_array_length(p_lines) = 0 then
+    raise exception 'La Venta debe contener al menos un Renglón';
+  end if;
+
+  v_exchange_rate := private.validate_exchange_rate(p_exchange_rate);
+  v_surcharge_usd := private.validate_money_amount(coalesce(p_surcharge_usd, 0), 'El recargo en USD');
+  if v_surcharge_usd < 0 then
+    raise exception 'El recargo en USD no puede ser negativo';
+  end if;
+
+  for v_line, v_number in
+    select value, ordinality::integer
+    from jsonb_array_elements(p_lines) with ordinality
+  loop
+    begin
+      if jsonb_typeof(v_line) is distinct from 'object'
+         or v_line - array['product_id', 'quantity', 'price_usd'] <> '{}' then
+        raise exception 'El Renglón contiene campos no admitidos.';
+      end if;
+
+      if jsonb_typeof(v_line->'product_id') is distinct from 'string'
+         or btrim(v_line->>'product_id') = '' then
+        raise exception 'Falta el Producto del Renglón.';
+      end if;
+      v_product_id := (v_line->>'product_id')::uuid;
+
+      if jsonb_typeof(v_line->'quantity') is distinct from 'number'
+         or v_line->>'quantity' !~ '^[1-9][0-9]*$' then
+        raise exception 'La cantidad debe ser un entero positivo.';
+      end if;
+      v_quantity := (v_line->>'quantity')::integer;
+
+      if jsonb_typeof(v_line->'price_usd') is distinct from 'number' then
+        raise exception 'El precio en USD es requerido.';
+      end if;
+      v_price_usd := private.validate_money_amount((v_line->>'price_usd')::numeric, 'El precio en USD');
+      if v_price_usd <= 0 then
+        raise exception 'El precio en USD debe ser mayor a 0.';
+      end if;
+
+      v_line_total_usd := private.validate_money_amount(
+        private.round_money(v_price_usd * v_quantity),
+        'El subtotal del Renglón en USD'
+      );
+    exception
+      when raise_exception or invalid_parameter_value then
+        raise exception 'Renglón %: %', v_number, sqlerrm;
+      when data_exception then
+        raise exception 'Renglón %: Revisa el formato y los límites de los datos.', v_number;
+    end;
+
+    v_product_ids := array_append(v_product_ids, v_product_id);
+    v_quantities := array_append(v_quantities, v_quantity);
+    v_prices_usd := array_append(v_prices_usd, v_price_usd);
+    v_line_totals_usd := array_append(v_line_totals_usd, v_line_total_usd);
+    v_normalized_lines := v_normalized_lines || jsonb_build_array(
+      jsonb_build_object(
+        'product_id', v_product_id,
+        'quantity', v_quantity,
+        'price_usd', v_price_usd
+      )
+    );
+  end loop;
+
+  v_request_payload := jsonb_build_object(
+    'exchange_rate', v_exchange_rate,
+    'surcharge_usd', v_surcharge_usd,
+    'lines', v_normalized_lines
+  );
+
+  insert into sales.sale_requests (business_id, user_id, request_id, request_payload)
+  values (p_business_id, v_actor, p_request_id, v_request_payload)
+  on conflict on constraint sale_requests_pkey do nothing
+  returning * into v_request;
+
+  if not found then
+    select r.* into strict v_request
+    from sales.sale_requests r
+    where r.business_id = p_business_id
+      and r.user_id = v_actor
+      and r.request_id = p_request_id;
+
+    if v_request.request_payload is distinct from v_request_payload then
+      raise exception 'La clave de confirmación ya se usó con otra Venta.';
+    end if;
+
+    return query select * from sales.sale_receipt(p_business_id, v_request.sale_id);
+    return;
+  end if;
+
+  select array_agg(distinct id order by id)
+  into v_distinct_product_ids
+  from unnest(v_product_ids) as u(id);
+
+  select count(*)
+  into v_locked_count
+  from (
+    select p.id
+    from public.products p
+    where p.business_id = p_business_id
+      and p.id = any(v_distinct_product_ids)
+    order by p.id
+    for update
+  ) locked_products;
+
+  if v_locked_count <> cardinality(v_distinct_product_ids) then
+    raise exception 'Producto inexistente o perteneciente a otro negocio';
+  end if;
+
+  v_line_count := cardinality(v_product_ids);
+  v_alloc_inputs := case
+    when v_surcharge_usd > 0 then v_line_totals_usd || array[v_surcharge_usd]
+    else v_line_totals_usd
+  end;
+  v_alloc_ves := private.allocate_ves_amounts(v_alloc_inputs, v_exchange_rate);
+  v_surcharge_ves := case
+    when v_surcharge_usd > 0 then v_alloc_ves[v_line_count + 1]
+    else 0::numeric(12,2)
+  end;
+
+  v_now := now();
+  v_date := (v_now at time zone 'America/Caracas')::date;
+  v_time := (v_now at time zone 'America/Caracas')::time;
+
+  insert into public.sales (
+    business_id,
+    user_id,
+    date,
+    time,
+    created_at,
+    exchange_rate,
+    surcharge_usd,
+    surcharge_ves
+  ) values (
+    p_business_id,
+    v_actor,
+    v_date,
+    v_time,
+    v_now,
+    v_exchange_rate,
+    v_surcharge_usd,
+    v_surcharge_ves
+  )
+  returning id into v_sale_id;
+
+  update sales.sale_requests r
+  set sale_id = v_sale_id
+  where r.business_id = p_business_id
+    and r.user_id = v_actor
+    and r.request_id = p_request_id;
+
+  for v_idx in 1..v_line_count loop
+    v_price_ves := private.usd_to_ves(v_prices_usd[v_idx], v_exchange_rate);
+
+    insert into public.transactions (
+      business_id,
+      sale_id,
+      line_number,
+      product_id,
+      quantity,
+      price_usd,
+      price_ves,
+      total_ves,
+      exchange_rate,
+      user_id,
+      date,
+      time,
+      created_at
+    ) values (
+      p_business_id,
+      v_sale_id,
+      v_idx,
+      v_product_ids[v_idx],
+      v_quantities[v_idx],
+      v_prices_usd[v_idx],
+      v_price_ves,
+      v_alloc_ves[v_idx],
+      v_exchange_rate,
+      v_actor,
+      v_date,
+      v_time,
+      v_now
+    );
+  end loop;
+
+  return query select * from sales.sale_receipt(p_business_id, v_sale_id);
+end;
+$_$;
+
+
+ALTER FUNCTION "sales"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sales"."default_transaction_total_ves"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO ''
+    AS $$
+begin
+  if new.total_ves is null then
+    new.total_ves := round(new.price_ves * new.quantity, 2);
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "sales"."default_transaction_total_ves"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "sales"."sale_receipt"("p_business_id" "uuid", "p_sale_id" "uuid") RETURNS TABLE("sale_id" "uuid", "business_id" "uuid", "user_id" "uuid", "date" "date", "time" time without time zone, "created_at" timestamp with time zone, "exchange_rate" numeric, "products_total_usd" numeric, "products_total_ves" numeric, "surcharge_usd" numeric, "surcharge_ves" numeric, "total_usd" numeric, "total_ves" numeric, "lines" "jsonb")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  select
+    s.id as sale_id,
+    s.business_id,
+    s.user_id,
+    s.date,
+    s.time,
+    s.created_at,
+    coalesce(s.exchange_rate, agg.exchange_rate) as exchange_rate,
+    agg.products_total_usd::numeric(12,2),
+    agg.products_total_ves::numeric(12,2),
+    s.surcharge_usd,
+    s.surcharge_ves,
+    (agg.products_total_usd + s.surcharge_usd)::numeric(12,2) as total_usd,
+    (agg.products_total_ves + s.surcharge_ves)::numeric(12,2) as total_ves,
+    agg.lines
+  from public.sales s
+  join lateral (
+    select
+      min(t.exchange_rate)::numeric(12,4) as exchange_rate,
+      sum(t.total_usd) as products_total_usd,
+      sum(t.total_ves) as products_total_ves,
+      jsonb_agg(
+        jsonb_build_object(
+          'id', t.id,
+          'line_number', t.line_number,
+          'product_id', t.product_id,
+          'product_code', t.product_code,
+          'product_description', t.product_description,
+          'quantity', t.quantity,
+          'price_usd', t.price_usd,
+          'price_ves', t.price_ves,
+          'total_usd', t.total_usd,
+          'total_ves', t.total_ves
+        )
+        order by coalesce(t.line_number, 2147483647), t.created_at, t.id
+      ) as lines
+    from public.transactions t
+    where t.business_id = s.business_id
+      and t.sale_id = s.id
+      and t.return_id is null
+  ) agg on true
+  where s.business_id = p_business_id
+    and s.id = p_sale_id;
+$$;
+
+
+ALTER FUNCTION "sales"."sale_receipt"("p_business_id" "uuid", "p_sale_id" "uuid") OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."businesses" (
     "id" "uuid" NOT NULL,
     "name" character varying(120) NOT NULL,
@@ -5294,7 +5996,14 @@ CREATE TABLE IF NOT EXISTS "public"."sales" (
     "user_id" "uuid" NOT NULL,
     "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
     "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "exchange_rate" numeric(12,4),
+    "surcharge_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "surcharge_ves" numeric(12,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT "sales_exchange_rate_check" CHECK ((("exchange_rate" IS NULL) OR ("exchange_rate" > (0)::numeric))),
+    CONSTRAINT "sales_surcharge_consistency_check" CHECK (((("surcharge_usd" = (0)::numeric) AND ("surcharge_ves" = (0)::numeric)) OR ("surcharge_usd" > (0)::numeric))),
+    CONSTRAINT "sales_surcharge_usd_check" CHECK ((("surcharge_usd" >= (0)::numeric) AND ("surcharge_usd" = "round"("surcharge_usd", 2)))),
+    CONSTRAINT "sales_surcharge_ves_check" CHECK ((("surcharge_ves" >= (0)::numeric) AND ("surcharge_ves" = "round"("surcharge_ves", 2))))
 );
 
 
@@ -5313,17 +6022,20 @@ CREATE TABLE IF NOT EXISTS "public"."transactions" (
     "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"(),
     "total_usd" numeric(12,2) GENERATED ALWAYS AS (("price_usd" * ("quantity")::numeric)) STORED,
-    "total_ves" numeric(12,2) GENERATED ALWAYS AS (("price_ves" * ("quantity")::numeric)) STORED,
+    "total_ves" numeric(12,2) NOT NULL,
     "return_id" "uuid",
     "business_id" "uuid" NOT NULL,
     "sale_id" "uuid",
     "product_code" "text",
     "product_description" "text",
+    "line_number" integer,
     CONSTRAINT "transactions_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
+    CONSTRAINT "transactions_line_number_check" CHECK ((("line_number" IS NULL) OR ("line_number" > 0))),
     CONSTRAINT "transactions_price_usd_check" CHECK (("price_usd" > (0)::numeric)),
     CONSTRAINT "transactions_price_ves_check" CHECK (("price_ves" > (0)::numeric)),
     CONSTRAINT "transactions_quantity_check" CHECK (("quantity" > 0)),
-    CONSTRAINT "transactions_sale_or_return_check" CHECK ((("sale_id" IS NULL) OR ("return_id" IS NULL)))
+    CONSTRAINT "transactions_sale_or_return_check" CHECK ((("sale_id" IS NULL) OR ("return_id" IS NULL))),
+    CONSTRAINT "transactions_total_ves_check" CHECK ((("total_ves" >= (0)::numeric) AND ("total_ves" = "round"("total_ves", 2))))
 );
 
 
@@ -5344,17 +6056,21 @@ CREATE OR REPLACE VIEW "sales"."billed_operations" WITH ("security_invoker"='tru
     "s"."date",
     "s"."time",
     "s"."created_at",
-    "agg"."exchange_rate",
+    COALESCE("s"."exchange_rate", "agg"."exchange_rate") AS "exchange_rate",
     "agg"."line_count",
     "agg"."units",
-    "agg"."total_usd",
-    "agg"."total_ves"
+    ("agg"."products_total_usd" + "s"."surcharge_usd") AS "total_usd",
+    ("agg"."products_total_ves" + "s"."surcharge_ves") AS "total_ves",
+    "agg"."products_total_usd",
+    "agg"."products_total_ves",
+    "s"."surcharge_usd",
+    "s"."surcharge_ves"
    FROM ("public"."sales" "s"
      JOIN LATERAL ( SELECT ("min"("t"."exchange_rate"))::numeric(12,4) AS "exchange_rate",
             ("count"(*))::integer AS "line_count",
             ("sum"("t"."quantity"))::integer AS "units",
-            "sum"("t"."total_usd") AS "total_usd",
-            "sum"("t"."total_ves") AS "total_ves"
+            "sum"("t"."total_usd") AS "products_total_usd",
+            "sum"("t"."total_ves") AS "products_total_ves"
            FROM "public"."transactions" "t"
           WHERE (("t"."business_id" = "s"."business_id") AND ("t"."sale_id" = "s"."id") AND ("t"."return_id" IS NULL))
          HAVING ("count"(*) > 0)) "agg" ON (true))
@@ -5374,7 +6090,11 @@ UNION ALL
     1 AS "line_count",
     "t"."quantity" AS "units",
     ("t"."total_usd")::numeric AS "total_usd",
-    ("t"."total_ves")::numeric AS "total_ves"
+    ("t"."total_ves")::numeric AS "total_ves",
+    ("t"."total_usd")::numeric AS "products_total_usd",
+    ("t"."total_ves")::numeric AS "products_total_ves",
+    (0)::numeric(12,2) AS "surcharge_usd",
+    (0)::numeric(12,2) AS "surcharge_ves"
    FROM "public"."transactions" "t"
   WHERE (("t"."sale_id" IS NULL) AND ("t"."return_id" IS NULL))
 UNION ALL
@@ -5392,13 +6112,17 @@ UNION ALL
     "r"."exchange_rate",
     "agg"."line_count",
     "agg"."units",
-    "agg"."total_usd",
-    "agg"."total_ves"
+    "agg"."products_total_usd" AS "total_usd",
+    "agg"."products_total_ves" AS "total_ves",
+    "agg"."products_total_usd",
+    "agg"."products_total_ves",
+    (0)::numeric(12,2) AS "surcharge_usd",
+    (0)::numeric(12,2) AS "surcharge_ves"
    FROM ("public"."returns" "r"
      JOIN LATERAL ( SELECT ("count"(*))::integer AS "line_count",
             ("sum"("t"."quantity"))::integer AS "units",
-            "sum"("t"."total_usd") AS "total_usd",
-            "sum"("t"."total_ves") AS "total_ves"
+            "sum"("t"."total_usd") AS "products_total_usd",
+            "sum"("t"."total_ves") AS "products_total_ves"
            FROM "public"."transactions" "t"
           WHERE (("t"."business_id" = "r"."business_id") AND ("t"."return_id" = "r"."id") AND ("t"."sale_id" IS NULL))
          HAVING ("count"(*) > 0)) "agg" ON (true));
@@ -5423,7 +6147,11 @@ CREATE OR REPLACE VIEW "api"."billed_operations" WITH ("security_invoker"='true'
     "line_count",
     "units",
     "total_usd",
-    "total_ves"
+    "total_ves",
+    "products_total_usd",
+    "products_total_ves",
+    "surcharge_usd",
+    "surcharge_ves"
    FROM "sales"."billed_operations";
 
 
@@ -5501,7 +6229,8 @@ CREATE OR REPLACE VIEW "sales"."sale_lines" WITH ("security_invoker"='true') AS
     "t"."user_id",
     "t"."date",
     "t"."time",
-    "t"."created_at"
+    "t"."created_at",
+    "t"."line_number"
    FROM ("public"."transactions" "t"
      JOIN "public"."products" "p" ON ((("p"."business_id" = "t"."business_id") AND ("p"."id" = "t"."product_id"))))
   WHERE ("t"."return_id" IS NULL);
@@ -5529,7 +6258,8 @@ CREATE OR REPLACE VIEW "api"."sale_lines" WITH ("security_invoker"='true') AS
     "user_id",
     "date",
     "time",
-    "created_at"
+    "created_at",
+    "line_number"
    FROM "sales"."sale_lines";
 
 
@@ -5622,11 +6352,11 @@ CREATE OR REPLACE VIEW "sales"."sales" WITH ("security_invoker"='true') AS
     "s"."date",
     "s"."time",
     "s"."created_at",
-    "agg"."exchange_rate",
+    COALESCE("s"."exchange_rate", "agg"."exchange_rate") AS "exchange_rate",
     "agg"."line_count",
     "agg"."quantity",
-    "agg"."total_usd",
-    "agg"."total_ves",
+    ("agg"."products_total_usd" + "s"."surcharge_usd") AS "total_usd",
+    ("agg"."products_total_ves" + "s"."surcharge_ves") AS "total_ves",
     "agg"."lines",
     "co"."id" AS "cashea_order_id",
     "co"."order_number" AS "cashea_order_number",
@@ -5635,14 +6365,18 @@ CREATE OR REPLACE VIEW "sales"."sales" WITH ("security_invoker"='true') AS
     "rr"."id" AS "replacement_return_id",
     "rr"."date" AS "replacement_return_date",
     "orr"."id" AS "origin_return_id",
-    "orr"."date" AS "origin_return_date"
+    "orr"."date" AS "origin_return_date",
+    "agg"."products_total_usd",
+    "agg"."products_total_ves",
+    "s"."surcharge_usd",
+    "s"."surcharge_ves"
    FROM ((((("public"."sales" "s"
      JOIN LATERAL ( SELECT ("min"("l"."exchange_rate"))::numeric(12,4) AS "exchange_rate",
             ("count"(*))::integer AS "line_count",
             ("sum"("l"."quantity"))::integer AS "quantity",
-            "sum"("l"."total_usd") AS "total_usd",
-            "sum"("l"."total_ves") AS "total_ves",
-            "jsonb_agg"("jsonb_build_object"('id', "l"."id", 'product_id', "l"."product_id", 'product_code', "l"."product_code", 'product_description', "l"."product_description", 'is_current_product_reference', "l"."is_current_product_reference", 'quantity', "l"."quantity", 'price_usd', "l"."price_usd", 'price_ves', "l"."price_ves", 'total_usd', "l"."total_usd", 'total_ves', "l"."total_ves") ORDER BY "l"."created_at", "l"."id") AS "lines"
+            "sum"("l"."total_usd") AS "products_total_usd",
+            "sum"("l"."total_ves") AS "products_total_ves",
+            "jsonb_agg"("jsonb_build_object"('id', "l"."id", 'product_id', "l"."product_id", 'product_code', "l"."product_code", 'product_description', "l"."product_description", 'is_current_product_reference', "l"."is_current_product_reference", 'quantity', "l"."quantity", 'price_usd', "l"."price_usd", 'price_ves', "l"."price_ves", 'total_usd', "l"."total_usd", 'total_ves', "l"."total_ves") ORDER BY COALESCE("l"."line_number", 2147483647), "l"."created_at", "l"."id") AS "lines"
            FROM "sales"."sale_lines" "l"
           WHERE (("l"."business_id" = "s"."business_id") AND ("l"."sale_id" = "s"."id"))
          HAVING ("count"(*) > 0)) "agg" ON (true))
@@ -5694,7 +6428,11 @@ UNION ALL
     NULL::"uuid" AS "replacement_return_id",
     NULL::"date" AS "replacement_return_date",
     NULL::"uuid" AS "origin_return_id",
-    NULL::"date" AS "origin_return_date"
+    NULL::"date" AS "origin_return_date",
+    ("l"."total_usd")::numeric AS "products_total_usd",
+    ("l"."total_ves")::numeric AS "products_total_ves",
+    (0)::numeric(12,2) AS "surcharge_usd",
+    (0)::numeric(12,2) AS "surcharge_ves"
    FROM ("sales"."sale_lines" "l"
      LEFT JOIN "public"."users" "u" ON (("u"."id" = "l"."user_id")))
   WHERE ("l"."sale_id" IS NULL);
@@ -5726,7 +6464,11 @@ CREATE OR REPLACE VIEW "api"."sales" WITH ("security_invoker"='true') AS
     "replacement_return_id",
     "replacement_return_date",
     "origin_return_id",
-    "origin_return_date"
+    "origin_return_date",
+    "products_total_usd",
+    "products_total_ves",
+    "surcharge_usd",
+    "surcharge_ves"
    FROM "sales"."sales";
 
 
@@ -5931,6 +6673,35 @@ CREATE TABLE IF NOT EXISTS "public"."user_business_access" (
 ALTER TABLE "public"."user_business_access" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "returns"."return_requests" (
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "operation_kind" "text" NOT NULL,
+    "request_payload" "jsonb" NOT NULL,
+    "return_id" "uuid",
+    "receipt_lines" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "return_requests_operation_kind_check" CHECK (("operation_kind" = 'standalone_refund'::"text"))
+);
+
+
+ALTER TABLE "returns"."return_requests" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "sales"."sale_requests" (
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "sale_id" "uuid",
+    "request_payload" "jsonb" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "sales"."sale_requests" OWNER TO "postgres";
+
+
 ALTER TABLE ONLY "inventory"."entries"
     ADD CONSTRAINT "entries_business_id_id_key" UNIQUE ("business_id", "id");
 
@@ -6108,6 +6879,16 @@ ALTER TABLE ONLY "public"."users"
 
 ALTER TABLE ONLY "public"."users"
     ADD CONSTRAINT "users_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "returns"."return_requests"
+    ADD CONSTRAINT "return_requests_pkey" PRIMARY KEY ("business_id", "user_id", "request_id");
+
+
+
+ALTER TABLE ONLY "sales"."sale_requests"
+    ADD CONSTRAINT "sale_requests_pkey" PRIMARY KEY ("business_id", "user_id", "request_id");
 
 
 
@@ -6312,6 +7093,10 @@ CREATE OR REPLACE TRIGGER "capture_sale_product" BEFORE INSERT ON "public"."tran
 
 
 CREATE OR REPLACE TRIGGER "check_historical_cashea_group" BEFORE INSERT OR UPDATE ON "public"."cashea_orders" FOR EACH ROW EXECUTE FUNCTION "private"."check_historical_cashea_group"();
+
+
+
+CREATE OR REPLACE TRIGGER "default_transaction_total_ves" BEFORE INSERT ON "public"."transactions" FOR EACH ROW EXECUTE FUNCTION "sales"."default_transaction_total_ves"();
 
 
 
@@ -6605,6 +7390,21 @@ ALTER TABLE ONLY "public"."users"
 
 
 
+ALTER TABLE ONLY "returns"."return_requests"
+    ADD CONSTRAINT "return_requests_business_return_fkey" FOREIGN KEY ("business_id", "return_id") REFERENCES "public"."returns"("business_id", "id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "sales"."sale_requests"
+    ADD CONSTRAINT "sale_requests_business_sale_fkey" FOREIGN KEY ("business_id", "sale_id") REFERENCES "public"."sales"("business_id", "id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "sales"."sale_requests"
+    ADD CONSTRAINT "sale_requests_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE "inventory"."entries" ENABLE ROW LEVEL SECURITY;
 
 
@@ -6752,6 +7552,12 @@ CREATE POLICY "users_select" ON "public"."users" FOR SELECT TO "authenticated" U
 
 
 
+ALTER TABLE "returns"."return_requests" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "sales"."sale_requests" ENABLE ROW LEVEL SECURITY;
+
+
 GRANT USAGE ON SCHEMA "api" TO "authenticated";
 
 
@@ -6778,6 +7584,11 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
+GRANT USAGE ON SCHEMA "returns" TO "authenticated";
+GRANT USAGE ON SCHEMA "returns" TO "service_role";
+
+
+
 GRANT USAGE ON SCHEMA "sales" TO "authenticated";
 GRANT USAGE ON SCHEMA "sales" TO "service_role";
 
@@ -6791,6 +7602,17 @@ GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_re
 
 REVOKE ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."confirm_inventory_entry"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "api"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
 
 
 
@@ -6909,6 +7731,10 @@ GRANT SELECT,INSERT ON TABLE "public"."inventory_movements" TO "authenticated";
 REVOKE ALL ON FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "inventory"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "inventory"."apply_commercial_exit"("p_business_id" "uuid", "p_product_id" "uuid", "p_quantity" integer, "p_price_usd" numeric, "p_user_id" "uuid", "p_sale_id" "uuid", "p_return_id" "uuid", "p_date" "date", "p_time" time without time zone, "p_created_at" timestamp with time zone) FROM PUBLIC;
 
 
 
@@ -7461,6 +8287,25 @@ GRANT ALL ON FUNCTION "public"."update_cashea_settings"("p_business_id" "uuid", 
 REVOKE ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."void_cashea_order"("p_business_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "returns"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "returns"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "returns"."confirm_standalone_refund"("p_business_id" "uuid", "p_request_id" "uuid", "p_returned_items" "jsonb", "p_exchange_rate" numeric, "p_notes" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "sales"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric) FROM PUBLIC;
+GRANT ALL ON FUNCTION "sales"."confirm_sale"("p_business_id" "uuid", "p_request_id" "uuid", "p_lines" "jsonb", "p_exchange_rate" numeric, "p_surcharge_usd" numeric) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "sales"."default_transaction_total_ves"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "sales"."sale_receipt"("p_business_id" "uuid", "p_sale_id" "uuid") FROM PUBLIC;
 
 
 

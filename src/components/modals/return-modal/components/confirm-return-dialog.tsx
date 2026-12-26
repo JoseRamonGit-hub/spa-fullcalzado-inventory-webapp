@@ -2,8 +2,8 @@ import { ConfirmationAmounts } from "../../shared/confirmation-amounts";
 import { TableHead } from "@/components/ui/table";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { PendingReturnItem, PendingExchangeItem, ReturnSummary } from "../types";
-import { MODAL_SUBMISSION_ERROR_MESSAGES } from "@/components/modals/shared/submission-messages";
-import { getReturnPresentation } from "../return-presentation";
+import { getReturnSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
+import { getReturnAmountDetails, getReturnPresentation } from "../return-presentation";
 import {
   ConfirmDialogLineRow,
   ConfirmDialogLineTable,
@@ -21,6 +21,7 @@ type ConfirmReturnDialogProps = {
   exchangeItems: readonly PendingExchangeItem[];
   summary: ReturnSummary;
   exchangeRate: ModalExchangeRate;
+  permissionBlockedReason: string | null;
   isSubmissionPending: boolean;
   notes: string;
   onConfirmSubmit: () => void | Promise<void>;
@@ -33,11 +34,11 @@ export function ConfirmReturnDialog({
   exchangeItems,
   summary,
   exchangeRate,
+  permissionBlockedReason,
   isSubmissionPending,
   notes,
   onConfirmSubmit,
 }: ConfirmReturnDialogProps) {
-  const { creditUsd, creditVes, newPurchaseUsd, newPurchaseVes } = summary;
   const presentation = getReturnPresentation(summary, true);
   const { isExchange } = presentation;
   const returnedUnitCount = returnItems.reduce((total, item) => total + item.quantity, 0);
@@ -55,12 +56,10 @@ export function ConfirmReturnDialog({
       description={`${returnedUnitCount} ${returnedUnitCount === 1 ? "unidad" : "unidades"} de entrada${isExchange ? ` · ${exchangedUnitCount} ${exchangedUnitCount === 1 ? "unidad" : "unidades"} de salida` : ""}`}
       confirmLabel={presentation.actionLabel}
       pendingLabel="Registrando..."
-      submissionErrorMessage={
-        isExchange ? MODAL_SUBMISSION_ERROR_MESSAGES.exchange : MODAL_SUBMISSION_ERROR_MESSAGES.refund
-      }
+      submissionErrorMessage={(error) => getReturnSubmissionErrorMessage(error, summary.returnType)}
       isSubmissionPending={isSubmissionPending}
       onConfirmSubmit={onConfirmSubmit}
-      confirmDisabled={!exchangeRate.isReady}
+      confirmDisabled={!exchangeRate.isReady || Boolean(permissionBlockedReason)}
       contentClassName="data-[size=default]:sm:max-w-2xl"
     >
       <ConfirmDialogTableSection className="bg-card border-border/80 sm:max-h-52">
@@ -106,14 +105,7 @@ export function ConfirmReturnDialog({
       </ConfirmDialogTableSection>
 
       <ConfirmationAmounts
-        details={
-          isExchange
-            ? [
-                { label: "Valor de lo devuelto", usd: creditUsd, ves: exchangeRate.isReady ? creditVes : null },
-                { label: "Nueva compra", usd: newPurchaseUsd, ves: exchangeRate.isReady ? newPurchaseVes : null },
-              ]
-            : []
-        }
+        details={getReturnAmountDetails(summary, exchangeRate.isReady)}
         totalClassName={`text-sm leading-tight ${presentation.differenceClassName}`}
         total={{
           label: presentation.outcomeLabel,
@@ -123,6 +115,11 @@ export function ConfirmReturnDialog({
         rate={exchangeRate.isReady ? exchangeRate.displayValue : null}
       />
       {!exchangeRate.isReady && <p className="text-warning-foreground text-xs">{exchangeRate.statusMessage}</p>}
+      {permissionBlockedReason && (
+        <p role="alert" className="text-destructive text-xs font-medium">
+          {permissionBlockedReason}
+        </p>
+      )}
       {notes && (
         <p className="text-xs break-words whitespace-pre-wrap">
           <span className="text-muted-foreground">Motivo: </span>

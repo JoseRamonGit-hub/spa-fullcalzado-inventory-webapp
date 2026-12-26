@@ -103,6 +103,10 @@ export type SaleRecord = {
   quantity: number;
   total_usd: number;
   total_ves: number;
+  products_total_usd: number;
+  products_total_ves: number;
+  surcharge_usd: number;
+  surcharge_ves: number;
   lines: SaleLine[];
   cashea_order: SaleLinkedCasheaOrder | null;
   linked_return: SaleLinkedReturn | null;
@@ -157,6 +161,51 @@ export type PricedProductLineInput = {
   price_ves: number;
 };
 
+export type StandaloneRefundLineInput = {
+  product_id: string;
+  quantity: number;
+  price_usd: number;
+};
+
+export type ConfirmStandaloneRefundPayload = {
+  requestId: string;
+  returnedItems: StandaloneRefundLineInput[];
+  exchangeRate: number;
+  notes?: string;
+};
+
+export type StandaloneRefundReceiptLine = {
+  id: string;
+  product_id: string;
+  product_code: string;
+  product_description: string;
+  quantity: number;
+  price_usd: number;
+  price_ves: number;
+  total_usd: number;
+  total_ves: number;
+};
+
+export type StandaloneRefundReceipt = {
+  return_id: string;
+  business_id: string;
+  user_id: string;
+  type: Return["type"];
+  credit_usd: number;
+  credit_ves: number;
+  difference_usd: number;
+  difference_ves: number;
+  exchange_rate: number;
+  date: string;
+  time: string;
+  created_at: string | null;
+  notes: string | null;
+  origin_sale_id: string | null;
+  origin_cashea_order_id: string | null;
+  replacement_sale_id: string | null;
+  returned_items: StandaloneRefundReceiptLine[];
+};
+
 export type ProcessReturnPayload = {
   p_type: "exchange" | "refund";
   p_returned_items: PricedProductLineInput[];
@@ -173,4 +222,47 @@ export type ProcessSalePayload = {
   p_items: PricedProductLineInput[];
   p_exchange_rate: number;
   p_cashea?: CasheaOrderInput;
+};
+
+export type ConfirmSaleLineInput = {
+  product_id: string;
+  quantity: number;
+  price_usd: number;
+};
+
+export type ConfirmSalePayload = {
+  requestId: string;
+  lines: ConfirmSaleLineInput[];
+  exchangeRate: number;
+  surchargeUsd?: number;
+};
+
+export type ConfirmedSaleReceiptLine = {
+  id: string;
+  line_number: number;
+  product_id: string;
+  product_code: string;
+  product_description: string;
+  quantity: number;
+  price_usd: number;
+  price_ves: number;
+  total_usd: number;
+  total_ves: number;
+};
+
+export type ConfirmedSaleReceipt = {
+  sale_id: string;
+  business_id: string;
+  user_id: string;
+  date: string;
+  time: string;
+  created_at: string;
+  exchange_rate: number;
+  products_total_usd: number;
+  products_total_ves: number;
+  surcharge_usd: number;
+  surcharge_ves: number;
+  total_usd: number;
+  total_ves: number;
+  lines: ConfirmedSaleReceiptLine[];
 };

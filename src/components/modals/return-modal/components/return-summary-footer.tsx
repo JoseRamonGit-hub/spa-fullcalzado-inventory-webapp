@@ -3,15 +3,15 @@ import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ModalFooterActionRow, ModalShortcutActionButton } from "@/components/modals/shared/modal-ui";
 import type { ModalExchangeRate } from "@/components/modals/shared/use-modal-exchange-rate";
-import { useCan } from "@/features/auth";
 import { ConfirmationAmounts } from "@/components/modals/shared/confirmation-amounts";
 import type { ReturnSummary } from "../types";
-import { getReturnPresentation } from "../return-presentation";
+import { getReturnAmountDetails, getReturnPresentation } from "../return-presentation";
 
 type ReturnSummaryFooterProps = {
   hasReturnItems: boolean;
   summary: ReturnSummary;
   exchangeRate: ModalExchangeRate;
+  permissionBlockedReason: string | null;
   isSubmissionPending: boolean;
   notes: string;
   onNotesChange: (notes: string) => void;
@@ -22,30 +22,18 @@ export function ReturnSummaryFooter({
   hasReturnItems,
   summary,
   exchangeRate,
+  permissionBlockedReason,
   isSubmissionPending,
   notes,
   onNotesChange,
   onOpenConfirmDialog,
 }: ReturnSummaryFooterProps) {
-  const { returnType, differenceUsd } = summary;
-  const canOperate = useCan("operations.use");
-  const canRefund = useCan("returns.refund");
   const presentation = getReturnPresentation(summary, hasReturnItems);
-
-  const isBlockedByRole = !canRefund && (returnType === "refund" || differenceUsd < 0);
   const isBlockedByExchangeRate = !exchangeRate.isReady;
-  const canSubmit =
-    canOperate && hasReturnItems && !isSubmissionPending && !isBlockedByRole && !isBlockedByExchangeRate;
+  const canSubmit = hasReturnItems && !isSubmissionPending && !permissionBlockedReason && !isBlockedByExchangeRate;
 
   const buttonLabel = isSubmissionPending ? "Registrando..." : presentation.actionLabel;
-
-  const blockedTooltip = isBlockedByRole
-    ? returnType === "refund"
-      ? "Solo un administrador puede procesar devoluciones"
-      : "Solo un administrador puede procesar cambios con saldo a favor"
-    : isBlockedByExchangeRate
-      ? exchangeRate.statusMessage
-      : undefined;
+  const blockedTooltip = permissionBlockedReason ?? (isBlockedByExchangeRate ? exchangeRate.statusMessage : undefined);
 
   return (
     <footer className="flex w-full flex-col gap-3">
@@ -66,6 +54,7 @@ export function ReturnSummaryFooter({
 
       {hasReturnItems && (
         <ConfirmationAmounts
+          details={getReturnAmountDetails(summary, exchangeRate.isReady)}
           total={{
             label: presentation.outcomeLabel,
             usd: presentation.differenceUsd,

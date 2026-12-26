@@ -2,10 +2,12 @@ import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import type {
   CalendarDateRange,
+  ConfirmStandaloneRefundPayload,
   LinkedSaleReturnSummary,
   ProcessReturnPayload,
   Return,
   ReturnWithRelations,
+  StandaloneRefundReceipt,
 } from "@/types";
 import type { Json } from "@/types/supabase";
 import { formatDateForBackend, getSingleCalendarDate, normalizeCalendarDateRange } from "@/utils/formatters";
@@ -143,6 +145,26 @@ export const returnsService = {
     }
 
     return (await readAllPages(query.order("id"))).map(mapReturnRecord);
+  },
+
+  confirmStandaloneRefund: async (
+    businessId: string,
+    payload: ConfirmStandaloneRefundPayload,
+  ): Promise<StandaloneRefundReceipt> => {
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("confirm_standalone_refund", {
+        p_business_id: businessId,
+        p_request_id: payload.requestId,
+        p_returned_items: payload.returnedItems as Json,
+        p_exchange_rate: payload.exchangeRate,
+        p_notes: payload.notes ?? undefined,
+      })
+      .single()
+      .overrideTypes<StandaloneRefundReceipt, { merge: false }>();
+
+    if (error) throw toServiceError(error);
+    return data;
   },
 
   processReturn: async (businessId: string, payload: ProcessReturnPayload): Promise<void> => {

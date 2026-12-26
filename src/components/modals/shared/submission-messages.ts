@@ -11,3 +11,10 @@ export const MODAL_SUBMISSION_ERROR_MESSAGES = {
 export function getSaleSubmissionErrorMessage(error: unknown): string {
   return getBusinessRuleErrorMessage(error, MODAL_SUBMISSION_ERROR_MESSAGES.sale);
 }
+
+export function getReturnSubmissionErrorMessage(error: unknown, returnType: "exchange" | "refund"): string {
+  return getBusinessRuleErrorMessage(
+    error,
+    returnType === "exchange" ? MODAL_SUBMISSION_ERROR_MESSAGES.exchange : MODAL_SUBMISSION_ERROR_MESSAGES.refund,
+  );
+}
