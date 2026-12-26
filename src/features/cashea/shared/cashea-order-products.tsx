@@ -1,11 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { useSaleLines } from "@/features/transactions";
-import type { TransactionWithRelations } from "@/types";
+import type { SaleProductLine } from "@/types";
 import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 import { formatDocumentProductDescription } from "@/utils/document-product";
 import { fromCents, toCents } from "@/utils/money";
 
-type SaleProductLine = Pick<TransactionWithRelations, "id" | "quantity" | "products"> & {
+type CasheaOrderProductsLine = Pick<SaleProductLine, "id" | "quantity" | "products"> & {
   price_usd?: number;
 };
 
@@ -13,7 +13,7 @@ type CasheaOrderProductsProps = {
   saleId: string;
   businessId?: string;
   isOpen: boolean;
-  preloadedLines?: readonly SaleProductLine[];
+  preloadedLines?: readonly CasheaOrderProductsLine[];
   showLineTotals?: boolean;
 };
 
@@ -25,7 +25,7 @@ export function CasheaOrderProducts({
   showLineTotals = false,
 }: CasheaOrderProductsProps) {
   const query = useSaleLines(saleId, { enabled: isOpen && preloadedLines === undefined, businessId });
-  const lines: readonly SaleProductLine[] | undefined = preloadedLines ?? query.data;
+  const lines: readonly CasheaOrderProductsLine[] | undefined = preloadedLines ?? query.data;
 
   return (
     <section>

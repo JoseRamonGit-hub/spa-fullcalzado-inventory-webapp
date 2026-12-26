@@ -5,4 +5,3 @@ export {
   transactionsListQueryOptions,
   useSaleLines,
 } from "./hooks/use-transaction-queries";
-export { getSalesSummary } from "./sales-display";

@@ -47,6 +47,12 @@ COMMENT ON SCHEMA "public" IS 'standard public schema';
 
 
 
+CREATE SCHEMA IF NOT EXISTS "sales";
+
+
+ALTER SCHEMA "sales" OWNER TO "postgres";
+
+
 CREATE TYPE "public"."app_permission" AS ENUM (
     'operations.use',
     'businesses.all',
@@ -221,6 +227,17 @@ $$;
 
 
 ALTER FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."get_sales_summary"("p_business_id" "uuid", "p_from" "date" DEFAULT NULL::"date", "p_to" "date" DEFAULT NULL::"date") RETURNS TABLE("sales_count" integer, "total_usd" numeric, "total_ves" numeric, "total_returns_usd" numeric, "total_returns_ves" numeric, "cashea_receivable_usd" numeric, "cashea_receivable_ves" numeric, "cashea_voided_return_usd" numeric, "cashea_voided_return_ves" numeric, "net_usd" numeric, "net_ves" numeric)
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO ''
+    AS $$
+  SELECT * FROM private.get_sales_summary(p_business_id, p_from, p_to)
+$$;
+
+
+ALTER FUNCTION "api"."get_sales_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "api"."list_managed_users"() RETURNS TABLE("id" "uuid", "email" "text", "fullname" "text", "role" "public"."roles", "is_active" boolean, "default_business_id" "uuid", "business_ids" "uuid"[], "created_at" timestamp with time zone, "updated_at" timestamp with time zone)
@@ -2433,24 +2450,19 @@ begin
       ) as comparison_bucket_end
     from bucket_definitions bucket
   ),
-  scoped_lines as (
+  scoped_operations as (
     select
-      transaction_line.date,
-      coalesce(transaction_line.total_usd, 0)::numeric as total_usd,
-      case
-        when transaction_line.sale_id is not null then 'sale:' || transaction_line.sale_id::text
-        when transaction_line.return_id is not null then 'return:' || transaction_line.return_id::text
-        else 'legacy:' || transaction_line.id::text
-      end as operation_key
-    from public.transactions transaction_line
-    where transaction_line.business_id = p_business_id
-      and transaction_line.date between least(v_comparison_start, v_current_start) and v_current_end
+      op.date,
+      coalesce(op.total_usd, 0)::numeric as total_usd
+    from sales.billed_operations op
+    where op.business_id = p_business_id
+      and op.date between least(v_comparison_start, v_current_start) and v_current_end
   ),
   daily_totals as (
     select
       date,
       sum(total_usd)::numeric as total_usd
-    from scoped_lines
+    from scoped_operations
     group by date
   ),
   period_summary as (
@@ -2459,11 +2471,11 @@ begin
         as current_total_usd,
       coalesce(sum(total_usd) filter (where date between v_comparison_start and v_comparison_end), 0)::numeric
         as previous_total_usd,
-      count(distinct operation_key) filter (where date between v_current_start and v_current_end)::integer
+      count(*) filter (where date between v_current_start and v_current_end)::integer
         as current_operations,
-      count(distinct operation_key) filter (where date between v_comparison_start and v_comparison_end)::integer
+      count(*) filter (where date between v_comparison_start and v_comparison_end)::integer
         as previous_operations
-    from scoped_lines
+    from scoped_operations
   )
   select
     p_period,
@@ -2700,32 +2712,19 @@ begin
     from cashea_order_line line
     where line.is_receivable
   ),
-  transaction_summary as (
+  operation_summary as (
     select
-      (
-        count(distinct transaction_line.sale_id) filter (where transaction_line.sale_id is not null)
-        + count(*) filter (
-          where transaction_line.sale_id is null
-            and transaction_line.return_id is null
-        )
-      )::integer as sales_count,
-      (
-        count(distinct transaction_line.sale_id) filter (where transaction_line.sale_id is not null)
-        + count(*) filter (
-          where transaction_line.sale_id is null
-            and transaction_line.return_id is null
-        )
-        + count(distinct transaction_line.return_id) filter (where transaction_line.return_id is not null)
-      )::integer as billed_operations,
-      count(*)::integer as total_transactions,
-      coalesce(sum(transaction_line.quantity), 0)::integer as total_units_sold,
-      coalesce(sum(transaction_line.total_usd) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_usd,
-      coalesce(sum(transaction_line.total_ves) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_ves
-    from public.transactions transaction_line
-    left join cashea_receivable_sales crs on crs.sale_id = transaction_line.sale_id
-    where transaction_line.business_id = p_business_id
-      and (v_from is null or transaction_line.date >= v_from)
-      and (v_to is null or transaction_line.date <= v_to)
+      count(*) filter (where op.counts_as_sale)::integer as sales_count,
+      count(*)::integer as billed_operations,
+      coalesce(sum(op.line_count), 0)::integer as total_transactions,
+      coalesce(sum(op.units), 0)::integer as total_units_sold,
+      coalesce(sum(op.total_usd) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_usd,
+      coalesce(sum(op.total_ves) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_ves
+    from sales.billed_operations op
+    left join cashea_receivable_sales crs on crs.sale_id = op.sale_id
+    where op.business_id = p_business_id
+      and (v_from is null or op.date >= v_from)
+      and (v_to is null or op.date <= v_to)
   ),
   return_summary as (
     select
@@ -2748,24 +2747,24 @@ begin
     from cashea_order_line line
   )
   select
-    transaction_summary.sales_count,
-    transaction_summary.billed_operations,
-    transaction_summary.total_transactions,
-    transaction_summary.total_units_sold,
-    transaction_summary.non_cashea_total_usd
+    operation_summary.sales_count,
+    operation_summary.billed_operations,
+    operation_summary.total_transactions,
+    operation_summary.total_units_sold,
+    operation_summary.non_cashea_total_usd
       + cashea_summary.cashea_paid_today_usd
       + cashea_summary.cashea_receivable_usd as total_usd,
-    transaction_summary.non_cashea_total_ves
+    operation_summary.non_cashea_total_ves
       + cashea_summary.cashea_paid_today_ves
       + cashea_summary.cashea_receivable_ves as total_ves,
     return_summary.total_returns,
     return_summary.total_returns_usd,
     return_summary.total_returns_ves,
-    transaction_summary.non_cashea_total_usd
+    operation_summary.non_cashea_total_usd
       + cashea_summary.cashea_paid_today_usd
       - return_summary.total_returns_usd
       + cashea_summary.cashea_voided_return_usd as net_usd,
-    transaction_summary.non_cashea_total_ves
+    operation_summary.non_cashea_total_ves
       + cashea_summary.cashea_paid_today_ves
       - return_summary.total_returns_ves
       + cashea_summary.cashea_voided_return_ves as net_ves,
@@ -2773,7 +2772,7 @@ begin
     cashea_summary.cashea_receivable_ves,
     cashea_summary.cashea_voided_return_usd,
     cashea_summary.cashea_voided_return_ves
-  from transaction_summary
+  from operation_summary
   cross join return_summary
   cross join cashea_summary;
 end;
@@ -2824,10 +2823,10 @@ begin
 
   return query
   with activity_days as (
-    select transaction_line.date
-    from public.transactions transaction_line
-    where transaction_line.business_id = p_business_id
-      and transaction_line.date < v_today
+    select op.date
+    from sales.billed_operations op
+    where op.business_id = p_business_id
+      and op.date < v_today
 
     union
 
@@ -2912,28 +2911,21 @@ begin
       and cashea_order.void_reason = 'customer_return'
     group by (cashea_order.voided_at at time zone 'America/Caracas')::date
   ),
-  tx_by_day as (
+  operations_by_day as (
     select
-      transaction_line.date,
-      (
-        count(distinct transaction_line.sale_id) filter (where transaction_line.sale_id is not null)
-        + count(*) filter (
-          where transaction_line.sale_id is null
-            and transaction_line.return_id is null
-        )
-        + count(distinct transaction_line.return_id) filter (where transaction_line.return_id is not null)
-      )::integer as billed_operations,
-      count(*)::integer as total_transactions,
-      coalesce(sum(transaction_line.quantity), 0)::integer as total_units_sold,
-      coalesce(sum(transaction_line.total_usd) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_usd,
-      coalesce(sum(transaction_line.total_ves) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_ves
-    from public.transactions transaction_line
-    join unclosed_days day on day.date = transaction_line.date
+      op.date,
+      count(*)::integer as billed_operations,
+      coalesce(sum(op.line_count), 0)::integer as total_transactions,
+      coalesce(sum(op.units), 0)::integer as total_units_sold,
+      coalesce(sum(op.total_usd) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_usd,
+      coalesce(sum(op.total_ves) filter (where crs.sale_id is null), 0)::numeric as non_cashea_total_ves
+    from sales.billed_operations op
+    join unclosed_days day on day.date = op.date
     left join cashea_receivable_sales crs
-      on crs.date = transaction_line.date
-      and crs.sale_id = transaction_line.sale_id
-    where transaction_line.business_id = p_business_id
-    group by transaction_line.date
+      on crs.date = op.date
+      and crs.sale_id = op.sale_id
+    where op.business_id = p_business_id
+    group by op.date
   ),
   returns_by_day as (
     select
@@ -2948,23 +2940,23 @@ begin
   )
   select
     day.date,
-    coalesce(tx.billed_operations, 0)::integer,
-    coalesce(tx.total_transactions, 0)::integer,
-    coalesce(tx.total_units_sold, 0)::integer,
-    coalesce(tx.non_cashea_total_usd, 0)
+    coalesce(ops.billed_operations, 0)::integer,
+    coalesce(ops.total_transactions, 0)::integer,
+    coalesce(ops.total_units_sold, 0)::integer,
+    coalesce(ops.non_cashea_total_usd, 0)
       + coalesce(cr.paid_today_usd, 0)
       + coalesce(cr.receivable_usd, 0) as total_usd,
-    coalesce(tx.non_cashea_total_ves, 0)
+    coalesce(ops.non_cashea_total_ves, 0)
       + coalesce(cr.paid_today_ves, 0)
       + coalesce(cr.receivable_ves, 0) as total_ves,
     coalesce(ret.total_returns, 0)::integer,
     coalesce(ret.total_returns_usd, 0)::numeric,
     coalesce(ret.total_returns_ves, 0)::numeric,
-    coalesce(tx.non_cashea_total_usd, 0)
+    coalesce(ops.non_cashea_total_usd, 0)
       + coalesce(cr.paid_today_usd, 0)
       - coalesce(ret.total_returns_usd, 0)
       + coalesce(cv.voided_return_usd, 0) as net_usd,
-    coalesce(tx.non_cashea_total_ves, 0)
+    coalesce(ops.non_cashea_total_ves, 0)
       + coalesce(cr.paid_today_ves, 0)
       - coalesce(ret.total_returns_ves, 0)
       + coalesce(cv.voided_return_ves, 0) as net_ves,
@@ -2973,7 +2965,7 @@ begin
     coalesce(cv.voided_return_usd, 0)::numeric,
     coalesce(cv.voided_return_ves, 0)::numeric
   from unclosed_days day
-  left join tx_by_day tx on tx.date = day.date
+  left join operations_by_day ops on ops.date = day.date
   left join returns_by_day ret on ret.date = day.date
   left join cashea_receivable_by_day cr on cr.date = day.date
   left join cashea_voided_by_day cv on cv.date = day.date
@@ -5256,6 +5248,188 @@ CREATE OR REPLACE VIEW "api"."accessible_businesses" WITH ("security_invoker"='t
 ALTER VIEW "api"."accessible_businesses" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."returns" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "type" "public"."return_types" NOT NULL,
+    "credit_usd" numeric(12,2) NOT NULL,
+    "credit_ves" numeric(12,2) NOT NULL,
+    "difference_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "difference_ves" numeric(12,2) DEFAULT 0 NOT NULL,
+    "exchange_rate" numeric(12,4) NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "notes" "text",
+    "business_id" "uuid" NOT NULL,
+    "origin_sale_id" "uuid",
+    "origin_cashea_order_id" "uuid",
+    "replacement_sale_id" "uuid",
+    CONSTRAINT "returns_credit_usd_check" CHECK (("credit_usd" >= (0)::numeric)),
+    CONSTRAINT "returns_credit_ves_check" CHECK (("credit_ves" >= (0)::numeric)),
+    CONSTRAINT "returns_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
+    CONSTRAINT "returns_origin_cashea_order_requires_sale_check" CHECK ((("origin_cashea_order_id" IS NULL) OR ("origin_sale_id" IS NOT NULL))),
+    CONSTRAINT "returns_replacement_sale_check" CHECK ((("replacement_sale_id" IS NULL) OR (("origin_cashea_order_id" IS NOT NULL) AND ("replacement_sale_id" <> "origin_sale_id"))))
+);
+
+
+ALTER TABLE "public"."returns" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."returns"."origin_sale_id" IS 'Venta original a la que corresponde esta Devolución o Cambio (opcional; ADR 0003).';
+
+
+
+COMMENT ON COLUMN "public"."returns"."origin_cashea_order_id" IS 'Orden Cashea anulada por devolución del cliente enlazada a esta Devolución (opcional; ADR 0003).';
+
+
+
+COMMENT ON COLUMN "public"."returns"."replacement_sale_id" IS 'Nueva Venta o Venta Cashea de reemplazo creada atómicamente junto a esta Devolución (opcional; ADR 0003).';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."sales" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."sales" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."transactions" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "product_id" "uuid" NOT NULL,
+    "quantity" integer NOT NULL,
+    "price_usd" numeric(12,2) NOT NULL,
+    "price_ves" numeric(12,2) NOT NULL,
+    "exchange_rate" numeric(12,4) NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
+    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"(),
+    "total_usd" numeric(12,2) GENERATED ALWAYS AS (("price_usd" * ("quantity")::numeric)) STORED,
+    "total_ves" numeric(12,2) GENERATED ALWAYS AS (("price_ves" * ("quantity")::numeric)) STORED,
+    "return_id" "uuid",
+    "business_id" "uuid" NOT NULL,
+    "sale_id" "uuid",
+    "product_code" "text",
+    "product_description" "text",
+    CONSTRAINT "transactions_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
+    CONSTRAINT "transactions_price_usd_check" CHECK (("price_usd" > (0)::numeric)),
+    CONSTRAINT "transactions_price_ves_check" CHECK (("price_ves" > (0)::numeric)),
+    CONSTRAINT "transactions_quantity_check" CHECK (("quantity" > 0)),
+    CONSTRAINT "transactions_sale_or_return_check" CHECK ((("sale_id" IS NULL) OR ("return_id" IS NULL)))
+);
+
+
+ALTER TABLE "public"."transactions" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "sales"."billed_operations" WITH ("security_invoker"='true') AS
+ SELECT ('sale:'::"text" || ("s"."id")::"text") AS "id",
+    "s"."business_id",
+    'sale'::"text" AS "operation_kind",
+    true AS "counts_as_sale",
+    (EXISTS ( SELECT 1
+           FROM "public"."returns" "rr"
+          WHERE (("rr"."business_id" = "s"."business_id") AND ("rr"."replacement_sale_id" = "s"."id")))) AS "is_replacement_sale",
+    "s"."id" AS "sale_id",
+    NULL::"uuid" AS "return_id",
+    "s"."user_id",
+    "s"."date",
+    "s"."time",
+    "s"."created_at",
+    "agg"."exchange_rate",
+    "agg"."line_count",
+    "agg"."units",
+    "agg"."total_usd",
+    "agg"."total_ves"
+   FROM ("public"."sales" "s"
+     JOIN LATERAL ( SELECT ("min"("t"."exchange_rate"))::numeric(12,4) AS "exchange_rate",
+            ("count"(*))::integer AS "line_count",
+            ("sum"("t"."quantity"))::integer AS "units",
+            "sum"("t"."total_usd") AS "total_usd",
+            "sum"("t"."total_ves") AS "total_ves"
+           FROM "public"."transactions" "t"
+          WHERE (("t"."business_id" = "s"."business_id") AND ("t"."sale_id" = "s"."id") AND ("t"."return_id" IS NULL))
+         HAVING ("count"(*) > 0)) "agg" ON (true))
+UNION ALL
+ SELECT ('legacy:'::"text" || ("t"."id")::"text") AS "id",
+    "t"."business_id",
+    'legacy_sale'::"text" AS "operation_kind",
+    true AS "counts_as_sale",
+    false AS "is_replacement_sale",
+    NULL::"uuid" AS "sale_id",
+    NULL::"uuid" AS "return_id",
+    "t"."user_id",
+    "t"."date",
+    "t"."time",
+    "t"."created_at",
+    "t"."exchange_rate",
+    1 AS "line_count",
+    "t"."quantity" AS "units",
+    ("t"."total_usd")::numeric AS "total_usd",
+    ("t"."total_ves")::numeric AS "total_ves"
+   FROM "public"."transactions" "t"
+  WHERE (("t"."sale_id" IS NULL) AND ("t"."return_id" IS NULL))
+UNION ALL
+ SELECT ('exchange:'::"text" || ("r"."id")::"text") AS "id",
+    "r"."business_id",
+    'exchange'::"text" AS "operation_kind",
+    false AS "counts_as_sale",
+    false AS "is_replacement_sale",
+    NULL::"uuid" AS "sale_id",
+    "r"."id" AS "return_id",
+    "r"."user_id",
+    "r"."date",
+    "r"."time",
+    "r"."created_at",
+    "r"."exchange_rate",
+    "agg"."line_count",
+    "agg"."units",
+    "agg"."total_usd",
+    "agg"."total_ves"
+   FROM ("public"."returns" "r"
+     JOIN LATERAL ( SELECT ("count"(*))::integer AS "line_count",
+            ("sum"("t"."quantity"))::integer AS "units",
+            "sum"("t"."total_usd") AS "total_usd",
+            "sum"("t"."total_ves") AS "total_ves"
+           FROM "public"."transactions" "t"
+          WHERE (("t"."business_id" = "r"."business_id") AND ("t"."return_id" = "r"."id") AND ("t"."sale_id" IS NULL))
+         HAVING ("count"(*) > 0)) "agg" ON (true));
+
+
+ALTER VIEW "sales"."billed_operations" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "api"."billed_operations" WITH ("security_invoker"='true') AS
+ SELECT "id",
+    "business_id",
+    "operation_kind",
+    "counts_as_sale",
+    "is_replacement_sale",
+    "sale_id",
+    "return_id",
+    "user_id",
+    "date",
+    "time",
+    "created_at",
+    "exchange_rate",
+    "line_count",
+    "units",
+    "total_usd",
+    "total_ves"
+   FROM "sales"."billed_operations";
+
+
+ALTER VIEW "api"."billed_operations" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "public"."products" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "code" character varying(20) NOT NULL,
@@ -5300,6 +5474,265 @@ CREATE OR REPLACE VIEW "api"."exchange_rates" WITH ("security_invoker"='true') A
 
 
 ALTER VIEW "api"."exchange_rates" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "sales"."sale_lines" WITH ("security_invoker"='true') AS
+ SELECT "t"."id",
+    "t"."business_id",
+        CASE
+            WHEN ("t"."sale_id" IS NOT NULL) THEN ('sale:'::"text" || ("t"."sale_id")::"text")
+            ELSE ('legacy:'::"text" || ("t"."id")::"text")
+        END AS "sale_record_id",
+    "t"."sale_id",
+        CASE
+            WHEN ("t"."sale_id" IS NOT NULL) THEN 'sale'::"text"
+            ELSE 'legacy'::"text"
+        END AS "source_kind",
+    "t"."product_id",
+    COALESCE("t"."product_code", ("p"."code")::"text") AS "product_code",
+    COALESCE("t"."product_description", ("p"."description")::"text") AS "product_description",
+    (("t"."product_code" IS NULL) OR ("t"."product_description" IS NULL)) AS "is_current_product_reference",
+    "t"."quantity",
+    "t"."price_usd",
+    "t"."price_ves",
+    "t"."total_usd",
+    "t"."total_ves",
+    "t"."exchange_rate",
+    "t"."user_id",
+    "t"."date",
+    "t"."time",
+    "t"."created_at"
+   FROM ("public"."transactions" "t"
+     JOIN "public"."products" "p" ON ((("p"."business_id" = "t"."business_id") AND ("p"."id" = "t"."product_id"))))
+  WHERE ("t"."return_id" IS NULL);
+
+
+ALTER VIEW "sales"."sale_lines" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "api"."sale_lines" WITH ("security_invoker"='true') AS
+ SELECT "id",
+    "business_id",
+    "sale_record_id",
+    "sale_id",
+    "source_kind",
+    "product_id",
+    "product_code",
+    "product_description",
+    "is_current_product_reference",
+    "quantity",
+    "price_usd",
+    "price_ves",
+    "total_usd",
+    "total_ves",
+    "exchange_rate",
+    "user_id",
+    "date",
+    "time",
+    "created_at"
+   FROM "sales"."sale_lines";
+
+
+ALTER VIEW "api"."sale_lines" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "sale_id" "uuid",
+    "sale_date" "date" NOT NULL,
+    "exchange_rate" numeric(12,4) NOT NULL,
+    "order_number" "text" NOT NULL,
+    "invoice_number" "text" NOT NULL,
+    "total_usd" numeric(12,2) NOT NULL,
+    "paid_today_usd" numeric(12,2) NOT NULL,
+    "financed_usd" numeric(12,2) NOT NULL,
+    "service_fee_pct" numeric(5,2) NOT NULL,
+    "advance_fee_pct" numeric(5,2) NOT NULL,
+    "expected_net_usd" numeric(12,2) NOT NULL,
+    "status" "public"."cashea_order_status" DEFAULT 'pending'::"public"."cashea_order_status" NOT NULL,
+    "deposit_id" "uuid",
+    "collected_at" timestamp with time zone,
+    "voided_at" timestamp with time zone,
+    "voided_by" "uuid",
+    "void_reason" "public"."cashea_void_reason",
+    "void_note" "text",
+    "created_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "attached_at" timestamp with time zone,
+    "iva_pct" numeric(5,2) DEFAULT 16,
+    "islr_pct" numeric(5,2) DEFAULT 2,
+    "advance_discount_usd" numeric(12,2) GENERATED ALWAYS AS ("private"."cashea_advance_discount"("financed_usd", "advance_fee_pct")) STORED NOT NULL,
+    "initial_coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
+    "void_exchange_rate" numeric(12,4),
+    CONSTRAINT "cashea_orders_amounts_sum_check" CHECK (("abs"(((("paid_today_usd" + "initial_coupon_usd") + "financed_usd") - "total_usd")) <= 0.01)),
+    CONSTRAINT "cashea_orders_coupon_usd_check" CHECK (((("coupon_usd" >= (0)::numeric) AND ("coupon_usd" <= "total_usd")) AND ("coupon_usd" = "round"("coupon_usd", 2)))),
+    CONSTRAINT "cashea_orders_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
+    CONSTRAINT "cashea_orders_fee_pct_check" CHECK (((("service_fee_pct" >= (0)::numeric) AND ("service_fee_pct" <= (100)::numeric)) AND (("advance_fee_pct" >= (0)::numeric) AND ("advance_fee_pct" <= (100)::numeric)))),
+    CONSTRAINT "cashea_orders_financed_usd_check" CHECK (("financed_usd" > (0)::numeric)),
+    CONSTRAINT "cashea_orders_initial_coupon_usd_check" CHECK ((("initial_coupon_usd" >= (0)::numeric) AND ("initial_coupon_usd" <= "coupon_usd") AND ("initial_coupon_usd" = "round"("initial_coupon_usd", 2)))),
+    CONSTRAINT "cashea_orders_invoice_number_check" CHECK ((("invoice_number" = "btrim"("invoice_number")) AND (("char_length"("invoice_number") >= 1) AND ("char_length"("invoice_number") <= 40)))),
+    CONSTRAINT "cashea_orders_islr_pct_check" CHECK ((("islr_pct" >= (0)::numeric) AND ("islr_pct" <= (100)::numeric))),
+    CONSTRAINT "cashea_orders_iva_pct_check" CHECK ((("iva_pct" >= (0)::numeric) AND ("iva_pct" <= (100)::numeric))),
+    CONSTRAINT "cashea_orders_order_number_check" CHECK ((("order_number" = "btrim"("order_number")) AND (("char_length"("order_number") >= 1) AND ("char_length"("order_number") <= 40)))),
+    CONSTRAINT "cashea_orders_paid_today_usd_check" CHECK (("paid_today_usd" >= (0)::numeric)),
+    CONSTRAINT "cashea_orders_status_check" CHECK (((("status" = 'pending'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'collected'::"public"."cashea_order_status") AND ("deposit_id" IS NOT NULL) AND ("collected_at" IS NOT NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NOT NULL) AND ("voided_by" IS NOT NULL) AND ("void_reason" IS NOT NULL) AND ("void_note" IS NOT NULL) AND ("btrim"("void_note") <> ''::"text")))),
+    CONSTRAINT "cashea_orders_tax_rates_check" CHECK (((("iva_pct" IS NOT NULL) AND ("islr_pct" IS NOT NULL)) OR (("status" <> 'pending'::"public"."cashea_order_status") AND ("iva_pct" IS NULL) AND ("islr_pct" IS NULL)))),
+    CONSTRAINT "cashea_orders_total_usd_check" CHECK (("total_usd" > (0)::numeric)),
+    CONSTRAINT "cashea_orders_void_exchange_rate_check" CHECK ((("void_exchange_rate" IS NULL) OR ("void_exchange_rate" > (0)::numeric))),
+    CONSTRAINT "cashea_orders_void_exchange_rate_reason_check" CHECK ((("void_exchange_rate" IS NULL) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("void_reason" = 'customer_return'::"public"."cashea_void_reason"))))
+);
+
+
+ALTER TABLE "public"."cashea_orders" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."sale_id" IS 'Venta individual. Solo las órdenes de grupos históricos de iniciales ya registradas carecen de venta individual.';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."paid_today_usd" IS 'Inicial (GLOSSARY.md): importe pagado directamente por el cliente a la tienda al realizar la Venta Cashea. El nombre histórico de columna paid_today_usd se mantiene por compatibilidad.';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."advance_fee_pct" IS 'Porcentaje de descuento sobre el Monto financiado (nombre histórico advance_fee_pct conservado por compatibilidad).';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."coupon_usd" IS 'Importe total del cupón o beneficio aplicado a la Orden Cashea (informativo; incluye la porción en cuota inicial y en cuotas futuras).';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."initial_coupon_usd" IS 'Porción del cupón que Cashea cubre en la cuota inicial y reembolsa a la tienda sin comisión de adelanto; forma parte del Por cobrar Cashea junto con financed_usd.';
+
+
+
+COMMENT ON COLUMN "public"."cashea_orders"."void_exchange_rate" IS 'Tasa de cambio vigente al anular la Orden Cashea por devolución del cliente; valora Cashea anulado por devolución en bolívares.';
+
+
+
+CREATE OR REPLACE VIEW "sales"."sales" WITH ("security_invoker"='true') AS
+ SELECT ('sale:'::"text" || ("s"."id")::"text") AS "id",
+    "s"."business_id",
+    "s"."id" AS "sale_id",
+    'sale'::"text" AS "source_kind",
+    "s"."user_id",
+    ("u"."fullname")::"text" AS "seller_fullname",
+    "s"."date",
+    "s"."time",
+    "s"."created_at",
+    "agg"."exchange_rate",
+    "agg"."line_count",
+    "agg"."quantity",
+    "agg"."total_usd",
+    "agg"."total_ves",
+    "agg"."lines",
+    "co"."id" AS "cashea_order_id",
+    "co"."order_number" AS "cashea_order_number",
+    "co"."status" AS "cashea_order_status",
+    "co"."void_reason" AS "cashea_order_void_reason",
+    "rr"."id" AS "replacement_return_id",
+    "rr"."date" AS "replacement_return_date",
+    "orr"."id" AS "origin_return_id",
+    "orr"."date" AS "origin_return_date"
+   FROM ((((("public"."sales" "s"
+     JOIN LATERAL ( SELECT ("min"("t"."exchange_rate"))::numeric(12,4) AS "exchange_rate",
+            ("count"(*))::integer AS "line_count",
+            ("sum"("t"."quantity"))::integer AS "quantity",
+            "sum"("t"."total_usd") AS "total_usd",
+            "sum"("t"."total_ves") AS "total_ves",
+            "jsonb_agg"("jsonb_build_object"('id', "t"."id", 'product_id', "t"."product_id", 'product_code', COALESCE("t"."product_code", ("p"."code")::"text"), 'product_description', COALESCE("t"."product_description", ("p"."description")::"text"), 'is_current_product_reference', (("t"."product_code" IS NULL) OR ("t"."product_description" IS NULL)), 'quantity', "t"."quantity", 'price_usd', "t"."price_usd", 'price_ves', "t"."price_ves", 'total_usd', "t"."total_usd", 'total_ves', "t"."total_ves") ORDER BY "t"."created_at", "t"."id") AS "lines"
+           FROM ("public"."transactions" "t"
+             JOIN "public"."products" "p" ON ((("p"."business_id" = "t"."business_id") AND ("p"."id" = "t"."product_id"))))
+          WHERE (("t"."business_id" = "s"."business_id") AND ("t"."sale_id" = "s"."id") AND ("t"."return_id" IS NULL))
+         HAVING ("count"(*) > 0)) "agg" ON (true))
+     LEFT JOIN "public"."users" "u" ON (("u"."id" = "s"."user_id")))
+     LEFT JOIN LATERAL ( SELECT "o"."id",
+            "o"."order_number",
+            "o"."status",
+            "o"."void_reason"
+           FROM "public"."cashea_orders" "o"
+          WHERE (("o"."business_id" = "s"."business_id") AND ("o"."sale_id" = "s"."id") AND (("o"."status" <> 'voided'::"public"."cashea_order_status") OR ("o"."void_reason" = 'customer_return'::"public"."cashea_void_reason")))
+          ORDER BY
+                CASE
+                    WHEN ("o"."status" <> 'voided'::"public"."cashea_order_status") THEN 0
+                    ELSE 1
+                END, "o"."created_at" DESC, "o"."id" DESC
+         LIMIT 1) "co" ON (true))
+     LEFT JOIN LATERAL ( SELECT "r"."id",
+            "r"."date"
+           FROM "public"."returns" "r"
+          WHERE (("r"."business_id" = "s"."business_id") AND ("r"."replacement_sale_id" = "s"."id"))
+          ORDER BY "r"."created_at" DESC, "r"."id" DESC
+         LIMIT 1) "rr" ON (true))
+     LEFT JOIN LATERAL ( SELECT "r"."id",
+            "r"."date"
+           FROM "public"."returns" "r"
+          WHERE (("r"."business_id" = "s"."business_id") AND ("r"."origin_sale_id" = "s"."id"))
+          ORDER BY "r"."created_at" DESC, "r"."id" DESC
+         LIMIT 1) "orr" ON (true))
+UNION ALL
+ SELECT ('legacy:'::"text" || ("t"."id")::"text") AS "id",
+    "t"."business_id",
+    NULL::"uuid" AS "sale_id",
+    'legacy'::"text" AS "source_kind",
+    "t"."user_id",
+    ("u"."fullname")::"text" AS "seller_fullname",
+    "t"."date",
+    "t"."time",
+    "t"."created_at",
+    "t"."exchange_rate",
+    1 AS "line_count",
+    "t"."quantity",
+    ("t"."total_usd")::numeric AS "total_usd",
+    ("t"."total_ves")::numeric AS "total_ves",
+    "jsonb_build_array"("jsonb_build_object"('id', "t"."id", 'product_id', "t"."product_id", 'product_code', COALESCE("t"."product_code", ("p"."code")::"text"), 'product_description', COALESCE("t"."product_description", ("p"."description")::"text"), 'is_current_product_reference', (("t"."product_code" IS NULL) OR ("t"."product_description" IS NULL)), 'quantity', "t"."quantity", 'price_usd', "t"."price_usd", 'price_ves', "t"."price_ves", 'total_usd', "t"."total_usd", 'total_ves', "t"."total_ves")) AS "lines",
+    NULL::"uuid" AS "cashea_order_id",
+    NULL::"text" AS "cashea_order_number",
+    NULL::"public"."cashea_order_status" AS "cashea_order_status",
+    NULL::"public"."cashea_void_reason" AS "cashea_order_void_reason",
+    NULL::"uuid" AS "replacement_return_id",
+    NULL::"date" AS "replacement_return_date",
+    NULL::"uuid" AS "origin_return_id",
+    NULL::"date" AS "origin_return_date"
+   FROM (("public"."transactions" "t"
+     JOIN "public"."products" "p" ON ((("p"."business_id" = "t"."business_id") AND ("p"."id" = "t"."product_id"))))
+     LEFT JOIN "public"."users" "u" ON (("u"."id" = "t"."user_id")))
+  WHERE (("t"."sale_id" IS NULL) AND ("t"."return_id" IS NULL));
+
+
+ALTER VIEW "sales"."sales" OWNER TO "postgres";
+
+
+CREATE OR REPLACE VIEW "api"."sales" WITH ("security_invoker"='true') AS
+ SELECT "id",
+    "business_id",
+    "sale_id",
+    "source_kind",
+    "user_id",
+    "seller_fullname",
+    "date",
+    "time",
+    "created_at",
+    "exchange_rate",
+    "line_count",
+    "quantity",
+    "total_usd",
+    "total_ves",
+    "lines",
+    "cashea_order_id",
+    "cashea_order_number",
+    "cashea_order_status",
+    "cashea_order_void_reason",
+    "replacement_return_id",
+    "replacement_return_date",
+    "origin_return_id",
+    "origin_return_date"
+   FROM "sales"."sales";
+
+
+ALTER VIEW "api"."sales" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "inventory"."entry_lines" (
@@ -5460,82 +5893,6 @@ CREATE TABLE IF NOT EXISTS "public"."cashea_order_deposit_reversals" (
 ALTER TABLE "public"."cashea_order_deposit_reversals" OWNER TO "postgres";
 
 
-CREATE TABLE IF NOT EXISTS "public"."cashea_orders" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "business_id" "uuid" NOT NULL,
-    "sale_id" "uuid",
-    "sale_date" "date" NOT NULL,
-    "exchange_rate" numeric(12,4) NOT NULL,
-    "order_number" "text" NOT NULL,
-    "invoice_number" "text" NOT NULL,
-    "total_usd" numeric(12,2) NOT NULL,
-    "paid_today_usd" numeric(12,2) NOT NULL,
-    "financed_usd" numeric(12,2) NOT NULL,
-    "service_fee_pct" numeric(5,2) NOT NULL,
-    "advance_fee_pct" numeric(5,2) NOT NULL,
-    "expected_net_usd" numeric(12,2) NOT NULL,
-    "status" "public"."cashea_order_status" DEFAULT 'pending'::"public"."cashea_order_status" NOT NULL,
-    "deposit_id" "uuid",
-    "collected_at" timestamp with time zone,
-    "voided_at" timestamp with time zone,
-    "voided_by" "uuid",
-    "void_reason" "public"."cashea_void_reason",
-    "void_note" "text",
-    "created_by" "uuid" NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
-    "attached_at" timestamp with time zone,
-    "iva_pct" numeric(5,2) DEFAULT 16,
-    "islr_pct" numeric(5,2) DEFAULT 2,
-    "advance_discount_usd" numeric(12,2) GENERATED ALWAYS AS ("private"."cashea_advance_discount"("financed_usd", "advance_fee_pct")) STORED NOT NULL,
-    "initial_coupon_usd" numeric(12,2) DEFAULT 0 NOT NULL,
-    "void_exchange_rate" numeric(12,4),
-    CONSTRAINT "cashea_orders_amounts_sum_check" CHECK (("abs"(((("paid_today_usd" + "initial_coupon_usd") + "financed_usd") - "total_usd")) <= 0.01)),
-    CONSTRAINT "cashea_orders_coupon_usd_check" CHECK (((("coupon_usd" >= (0)::numeric) AND ("coupon_usd" <= "total_usd")) AND ("coupon_usd" = "round"("coupon_usd", 2)))),
-    CONSTRAINT "cashea_orders_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
-    CONSTRAINT "cashea_orders_fee_pct_check" CHECK (((("service_fee_pct" >= (0)::numeric) AND ("service_fee_pct" <= (100)::numeric)) AND (("advance_fee_pct" >= (0)::numeric) AND ("advance_fee_pct" <= (100)::numeric)))),
-    CONSTRAINT "cashea_orders_financed_usd_check" CHECK (("financed_usd" > (0)::numeric)),
-    CONSTRAINT "cashea_orders_initial_coupon_usd_check" CHECK ((("initial_coupon_usd" >= (0)::numeric) AND ("initial_coupon_usd" <= "coupon_usd") AND ("initial_coupon_usd" = "round"("initial_coupon_usd", 2)))),
-    CONSTRAINT "cashea_orders_invoice_number_check" CHECK ((("invoice_number" = "btrim"("invoice_number")) AND (("char_length"("invoice_number") >= 1) AND ("char_length"("invoice_number") <= 40)))),
-    CONSTRAINT "cashea_orders_islr_pct_check" CHECK ((("islr_pct" >= (0)::numeric) AND ("islr_pct" <= (100)::numeric))),
-    CONSTRAINT "cashea_orders_iva_pct_check" CHECK ((("iva_pct" >= (0)::numeric) AND ("iva_pct" <= (100)::numeric))),
-    CONSTRAINT "cashea_orders_order_number_check" CHECK ((("order_number" = "btrim"("order_number")) AND (("char_length"("order_number") >= 1) AND ("char_length"("order_number") <= 40)))),
-    CONSTRAINT "cashea_orders_paid_today_usd_check" CHECK (("paid_today_usd" >= (0)::numeric)),
-    CONSTRAINT "cashea_orders_status_check" CHECK (((("status" = 'pending'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'collected'::"public"."cashea_order_status") AND ("deposit_id" IS NOT NULL) AND ("collected_at" IS NOT NULL) AND ("voided_at" IS NULL) AND ("voided_by" IS NULL) AND ("void_reason" IS NULL) AND ("void_note" IS NULL)) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("deposit_id" IS NULL) AND ("collected_at" IS NULL) AND ("voided_at" IS NOT NULL) AND ("voided_by" IS NOT NULL) AND ("void_reason" IS NOT NULL) AND ("void_note" IS NOT NULL) AND ("btrim"("void_note") <> ''::"text")))),
-    CONSTRAINT "cashea_orders_tax_rates_check" CHECK (((("iva_pct" IS NOT NULL) AND ("islr_pct" IS NOT NULL)) OR (("status" <> 'pending'::"public"."cashea_order_status") AND ("iva_pct" IS NULL) AND ("islr_pct" IS NULL)))),
-    CONSTRAINT "cashea_orders_total_usd_check" CHECK (("total_usd" > (0)::numeric)),
-    CONSTRAINT "cashea_orders_void_exchange_rate_check" CHECK ((("void_exchange_rate" IS NULL) OR ("void_exchange_rate" > (0)::numeric))),
-    CONSTRAINT "cashea_orders_void_exchange_rate_reason_check" CHECK ((("void_exchange_rate" IS NULL) OR (("status" = 'voided'::"public"."cashea_order_status") AND ("void_reason" = 'customer_return'::"public"."cashea_void_reason"))))
-);
-
-
-ALTER TABLE "public"."cashea_orders" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."cashea_orders"."sale_id" IS 'Venta individual. Solo las órdenes de grupos históricos de iniciales ya registradas carecen de venta individual.';
-
-
-
-COMMENT ON COLUMN "public"."cashea_orders"."paid_today_usd" IS 'Inicial (GLOSSARY.md): importe pagado directamente por el cliente a la tienda al realizar la Venta Cashea. El nombre histórico de columna paid_today_usd se mantiene por compatibilidad.';
-
-
-
-COMMENT ON COLUMN "public"."cashea_orders"."advance_fee_pct" IS 'Porcentaje de descuento sobre el Monto financiado (nombre histórico advance_fee_pct conservado por compatibilidad).';
-
-
-
-COMMENT ON COLUMN "public"."cashea_orders"."coupon_usd" IS 'Importe total del cupón o beneficio aplicado a la Orden Cashea (informativo; incluye la porción en cuota inicial y en cuotas futuras).';
-
-
-
-COMMENT ON COLUMN "public"."cashea_orders"."initial_coupon_usd" IS 'Porción del cupón que Cashea cubre en la cuota inicial y reembolsa a la tienda sin comisión de adelanto; forma parte del Por cobrar Cashea junto con financed_usd.';
-
-
-
-COMMENT ON COLUMN "public"."cashea_orders"."void_exchange_rate" IS 'Tasa de cambio vigente al anular la Orden Cashea por devolución del cliente; valora Cashea anulado por devolución en bolívares.';
-
-
-
 CREATE SEQUENCE IF NOT EXISTS "public"."new_user_fallback_seq"
     START WITH 1
     INCREMENT BY 1
@@ -5564,88 +5921,6 @@ CREATE TABLE IF NOT EXISTS "public"."return_items" (
 
 
 ALTER TABLE "public"."return_items" OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."returns" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "type" "public"."return_types" NOT NULL,
-    "credit_usd" numeric(12,2) NOT NULL,
-    "credit_ves" numeric(12,2) NOT NULL,
-    "difference_usd" numeric(12,2) DEFAULT 0 NOT NULL,
-    "difference_ves" numeric(12,2) DEFAULT 0 NOT NULL,
-    "exchange_rate" numeric(12,4) NOT NULL,
-    "user_id" "uuid" NOT NULL,
-    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
-    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"(),
-    "notes" "text",
-    "business_id" "uuid" NOT NULL,
-    "origin_sale_id" "uuid",
-    "origin_cashea_order_id" "uuid",
-    "replacement_sale_id" "uuid",
-    CONSTRAINT "returns_credit_usd_check" CHECK (("credit_usd" >= (0)::numeric)),
-    CONSTRAINT "returns_credit_ves_check" CHECK (("credit_ves" >= (0)::numeric)),
-    CONSTRAINT "returns_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
-    CONSTRAINT "returns_origin_cashea_order_requires_sale_check" CHECK ((("origin_cashea_order_id" IS NULL) OR ("origin_sale_id" IS NOT NULL))),
-    CONSTRAINT "returns_replacement_sale_check" CHECK ((("replacement_sale_id" IS NULL) OR (("origin_cashea_order_id" IS NOT NULL) AND ("replacement_sale_id" <> "origin_sale_id"))))
-);
-
-
-ALTER TABLE "public"."returns" OWNER TO "postgres";
-
-
-COMMENT ON COLUMN "public"."returns"."origin_sale_id" IS 'Venta original a la que corresponde esta Devolución o Cambio (opcional; ADR 0003).';
-
-
-
-COMMENT ON COLUMN "public"."returns"."origin_cashea_order_id" IS 'Orden Cashea anulada por devolución del cliente enlazada a esta Devolución (opcional; ADR 0003).';
-
-
-
-COMMENT ON COLUMN "public"."returns"."replacement_sale_id" IS 'Nueva Venta o Venta Cashea de reemplazo creada atómicamente junto a esta Devolución (opcional; ADR 0003).';
-
-
-
-CREATE TABLE IF NOT EXISTS "public"."sales" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "business_id" "uuid" NOT NULL,
-    "user_id" "uuid" NOT NULL,
-    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
-    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
-);
-
-
-ALTER TABLE "public"."sales" OWNER TO "postgres";
-
-
-CREATE TABLE IF NOT EXISTS "public"."transactions" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "product_id" "uuid" NOT NULL,
-    "quantity" integer NOT NULL,
-    "price_usd" numeric(12,2) NOT NULL,
-    "price_ves" numeric(12,2) NOT NULL,
-    "exchange_rate" numeric(12,4) NOT NULL,
-    "user_id" "uuid" NOT NULL,
-    "date" "date" DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::"date" NOT NULL,
-    "time" time without time zone DEFAULT (("now"() AT TIME ZONE 'America/Caracas'::"text"))::time without time zone NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"(),
-    "total_usd" numeric(12,2) GENERATED ALWAYS AS (("price_usd" * ("quantity")::numeric)) STORED,
-    "total_ves" numeric(12,2) GENERATED ALWAYS AS (("price_ves" * ("quantity")::numeric)) STORED,
-    "return_id" "uuid",
-    "business_id" "uuid" NOT NULL,
-    "sale_id" "uuid",
-    "product_code" "text",
-    "product_description" "text",
-    CONSTRAINT "transactions_exchange_rate_check" CHECK (("exchange_rate" > (0)::numeric)),
-    CONSTRAINT "transactions_price_usd_check" CHECK (("price_usd" > (0)::numeric)),
-    CONSTRAINT "transactions_price_ves_check" CHECK (("price_ves" > (0)::numeric)),
-    CONSTRAINT "transactions_quantity_check" CHECK (("quantity" > 0)),
-    CONSTRAINT "transactions_sale_or_return_check" CHECK ((("sale_id" IS NULL) OR ("return_id" IS NULL)))
-);
-
-
-ALTER TABLE "public"."transactions" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."user_business_access" (
@@ -6011,6 +6286,10 @@ CREATE INDEX "transactions_business_date_created_idx" ON "public"."transactions"
 
 
 CREATE INDEX "transactions_business_product_idx" ON "public"."transactions" USING "btree" ("business_id", "product_id");
+
+
+
+CREATE INDEX "transactions_business_return_idx" ON "public"."transactions" USING "btree" ("business_id", "return_id") WHERE ("return_id" IS NOT NULL);
 
 
 
@@ -6501,6 +6780,11 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
+GRANT USAGE ON SCHEMA "sales" TO "authenticated";
+GRANT USAGE ON SCHEMA "sales" TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
@@ -6540,6 +6824,12 @@ GRANT ALL ON FUNCTION "api"."get_product_stock_alerts"("p_business_id" "uuid", "
 
 REVOKE ALL ON FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."get_product_stock_status"("p_business_id" "uuid", "p_product_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "api"."get_sales_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."get_sales_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "authenticated";
+GRANT ALL ON FUNCTION "api"."get_sales_summary"("p_business_id" "uuid", "p_from" "date", "p_to" "date") TO "service_role";
 
 
 
@@ -7185,6 +7475,30 @@ GRANT SELECT ON TABLE "api"."accessible_businesses" TO "authenticated";
 
 
 
+GRANT ALL ON TABLE "public"."returns" TO "service_role";
+GRANT SELECT ON TABLE "public"."returns" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."sales" TO "authenticated";
+GRANT ALL ON TABLE "public"."sales" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."transactions" TO "service_role";
+GRANT SELECT ON TABLE "public"."transactions" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "sales"."billed_operations" TO "authenticated";
+GRANT SELECT ON TABLE "sales"."billed_operations" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "api"."billed_operations" TO "authenticated";
+
+
+
 GRANT ALL ON TABLE "public"."products" TO "service_role";
 GRANT SELECT,INSERT ON TABLE "public"."products" TO "authenticated";
 
@@ -7195,6 +7509,29 @@ GRANT SELECT ON TABLE "api"."entry_products" TO "authenticated";
 
 
 GRANT SELECT ON TABLE "api"."exchange_rates" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "sales"."sale_lines" TO "authenticated";
+GRANT SELECT ON TABLE "sales"."sale_lines" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "api"."sale_lines" TO "authenticated";
+
+
+
+GRANT SELECT ON TABLE "public"."cashea_orders" TO "authenticated";
+GRANT ALL ON TABLE "public"."cashea_orders" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "sales"."sales" TO "authenticated";
+GRANT SELECT ON TABLE "sales"."sales" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "api"."sales" TO "authenticated";
 
 
 
@@ -7234,32 +7571,12 @@ GRANT ALL ON TABLE "public"."cashea_order_deposit_reversals" TO "service_role";
 
 
 
-GRANT SELECT ON TABLE "public"."cashea_orders" TO "authenticated";
-GRANT ALL ON TABLE "public"."cashea_orders" TO "service_role";
-
-
-
 GRANT ALL ON SEQUENCE "public"."new_user_fallback_seq" TO "service_role";
 
 
 
 GRANT ALL ON TABLE "public"."return_items" TO "service_role";
 GRANT SELECT ON TABLE "public"."return_items" TO "authenticated";
-
-
-
-GRANT ALL ON TABLE "public"."returns" TO "service_role";
-GRANT SELECT ON TABLE "public"."returns" TO "authenticated";
-
-
-
-GRANT SELECT ON TABLE "public"."sales" TO "authenticated";
-GRANT ALL ON TABLE "public"."sales" TO "service_role";
-
-
-
-GRANT ALL ON TABLE "public"."transactions" TO "service_role";
-GRANT SELECT ON TABLE "public"."transactions" TO "authenticated";
 
 
 

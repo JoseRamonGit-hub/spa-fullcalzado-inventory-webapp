@@ -1,71 +1,141 @@
 import { describe, expect, it } from "vitest";
-import { canAttachCasheaOrder, getSalesSummary } from "./sales-display";
+import type { SaleRecord } from "@/types";
+import { canAttachCasheaOrder, toSaleTableRows } from "./sales-display";
 
-describe("getSalesSummary", () => {
-  it("calcula facturación, créditos y total neto para el mismo período", () => {
-    const summary = getSalesSummary(
-      [
-        { sale_id: null, return_id: null, quantity: 2, price_usd: 30, price_ves: 2_700 },
-        { sale_id: null, return_id: null, quantity: 1, price_usd: 40, price_ves: 3_600 },
-      ],
-      [{ credit_usd: 25, credit_ves: 2_250 }],
-    );
-
-    expect(summary).toEqual({
-      salesCount: 2,
-      units: 3,
-      grossUsd: 100,
-      grossVes: 9_000,
-      returnsCount: 1,
-      returnsCreditUsd: 25,
-      returnsCreditVes: 2_250,
-      netUsd: 75,
-      netVes: 6_750,
-    });
-  });
-
-  it("mantiene el neto igual al facturado cuando no hay devoluciones", () => {
-    const summary = getSalesSummary(
-      [{ sale_id: null, return_id: null, quantity: 1, price_usd: 45, price_ves: 3_948.75 }],
-      [],
-    );
-
-    expect(summary.netUsd).toBe(45);
-    expect(summary.netVes).toBe(3_948.75);
-    expect(summary.returnsCount).toBe(0);
-  });
-
-  it("cuenta una Venta multi-Renglón y un Renglón histórico como dos Ventas", () => {
-    const summary = getSalesSummary(
-      [
-        { sale_id: "sale-1", return_id: null, quantity: 2, price_usd: 30, price_ves: 2_700 },
-        { sale_id: "sale-1", return_id: null, quantity: 1, price_usd: 40, price_ves: 3_600 },
-        { sale_id: null, return_id: null, quantity: 1, price_usd: 20, price_ves: 1_800 },
-        { sale_id: null, return_id: "return-1", quantity: 1, price_usd: 15, price_ves: 1_350 },
-      ],
-      [],
-    );
-
-    expect(summary.salesCount).toBe(2);
-    expect(summary.units).toBe(5);
-    expect(summary.grossUsd).toBe(135);
-  });
-
-  it("aplica Por cobrar Cashea y Cashea anulado por devolución sobre el Total producido", () => {
-    const summary = getSalesSummary(
-      [{ sale_id: "sale-1", return_id: null, quantity: 1, price_usd: 200, price_ves: 16_000 }],
-      [{ credit_usd: 100, credit_ves: 8_000 }],
+function makeSale(overrides: Partial<SaleRecord> = {}): SaleRecord {
+  return {
+    id: "sale:sale-1",
+    business_id: "business-1",
+    sale_id: "sale-1",
+    source_kind: "sale",
+    user_id: "user-1",
+    seller_fullname: "Cajero",
+    date: "2026-11-24",
+    time: "10:00:00",
+    created_at: "2026-11-24T14:00:00Z",
+    exchange_rate: 90,
+    line_count: 1,
+    quantity: 1,
+    total_usd: 50,
+    total_ves: 4_500,
+    lines: [
       {
-        casheaReceivableUsd: 40,
-        casheaReceivableVes: 3_200,
-        casheaVoidedReturnUsd: 60,
-        casheaVoidedReturnVes: 4_800,
+        id: "line-1",
+        product_id: "product-1",
+        quantity: 1,
+        price_usd: 50,
+        price_ves: 4_500,
+        total_usd: 50,
+        total_ves: 4_500,
+        products: { code: "FC-01", description: "Zapato clásico" },
       },
-    );
+    ],
+    cashea_order: null,
+    linked_return: null,
+    ...overrides,
+  };
+}
 
-    expect(summary.grossUsd).toBe(200);
-    expect(summary.netUsd).toBe(120);
-    expect(summary.netVes).toBe(9_600);
+describe("toSaleTableRows", () => {
+  it("conserva cada entrega heredada como fila individual sin inferir agrupaciones por fecha, usuario ni producto", () => {
+    const rows = toSaleTableRows([
+      makeSale({
+        id: "legacy:tx-1",
+        sale_id: null,
+        source_kind: "legacy",
+        lines: [
+          {
+            id: "tx-1",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 20,
+            price_ves: 1_800,
+            total_usd: 20,
+            total_ves: 1_800,
+            products: { code: "FC-01", description: "Zapato actual", currentReference: true },
+          },
+        ],
+        total_usd: 20,
+        total_ves: 1_800,
+      }),
+      makeSale({
+        id: "legacy:tx-2",
+        sale_id: null,
+        source_kind: "legacy",
+        lines: [
+          {
+            id: "tx-2",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 20,
+            price_ves: 1_800,
+            total_usd: 20,
+            total_ves: 1_800,
+            products: { code: "FC-01", description: "Zapato actual", currentReference: true },
+          },
+        ],
+        total_usd: 20,
+        total_ves: 1_800,
+      }),
+    ]);
+
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.id)).toEqual(["legacy:tx-1", "legacy:tx-2"]);
+    expect(rows[0].lines).toBeUndefined();
+    expect(rows[0].products.currentReference).toBe(true);
+    expect(rows[0].price_usd).toBe(20);
+  });
+
+  it("despliega una Venta multi-renglón combinando renglones idénticos y separando precios históricos distintos", () => {
+    const rows = toSaleTableRows([
+      makeSale({
+        id: "sale:sale-multi",
+        sale_id: "sale-multi",
+        line_count: 3,
+        quantity: 4,
+        total_usd: 115,
+        total_ves: 10_350,
+        lines: [
+          {
+            id: "l-1",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 20,
+            price_ves: 1_800,
+            total_usd: 20,
+            total_ves: 1_800,
+            products: { code: "FC-01", description: "Modelo histórico" },
+          },
+          {
+            id: "l-2",
+            product_id: "product-1",
+            quantity: 2,
+            price_usd: 20,
+            price_ves: 1_800,
+            total_usd: 40,
+            total_ves: 3_600,
+            products: { code: "FC-01", description: "Modelo histórico" },
+          },
+          {
+            id: "l-3",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 55,
+            price_ves: 4_950,
+            total_usd: 55,
+            total_ves: 4_950,
+            products: { code: "FC-01", description: "Modelo histórico" },
+          },
+        ],
+      }),
+    ]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].products).toEqual({ code: "FC-01", description: "4 unidades" });
+    expect(rows[0].price_usd).toBeNull();
+    expect(rows[0].lines).toHaveLength(2);
+    expect(rows[0].lines?.[0]).toMatchObject({ quantity: 3, price_usd: 20, total_usd: 60, total_ves: 5_400 });
+    expect(rows[0].lines?.[1]).toMatchObject({ quantity: 1, price_usd: 55, total_usd: 55, total_ves: 4_950 });
   });
 });
 
@@ -73,9 +143,8 @@ describe("canAttachCasheaOrder", () => {
   const today = "2026-11-24";
   const baseSale = {
     sale_id: "sale-1",
-    return_id: null,
     date: today,
-    sales: { cashea_orders: [] },
+    cashea_order: null,
   };
 
   it("permite asociar al empleado solo ventas de hoy y al administrador cualquier fecha", () => {
@@ -84,39 +153,23 @@ describe("canAttachCasheaOrder", () => {
     expect(canAttachCasheaOrder({ ...baseSale, date: "2026-11-23" }, { canAttachPast: true, today })).toBe(true);
   });
 
-  it("rechaza renglones heredados, cambios y ventas con orden vigente, permite reasociar tras error de registro y bloquea tras devolución del cliente", () => {
-    const withOrders = (
-      cashea_orders: NonNullable<Parameters<typeof canAttachCasheaOrder>[0]["sales"]>["cashea_orders"],
-      date = today,
-    ) => ({ ...baseSale, date, sales: { cashea_orders } });
-    const voidedOrder = (void_reason: "registration_error" | "customer_return", id = "ord-1") => ({
-      id,
-      order_number: "6400685",
-      status: "voided" as const,
-      void_reason,
-    });
-
+  it("rechaza entregas heredadas y ventas con orden Cashea vigente o anulada por devolución del cliente", () => {
     expect(canAttachCasheaOrder({ ...baseSale, sale_id: null }, { canAttachPast: true, today })).toBe(false);
-    expect(canAttachCasheaOrder({ ...baseSale, return_id: "ret-1" }, { canAttachPast: true, today })).toBe(false);
     expect(
       canAttachCasheaOrder(
-        withOrders([{ id: "ord-1", order_number: "6400685", status: "pending", void_reason: null }]),
+        {
+          ...baseSale,
+          cashea_order: { id: "ord-1", order_number: "6400685", status: "pending", void_reason: null },
+        },
         { canAttachPast: true, today },
       ),
     ).toBe(false);
-
-    const afterErrorToday = withOrders([voidedOrder("registration_error")]);
-    const afterErrorPast = withOrders([voidedOrder("registration_error")], "2026-11-23");
-    expect(canAttachCasheaOrder(afterErrorToday, { canAttachPast: false, today })).toBe(true);
-    expect(canAttachCasheaOrder(afterErrorPast, { canAttachPast: false, today })).toBe(false);
-    expect(canAttachCasheaOrder(afterErrorPast, { canAttachPast: true, today })).toBe(true);
-
-    const afterReturn = withOrders([voidedOrder("customer_return")]);
-    expect(canAttachCasheaOrder(afterReturn, { canAttachPast: false, today })).toBe(false);
-    expect(canAttachCasheaOrder(afterReturn, { canAttachPast: true, today })).toBe(false);
     expect(
       canAttachCasheaOrder(
-        withOrders([voidedOrder("registration_error", "ord-1"), voidedOrder("customer_return", "ord-2")]),
+        {
+          ...baseSale,
+          cashea_order: { id: "ord-2", order_number: "6400686", status: "voided", void_reason: "customer_return" },
+        },
         { canAttachPast: true, today },
       ),
     ).toBe(false);

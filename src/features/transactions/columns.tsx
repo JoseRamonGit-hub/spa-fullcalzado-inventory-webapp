@@ -1,6 +1,6 @@
 import type { DataTableFeatures } from "@/types/table";
 import { createColumnHelper, type Row } from "@tanstack/react-table";
-import type { TransactionWithRelations } from "@/types";
+import type { SaleLinkedReturn } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { narrowActionsColumn } from "@/components/ui/data-table-actions-column";
@@ -11,12 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, IterationCcw } from "lucide-react";
 import { CasheaLogoIcon, CasheaOrderLinkBadge } from "@/features/cashea";
 import { Button } from "@/components/ui/button";
-import {
-  getDisplayCasheaOrder,
-  getLinkedSaleReturn,
-  type LinkedSaleReturnBadge,
-  type SaleTableRow,
-} from "./sales-display";
+import type { SaleTableRow } from "./sales-display";
 
 const columnHelper = createColumnHelper<DataTableFeatures, SaleTableRow>();
 
@@ -30,7 +25,7 @@ export function saleRowClassName(row: Row<DataTableFeatures, SaleTableRow>) {
 }
 
 export type TransactionsTableMeta = {
-  canAttachCasheaOrder: (transaction: TransactionWithRelations) => boolean;
+  canAttachCasheaOrder: (sale: SaleTableRow) => boolean;
   onAttachCasheaOrder: (saleId: string) => void;
 };
 
@@ -68,8 +63,8 @@ export const columns = columnHelper.columns([
     enableSorting: true,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Código" />,
     cell: ({ getValue, row }) => {
-      const linkedReturn = row.depth ? null : getLinkedSaleReturn(row.original);
-      const casheaOrder = row.depth ? null : getDisplayCasheaOrder(row.original);
+      const linkedReturn = row.depth ? null : row.original.linked_return;
+      const casheaOrder = row.depth ? null : row.original.cashea_order;
 
       return (
         <span className="relative flex items-center gap-1.5">
@@ -118,9 +113,18 @@ export const columns = columnHelper.columns([
     header: ({ column }) => <DataTableColumnHeader column={column} title="USD" />,
     cell: ({ getValue, row }) => {
       const value = getValue();
+      const showUnitPrice = !row.original.lines && row.original.quantity > 1 && row.original.price_usd != null;
+
       return (
-        <span className={row.depth ? "data-value text-muted-foreground" : "data-value font-medium"}>
-          {value == null ? "—" : formatCurrencyUSD(value)}
+        <span className="inline-flex items-baseline justify-end gap-1.5">
+          {showUnitPrice && (
+            <span className="data-value text-muted-foreground text-[11px] font-normal">
+              {formatCurrencyUSD(row.original.price_usd!)} c/u
+            </span>
+          )}
+          <span className={row.depth ? "data-value text-muted-foreground" : "data-value font-medium"}>
+            {value == null ? "—" : formatCurrencyUSD(value)}
+          </span>
         </span>
       );
     },
@@ -143,7 +147,7 @@ export const columns = columnHelper.columns([
         </span>
       ),
   }),
-  columnHelper.accessor("users.fullname", {
+  columnHelper.accessor("seller_fullname", {
     enableSorting: true,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Vendedor" />,
     cell: ({ getValue, row }) =>
@@ -153,24 +157,19 @@ export const columns = columnHelper.columns([
         </OverflowTooltip>
       ),
   }),
-  narrowActionsColumn<SaleTableRow, TransactionsTableMeta>((transaction, meta, row) => {
-    const { sale_id: saleId } = transaction;
-    if (row.depth || !saleId || !meta.canAttachCasheaOrder(transaction)) return null;
+  narrowActionsColumn<SaleTableRow, TransactionsTableMeta>((sale, meta, row) => {
+    const { sale_id: saleId } = sale;
+    if (row.depth || !saleId || !meta.canAttachCasheaOrder(sale)) return null;
 
     return <AttachCasheaOrderButton onClick={() => meta.onAttachCasheaOrder(saleId)} />;
   }),
 ]);
 
-function LinkedReturnBadge({ linkedReturn }: { linkedReturn: LinkedSaleReturnBadge }) {
+function LinkedReturnBadge({ linkedReturn }: { linkedReturn: SaleLinkedReturn }) {
   const navigate = useNavigate();
   const isOriginReturn = linkedReturn.kind === "origin";
   const label = isOriginReturn ? "Devuelta" : "Devolución";
-  const ariaLabel =
-    linkedReturn.kind === "replacement"
-      ? "Ver devolución de reemplazo"
-      : isOriginReturn
-        ? "Ver devolución registrada"
-        : "Ver devolución vinculada";
+  const ariaLabel = isOriginReturn ? "Ver devolución registrada" : "Ver devolución de reemplazo";
 
   return (
     <Badge

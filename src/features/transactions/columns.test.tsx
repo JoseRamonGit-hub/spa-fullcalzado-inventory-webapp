@@ -9,41 +9,51 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/ui/data-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { TransactionWithRelations } from "@/types";
+import type { SaleRecord } from "@/types";
 import { columns } from "./columns";
-import { groupSaleRows } from "./sales-display";
+import { toSaleTableRows } from "./sales-display";
 
 vi.unmock("@tanstack/react-router");
 
 const activeOrderId = "10000000-0000-4000-8000-000000000001";
 const voidedOrderId = "10000000-0000-4000-8000-000000000002";
 
-function makeTransaction(overrides: Partial<TransactionWithRelations>): TransactionWithRelations {
+function makeSale(overrides: Partial<SaleRecord> = {}): SaleRecord {
   return {
-    id: "line-1",
+    id: "sale:sale-1",
     business_id: "business-1",
     sale_id: "sale-1",
-    return_id: null,
-    product_id: "product-1",
-    quantity: 1,
-    price_usd: 50,
-    price_ves: 4_500,
-    total_usd: 50,
-    total_ves: 4_500,
-    exchange_rate: 90,
+    source_kind: "sale",
     user_id: "user-1",
+    seller_fullname: "Cajero",
     date: "2026-11-12",
     time: "10:00:00",
     created_at: "2026-11-12T14:00:00Z",
-    products: { code: "FC-01", description: "Producto 1" },
-    users: { fullname: "Cajero" },
-    sales: { cashea_orders: [] },
+    exchange_rate: 90,
+    line_count: 1,
+    quantity: 1,
+    total_usd: 50,
+    total_ves: 4_500,
+    lines: [
+      {
+        id: "line-1",
+        product_id: "product-1",
+        quantity: 1,
+        price_usd: 50,
+        price_ves: 4_500,
+        total_usd: 50,
+        total_ves: 4_500,
+        products: { code: "FC-01", description: "Producto 1" },
+      },
+    ],
+    cashea_order: null,
+    linked_return: null,
     ...overrides,
   };
 }
 
-async function renderRows(data: TransactionWithRelations[], pageSize = 20) {
-  const sales = groupSaleRows(data);
+async function renderRows(data: SaleRecord[], pageSize = 20) {
+  const sales = toSaleTableRows(data);
   const root = createRootRoute();
   const app = createRoute({ getParentRoute: () => root, id: "_app" });
   const transactions = createRoute({
@@ -82,22 +92,88 @@ async function renderRows(data: TransactionWithRelations[], pageSize = 20) {
 }
 
 describe("columnas de Ventas", () => {
-  it("pagina por venta y permite desplegar sus renglones con un solo enlace Cashea", async () => {
-    const sales = {
-      cashea_orders: [{ id: activeOrderId, order_number: "6400685", status: "pending" as const, void_reason: null }],
-    };
+  it("pagina por venta con empates de fecha y despliega renglones con precio histórico y un solo enlace Cashea", async () => {
     const { rows } = await renderRows(
       [
-        makeTransaction({ id: "line-1", sales }),
-        makeTransaction({ id: "line-1-repeat", sales }),
-        makeTransaction({ id: "legacy-1", sale_id: null, sales: null }),
-        makeTransaction({
-          id: "line-2",
-          product_id: "product-2",
-          products: { code: "FC-02", description: "P2" },
-          sales,
+        makeSale({
+          id: "sale:sale-1",
+          sale_id: "sale-1",
+          line_count: 3,
+          quantity: 3,
+          total_usd: 150,
+          total_ves: 13_500,
+          cashea_order: { id: activeOrderId, order_number: "6400685", status: "pending", void_reason: null },
+          lines: [
+            {
+              id: "line-1",
+              product_id: "product-1",
+              quantity: 1,
+              price_usd: 50,
+              price_ves: 4_500,
+              total_usd: 50,
+              total_ves: 4_500,
+              products: { code: "FC-01", description: "Producto 1" },
+            },
+            {
+              id: "line-1-repeat",
+              product_id: "product-1",
+              quantity: 1,
+              price_usd: 50,
+              price_ves: 4_500,
+              total_usd: 50,
+              total_ves: 4_500,
+              products: { code: "FC-01", description: "Producto 1" },
+            },
+            {
+              id: "line-2",
+              product_id: "product-2",
+              quantity: 1,
+              price_usd: 50,
+              price_ves: 4_500,
+              total_usd: 50,
+              total_ves: 4_500,
+              products: { code: "FC-02", description: "P2" },
+            },
+          ],
         }),
-        makeTransaction({ id: "legacy-2", sale_id: null, sales: null }),
+        makeSale({
+          id: "legacy:legacy-1",
+          sale_id: null,
+          source_kind: "legacy",
+          lines: [
+            {
+              id: "legacy-1",
+              product_id: "product-1",
+              quantity: 1,
+              price_usd: 20,
+              price_ves: 1_800,
+              total_usd: 20,
+              total_ves: 1_800,
+              products: { code: "CUR-01", description: "Actual", currentReference: true },
+            },
+          ],
+          total_usd: 20,
+          total_ves: 1_800,
+        }),
+        makeSale({
+          id: "legacy:legacy-2",
+          sale_id: null,
+          source_kind: "legacy",
+          lines: [
+            {
+              id: "legacy-2",
+              product_id: "product-1",
+              quantity: 1,
+              price_usd: 20,
+              price_ves: 1_800,
+              total_usd: 20,
+              total_ves: 1_800,
+              products: { code: "CUR-01", description: "Actual", currentReference: true },
+            },
+          ],
+          total_usd: 20,
+          total_ves: 1_800,
+        }),
       ],
       1,
     );
@@ -118,6 +194,7 @@ describe("columnas de Ventas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ver 3 unidades" }));
     const productRow = screen.getByRole("row", { name: /FC-01/ });
     expect(within(productRow).getByText("2")).toBeInTheDocument();
+    expect(within(productRow).getByText("$50.00 c/u")).toBeInTheDocument();
     expect(within(productRow).getByText("$100.00")).toBeInTheDocument();
     expect(screen.getByText("FC-02")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Ver orden Cashea 6400685" })).toHaveLength(1);
@@ -128,22 +205,15 @@ describe("columnas de Ventas", () => {
     expect(screen.getByRole("button", { name: "Ver 3 unidades" })).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
     expect(screen.queryByText("FC-02")).not.toBeInTheDocument();
+    expect(screen.getByText("Catálogo actual · Actual")).toBeInTheDocument();
     expect(screen.getAllByRole("row")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Página siguiente" })).toBeEnabled();
   });
 
-  it("no marca las Ventas sin Orden Cashea vigente ni los Renglones sin Venta", async () => {
+  it("no marca las Ventas sin Orden Cashea relevante ni las entregas heredadas", async () => {
     const { rows } = await renderRows([
-      makeTransaction({
-        id: "line-1",
-        sales: {
-          cashea_orders: [
-            { id: voidedOrderId, order_number: "6400600", status: "voided", void_reason: "registration_error" },
-          ],
-        },
-      }),
-      makeTransaction({ id: "line-2", sale_id: "sale-2", sales: { cashea_orders: [] } }),
-      makeTransaction({ id: "line-3", sale_id: null, sales: null }),
+      makeSale({ id: "sale:sale-1", sale_id: "sale-1", cashea_order: null }),
+      makeSale({ id: "legacy:line-3", sale_id: null, source_kind: "legacy", cashea_order: null }),
     ]);
 
     for (const row of rows) {
@@ -153,25 +223,41 @@ describe("columnas de Ventas", () => {
 
   it("muestra Cashea anulada por devolución y enlaces bidireccionales a devoluciones vinculadas", async () => {
     const { rows } = await renderRows([
-      makeTransaction({
-        id: "line-origin",
+      makeSale({
+        id: "sale:sale-origin",
         sale_id: "sale-origin",
-        products: { code: "FC-ORIG", description: "Original" },
-        sales: {
-          cashea_orders: [
-            { id: voidedOrderId, order_number: "6400701", status: "voided", void_reason: "customer_return" },
-          ],
-          origin_returns: [{ id: "return-1", date: "2026-11-12" }],
-        },
+        cashea_order: { id: voidedOrderId, order_number: "6400701", status: "voided", void_reason: "customer_return" },
+        linked_return: { id: "return-1", date: "2026-11-12", kind: "origin" },
+        lines: [
+          {
+            id: "line-origin",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 50,
+            price_ves: 4_500,
+            total_usd: 50,
+            total_ves: 4_500,
+            products: { code: "FC-ORIG", description: "Original" },
+          },
+        ],
       }),
-      makeTransaction({
-        id: "line-replacement",
+      makeSale({
+        id: "sale:sale-replacement",
         sale_id: "sale-replacement",
-        products: { code: "FC-REPL", description: "Reemplazo" },
-        sales: {
-          cashea_orders: [{ id: activeOrderId, order_number: "6400702", status: "pending", void_reason: null }],
-          replacement_returns: [{ id: "return-1", date: "2026-11-12" }],
-        },
+        cashea_order: { id: activeOrderId, order_number: "6400702", status: "pending", void_reason: null },
+        linked_return: { id: "return-1", date: "2026-11-12", kind: "replacement" },
+        lines: [
+          {
+            id: "line-replacement",
+            product_id: "product-2",
+            quantity: 1,
+            price_usd: 50,
+            price_ves: 4_500,
+            total_usd: 50,
+            total_ves: 4_500,
+            products: { code: "FC-REPL", description: "Reemplazo" },
+          },
+        ],
       }),
     ]);
 

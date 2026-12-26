@@ -4,7 +4,7 @@ How agents should inspect and modify this repository's Postgres/Supabase databas
 
 ## Reading the current schema
 
-- The generated `supabase/schema.sql` snapshot covers `api`, `identity`, `inventory`, `public` and `private`. Search for the relevant tables, views, policies, grants and functions before reading individual sections.
+- The generated `supabase/schema.sql` snapshot covers `api`, `identity`, `inventory`, `sales`, `public` and `private`. Search for the relevant tables, views, policies, grants and functions before reading individual sections.
 - The generated `src/types/supabase.ts` covers the schemas exposed in `supabase/config.toml`.
 - **Auth trigger exception:** `on_auth_user_created` on `auth.users` lives outside `public`/`private` and invokes `private.handle_new_user()` (whose body is in `supabase/schema.sql`).
 - **Do NOT scan `supabase/migrations/`** to reconstruct current database state. Migrations are append-only history and are excluded from global search via `.rgignore` to avoid context rot and stale definitions. Only read a specific migration when investigating historical changes.

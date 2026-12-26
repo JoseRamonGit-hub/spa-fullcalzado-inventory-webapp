@@ -20,11 +20,50 @@ vi.mock("@/lib/supabase", async () => {
 
 const rows = Array.from({ length: 3160 }, (_, index) => ({
   id: String(index),
+  business_id: "estilos",
+  sale_id: index % 2 === 0 ? `sale-${index}` : null,
+  source_kind: index % 2 === 0 ? "sale" : "legacy",
+  user_id: "user-1",
+  seller_fullname: "Carlos",
+  date: "2026-12-06",
+  time: "14:00:00",
+  created_at: "2026-12-06T18:00:00Z",
+  exchange_rate: 90,
+  line_count: 1,
+  quantity: 1,
+  price_usd: 1,
+  price_ves: 90,
   product_id: String(index),
+  product_code: index === 1016 ? "JORDAN" : String(index),
+  product_description: "Producto",
+  is_current_product_reference: false,
+  lines: [
+    {
+      id: `line-${index}`,
+      product_id: String(index),
+      product_code: index === 1016 ? "JORDAN" : String(index),
+      product_description: "Producto",
+      is_current_product_reference: false,
+      quantity: 1,
+      price_usd: 1,
+      price_ves: 90,
+      total_usd: 1,
+      total_ves: 90,
+    },
+  ],
+  cashea_order_id: null,
+  cashea_order_number: null,
+  cashea_order_status: null,
+  cashea_order_void_reason: null,
+  replacement_return_id: null,
+  replacement_return_date: null,
+  origin_return_id: null,
+  origin_return_date: null,
   return_items: [],
   transactions: [],
   code: index === 1016 ? "JORDAN" : String(index),
   total_usd: 1,
+  total_ves: 90,
 }));
 
 beforeEach(() => {
@@ -79,11 +118,36 @@ it.each([
   ["devoluciones sin filtro", () => returnsService.getAll("estilos")],
   ["devoluciones de la venta", () => returnsService.getByOriginSale("estilos", "venta")],
   ["cobros por día", () => casheaService.getCollectionStatus("estilos")],
+  ["ventas completas", () => transactionsService.getAll("estilos", { from: "2026-12-06", to: "2026-12-06" })],
   ["renglones de la venta", () => transactionsService.getSaleLines("estilos", "venta", new AbortController().signal)],
 ] as const)("recupera todas las páginas de %s", async (_, load) => {
   expect(await load()).toHaveLength(rows.length);
 });
 
-it("suma todas las páginas al calcular el total para asociar a Cashea", async () => {
+it("pagina api.sales y api.sale_lines con perfil api y desempate determinista", async () => {
+  const sales = await transactionsService.getAll("estilos", { from: "2026-12-06", to: "2026-12-06" });
+  expect(sales).toHaveLength(rows.length);
+  expect(sales[1016].lines[0].products.code).toBe("JORDAN");
+  const [salesInput, salesInit] = request.mock.lastCall!;
+  const salesUrl = new URL(String(salesInput));
+  expect(new Headers(salesInit?.headers).get("Accept-Profile")).toBe("api");
+  expect(salesUrl.pathname).toBe("/rest/v1/sales");
+  expect(salesUrl.searchParams.get("order")).toBe("date.desc,created_at.desc,id.desc");
+
+  const lines = await transactionsService.getSaleLines("estilos", "venta", new AbortController().signal);
+  expect(lines).toHaveLength(rows.length);
+  expect(lines[1016].products.code).toBe("JORDAN");
+  const [linesInput, linesInit] = request.mock.lastCall!;
+  const linesUrl = new URL(String(linesInput));
+  expect(new Headers(linesInit?.headers).get("Accept-Profile")).toBe("api");
+  expect(linesUrl.pathname).toBe("/rest/v1/sale_lines");
+  expect(linesUrl.searchParams.get("order")).toBe("created_at.asc,id.asc");
+});
+
+it("suma todas las páginas desde api.sale_lines al calcular el total para asociar a Cashea", async () => {
   expect(await casheaService.getSaleTotalUsd("estilos", "venta")).toBe(rows.length);
+  const [input, init] = request.mock.lastCall!;
+  const url = new URL(String(input));
+  expect(new Headers(init?.headers).get("Accept-Profile")).toBe("api");
+  expect(url.pathname).toBe("/rest/v1/sale_lines");
 });

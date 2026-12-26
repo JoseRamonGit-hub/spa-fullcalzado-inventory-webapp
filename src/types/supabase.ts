@@ -33,6 +33,27 @@ export type Database = {
         };
         Relationships: [];
       };
+      billed_operations: {
+        Row: {
+          business_id: string | null;
+          counts_as_sale: boolean | null;
+          created_at: string | null;
+          date: string | null;
+          exchange_rate: number | null;
+          id: string | null;
+          is_replacement_sale: boolean | null;
+          line_count: number | null;
+          operation_kind: string | null;
+          return_id: string | null;
+          sale_id: string | null;
+          time: string | null;
+          total_usd: number | null;
+          total_ves: number | null;
+          units: number | null;
+          user_id: string | null;
+        };
+        Relationships: [];
+      };
       entry_products: {
         Row: {
           active: boolean | null;
@@ -108,6 +129,73 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      sale_lines: {
+        Row: {
+          business_id: string | null;
+          created_at: string | null;
+          date: string | null;
+          exchange_rate: number | null;
+          id: string | null;
+          is_current_product_reference: boolean | null;
+          price_usd: number | null;
+          price_ves: number | null;
+          product_code: string | null;
+          product_description: string | null;
+          product_id: string | null;
+          quantity: number | null;
+          sale_id: string | null;
+          sale_record_id: string | null;
+          source_kind: string | null;
+          time: string | null;
+          total_usd: number | null;
+          total_ves: number | null;
+          user_id: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "transactions_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "transactions_business_product_fkey";
+            columns: ["business_id", "product_id"];
+            isOneToOne: false;
+            referencedRelation: "entry_products";
+            referencedColumns: ["business_id", "id"];
+          },
+        ];
+      };
+      sales: {
+        Row: {
+          business_id: string | null;
+          cashea_order_id: string | null;
+          cashea_order_number: string | null;
+          cashea_order_status: Database["public"]["Enums"]["cashea_order_status"] | null;
+          cashea_order_void_reason: Database["public"]["Enums"]["cashea_void_reason"] | null;
+          created_at: string | null;
+          date: string | null;
+          exchange_rate: number | null;
+          id: string | null;
+          line_count: number | null;
+          lines: Json | null;
+          origin_return_date: string | null;
+          origin_return_id: string | null;
+          quantity: number | null;
+          replacement_return_date: string | null;
+          replacement_return_id: string | null;
+          sale_id: string | null;
+          seller_fullname: string | null;
+          source_kind: string | null;
+          time: string | null;
+          total_usd: number | null;
+          total_ves: number | null;
+          user_id: string | null;
+        };
+        Relationships: [];
       };
     };
     Functions: {
@@ -245,6 +333,22 @@ export type Database = {
           stagnant_since: string;
           stock: number;
           updated_at: string;
+        }[];
+      };
+      get_sales_summary: {
+        Args: { p_business_id: string; p_from?: string; p_to?: string };
+        Returns: {
+          cashea_receivable_usd: number;
+          cashea_receivable_ves: number;
+          cashea_voided_return_usd: number;
+          cashea_voided_return_ves: number;
+          net_usd: number;
+          net_ves: number;
+          sales_count: number;
+          total_returns_usd: number;
+          total_returns_ves: number;
+          total_usd: number;
+          total_ves: number;
         }[];
       };
       list_managed_users: {

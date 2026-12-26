@@ -1,9 +1,8 @@
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
-import { getSalesSummary } from "@/features/transactions";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
-import type { TransactionWithRelations } from "@/types";
+import type { SaleProductLine } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend } from "@/utils/formatters";
 import { useAttachCasheaOrder } from "../data/use-cashea-mutations";
 import { useConfirmableCasheaOrderForm } from "./use-cashea-order-form";
@@ -18,12 +17,19 @@ type AttachCasheaOrderDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   saleId: string;
-  saleLines: TransactionWithRelations[];
+  saleDate: string;
+  saleTotalUsd: number;
+  saleLines: readonly SaleProductLine[];
 };
 
-export function AttachCasheaOrderDialog({ isOpen, onOpenChange, saleId, saleLines }: AttachCasheaOrderDialogProps) {
-  const { grossUsd: saleTotalUsd } = getSalesSummary(saleLines, []);
-  const saleDate = saleLines[0]?.date;
+export function AttachCasheaOrderDialog({
+  isOpen,
+  onOpenChange,
+  saleId,
+  saleDate,
+  saleTotalUsd,
+  saleLines,
+}: AttachCasheaOrderDialogProps) {
   const isPastSaleDate = Boolean(saleDate && saleDate < formatDateForBackend(new Date()));
 
   const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, { onSubmit: attachOrder });

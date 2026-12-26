@@ -260,7 +260,12 @@ export const casheaService = {
   },
 
   getSaleTotalUsd: async (businessId: string, saleId: string, signal?: AbortSignal): Promise<number> => {
-    let query = supabase.from("transactions").select("total_usd").eq("business_id", businessId).eq("sale_id", saleId);
+    let query = supabase
+      .schema("api")
+      .from("sale_lines")
+      .select("total_usd")
+      .eq("business_id", businessId)
+      .eq("sale_id", saleId);
     if (signal) query = query.abortSignal(signal);
 
     const data = await readAllPages(query.order("id"));

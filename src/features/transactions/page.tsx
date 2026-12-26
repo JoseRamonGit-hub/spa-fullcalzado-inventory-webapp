@@ -11,7 +11,7 @@ import { AttachCasheaOrderDialog } from "@/features/cashea";
 import type { CalendarDateRange } from "@/types";
 import { formatDateForBackend, getSingleCalendarDate } from "@/utils/formatters";
 import type { TransactionsTableMeta } from "./columns";
-import { canAttachCasheaOrder, groupSaleRows } from "./sales-display";
+import { canAttachCasheaOrder, toSaleTableRows } from "./sales-display";
 
 export function TransactionsPage() {
   const { from, to, saleId } = Route.useSearch();
@@ -34,23 +34,25 @@ export function TransactionsPage() {
   };
 
   const {
-    data: transactions,
+    data: sales,
     isLoading,
     isError,
     isFetching,
     refetch,
   } = useTransactions(saleId ? { ...range, saleId } : range);
   const summaryQuery = useSalesSummary(range, { enabled: !saleId });
-  const saleRows = groupSaleRows(transactions ?? []);
+  const saleRows = toSaleTableRows(sales ?? []);
   const selectedRow = saleId ? saleRows.find((row) => row.sale_id === saleId) : undefined;
 
   const canOperate = useCan("operations.use");
   const canAttachPast = useCan("cashea.attach_past");
   const attachDialog = useDialogTarget<string>();
-  const attachSaleLines = (transactions ?? []).filter((transaction) => transaction.sale_id === attachDialog.target);
+  const attachSale = attachDialog.target
+    ? (sales ?? []).find((sale) => sale.sale_id === attachDialog.target)
+    : undefined;
 
   const tableMeta: TransactionsTableMeta = {
-    canAttachCasheaOrder: (transaction) => canOperate && canAttachCasheaOrder(transaction, { canAttachPast, today }),
+    canAttachCasheaOrder: (sale) => canOperate && canAttachCasheaOrder(sale, { canAttachPast, today }),
     onAttachCasheaOrder: attachDialog.open,
   };
 
@@ -73,7 +75,7 @@ export function TransactionsPage() {
         getRowClassName={saleRowClassName}
         isLoading={isLoading}
         errorState={
-          isError && !transactions
+          isError && !sales
             ? { title: "No pudimos cargar las ventas", onRetry: refetch, isRetrying: isFetching }
             : undefined
         }
@@ -91,13 +93,15 @@ export function TransactionsPage() {
         }
         scrollAreaLabel="Ventas"
       />
-      {attachDialog.target && (
+      {attachSale?.sale_id && (
         <AttachCasheaOrderDialog
           key={attachDialog.key}
           isOpen={attachDialog.isOpen}
           onOpenChange={attachDialog.setIsOpen}
-          saleId={attachDialog.target}
-          saleLines={attachSaleLines}
+          saleId={attachSale.sale_id}
+          saleDate={attachSale.date}
+          saleTotalUsd={attachSale.total_usd}
+          saleLines={attachSale.lines}
         />
       )}
     </section>

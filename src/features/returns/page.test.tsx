@@ -17,7 +17,7 @@ import { Route as ReturnsRoute } from "@/routes/_app/returns";
 import { Route as TransactionsRoute } from "@/routes/_app/transactions";
 import { casheaService } from "@/services/cashea-service";
 import { transactionsService } from "@/services/transactions-service";
-import type { CasheaOrder, ReturnWithRelations, TransactionWithRelations } from "@/types";
+import type { CasheaOrder, ReturnWithRelations, SaleRecord } from "@/types";
 import { ReturnsPage } from "./page";
 
 vi.unmock("@tanstack/react-router");
@@ -69,25 +69,35 @@ const canceledOrder: CasheaOrder = {
   void_exchange_rate: 100,
 };
 
-const replacementLine: TransactionWithRelations = {
-  id: "replacement-line",
+const replacementSaleRecord: SaleRecord = {
+  id: `sale:${SALE_ID}`,
   business_id: BUSINESS_ID,
-  user_id: "user-1",
-  product_id: "product-2",
-  return_id: null,
   sale_id: SALE_ID,
-  quantity: 1,
-  price_usd: 60,
-  price_ves: 6000,
-  total_usd: 60,
-  total_ves: 6000,
-  exchange_rate: 100,
+  source_kind: "sale",
+  user_id: "user-1",
+  seller_fullname: "María",
   date: DATE,
   time: "10:00:00",
   created_at: `${DATE}T14:00:00Z`,
-  products: { code: "FC-02", description: "Zapato nuevo" },
-  users: { fullname: "María" },
-  sales: { cashea_orders: [] },
+  exchange_rate: 100,
+  line_count: 1,
+  quantity: 1,
+  total_usd: 60,
+  total_ves: 6000,
+  lines: [
+    {
+      id: "replacement-line",
+      product_id: "product-2",
+      quantity: 1,
+      price_usd: 60,
+      price_ves: 6000,
+      total_usd: 60,
+      total_ves: 6000,
+      products: { code: "FC-02", description: "Zapato nuevo" },
+    },
+  ],
+  cashea_order: null,
+  linked_return: { id: "return-1", date: DATE, kind: "replacement" },
 };
 
 const record: Omit<ReturnWithRelations, "replacement_sale"> = {
@@ -181,7 +191,7 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci�
     islr_usd: 0,
     oldest_sale_date: null,
   });
-  vi.spyOn(transactionsService, "getAll").mockResolvedValue([replacementLine]);
+  vi.spyOn(transactionsService, "getAll").mockResolvedValue([replacementSaleRecord]);
   vi.spyOn(transactionsService, "getSummary").mockResolvedValue({ salesCount: 1, netUsd: 50, netVes: 5_000 });
   vi.spyOn(transactionsService, "getSaleLines").mockResolvedValue([]);
   const root = createRootRoute();

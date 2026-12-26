@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { supabase } from "@/lib/supabase";
 import { transactionsService } from "./transactions-service";
 
-const mockFrom = vi.mocked(supabase.from);
-const mockRpc = vi.mocked(supabase.rpc);
+const request = vi.hoisted(() => vi.fn<typeof fetch>());
+
+vi.mock("@/lib/supabase", async () => {
+  const { createClient } = await import("@supabase/supabase-js");
+  return {
+    supabase: createClient("https://inventory.test", "test", {
+      global: { fetch: request },
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+  };
+});
 
 describe("transactionsService", () => {
   beforeEach(() => {
@@ -14,41 +22,211 @@ describe("transactionsService", () => {
     vi.useRealTimers();
   });
 
-  it("filtra getAll por defecto al día en curso de America/Caracas", async () => {
+  it("consulta api.sales para el día en curso de America/Caracas y adapta ventas completas, legadas y vínculos", async () => {
     vi.useFakeTimers();
     // 2026-12-07 02:30 UTC corresponde al 2026-12-06 22:30 en America/Caracas (UTC-4).
     vi.setSystemTime(new Date("2026-12-07T02:30:00Z"));
 
-    const range = vi.fn().mockResolvedValue({ data: [], error: null });
-    const eq = vi.fn();
-    const order = vi.fn();
-    const chain = {
-      select: vi.fn(),
-      eq,
-      gte: vi.fn(),
-      lte: vi.fn(),
-      order,
-      range,
-    };
-    chain.select.mockReturnValue(chain);
-    eq.mockReturnValue(chain);
-    chain.gte.mockReturnValue(chain);
-    chain.lte.mockReturnValue(chain);
-    order.mockReturnValue(chain);
-    mockFrom.mockReturnValueOnce(chain as never);
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          id: "sale:sale-1",
+          business_id: "business-1",
+          sale_id: "sale-1",
+          source_kind: "sale",
+          user_id: "user-1",
+          seller_fullname: "Carlos",
+          date: "2026-12-06",
+          time: "14:00:00",
+          created_at: "2026-12-06T18:00:00Z",
+          exchange_rate: 90,
+          line_count: 2,
+          quantity: 3,
+          total_usd: 65,
+          total_ves: 5_850,
+          lines: [
+            {
+              id: "line-1",
+              product_id: "prod-1",
+              product_code: "OLD-01",
+              product_description: "Modelo histórico",
+              is_current_product_reference: false,
+              quantity: 2,
+              price_usd: 20,
+              price_ves: 1_800,
+              total_usd: 40,
+              total_ves: 3_600,
+            },
+            {
+              id: "line-2",
+              product_id: "prod-1",
+              product_code: "OLD-01",
+              product_description: "Modelo histórico",
+              is_current_product_reference: false,
+              quantity: 1,
+              price_usd: 25,
+              price_ves: 2_250,
+              total_usd: 25,
+              total_ves: 2_250,
+            },
+          ],
+          cashea_order_id: "ord-1",
+          cashea_order_number: "6400701",
+          cashea_order_status: "pending",
+          cashea_order_void_reason: null,
+          replacement_return_id: "ret-repl",
+          replacement_return_date: "2026-12-06",
+          origin_return_id: "ret-orig",
+          origin_return_date: "2026-12-06",
+        },
+        {
+          id: "legacy:tx-legacy",
+          business_id: "business-1",
+          sale_id: null,
+          source_kind: "legacy",
+          user_id: "user-1",
+          seller_fullname: "Carlos",
+          date: "2026-12-06",
+          time: "13:00:00",
+          created_at: "2026-12-06T17:00:00Z",
+          exchange_rate: 90,
+          line_count: 1,
+          quantity: 1,
+          total_usd: 18,
+          total_ves: 1_620,
+          lines: [
+            {
+              id: "tx-legacy",
+              product_id: "prod-legacy",
+              product_code: "CUR-09",
+              product_description: "Modelo actual",
+              is_current_product_reference: true,
+              quantity: 1,
+              price_usd: 18,
+              price_ves: 1_620,
+              total_usd: 18,
+              total_ves: 1_620,
+            },
+          ],
+          cashea_order_id: null,
+          cashea_order_number: null,
+          cashea_order_status: null,
+          cashea_order_void_reason: null,
+          replacement_return_id: null,
+          replacement_return_date: null,
+          origin_return_id: null,
+          origin_return_date: null,
+        },
+      ]),
+    );
 
-    await transactionsService.getAll("business-1");
+    const sales = await transactionsService.getAll("business-1");
 
-    expect(chain.select).toHaveBeenCalledWith(expect.stringContaining("void_reason"));
-    expect(eq).toHaveBeenCalledWith("business_id", "business-1");
-    expect(eq).toHaveBeenCalledWith("date", "2026-12-06");
-    expect(chain.gte).not.toHaveBeenCalled();
-    expect(chain.lte).not.toHaveBeenCalled();
+    const [input, init] = request.mock.calls[0];
+    const url = new URL(String(input));
+    expect(url.pathname).toBe("/rest/v1/sales");
+    expect(new Headers(init?.headers).get("Accept-Profile")).toBe("api");
+    expect(url.searchParams.get("business_id")).toBe("eq.business-1");
+    expect(url.searchParams.get("date")).toBe("eq.2026-12-06");
+    expect(url.searchParams.get("order")).toBe("date.desc,created_at.desc,id.desc");
+
+    expect(sales).toHaveLength(2);
+    expect(sales[0]).toMatchObject({
+      id: "sale:sale-1",
+      sale_id: "sale-1",
+      source_kind: "sale",
+      seller_fullname: "Carlos",
+      quantity: 3,
+      total_usd: 65,
+      cashea_order: { id: "ord-1", order_number: "6400701", status: "pending", void_reason: null },
+      linked_return: { id: "ret-repl", date: "2026-12-06", kind: "replacement" },
+    });
+    expect(sales[0].lines[0].products).toEqual({ code: "OLD-01", description: "Modelo histórico" });
+    expect(sales[1]).toMatchObject({
+      id: "legacy:tx-legacy",
+      sale_id: null,
+      source_kind: "legacy",
+      cashea_order: null,
+      linked_return: null,
+    });
+    expect(sales[1].lines[0].products).toEqual({
+      code: "CUR-09",
+      description: "Modelo actual",
+      currentReference: true,
+    });
   });
 
-  it("invoca get_sales_summary con el rango normalizado y mapea las métricas", async () => {
-    mockRpc.mockResolvedValueOnce({
-      data: [
+  it("filtra api.sales por saleId sin aplicar filtro de fecha", async () => {
+    request.mockResolvedValueOnce(Response.json([]));
+
+    await transactionsService.getAll("business-1", {
+      from: "2026-12-01",
+      to: "2026-12-05",
+      saleId: "sale-42",
+    });
+
+    const [input] = request.mock.calls[0];
+    const url = new URL(String(input));
+    expect(url.searchParams.get("business_id")).toBe("eq.business-1");
+    expect(url.searchParams.get("sale_id")).toBe("eq.sale-42");
+    expect(url.searchParams.get("date")).toBeNull();
+  });
+
+  it("consulta api.sale_lines conservando datos históricos y referencia actual", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          id: "line-hist",
+          product_id: "prod-1",
+          quantity: 2,
+          price_usd: 20,
+          product_code: "HIST-01",
+          product_description: "Histórico",
+          is_current_product_reference: false,
+        },
+        {
+          id: "line-ref",
+          product_id: "prod-2",
+          quantity: 1,
+          price_usd: 15,
+          product_code: "REF-02",
+          product_description: "Referencia",
+          is_current_product_reference: true,
+        },
+      ]),
+    );
+
+    const lines = await transactionsService.getSaleLines("business-1", "sale-1", new AbortController().signal);
+
+    const [input, init] = request.mock.calls[0];
+    const url = new URL(String(input));
+    expect(url.pathname).toBe("/rest/v1/sale_lines");
+    expect(new Headers(init?.headers).get("Accept-Profile")).toBe("api");
+    expect(url.searchParams.get("business_id")).toBe("eq.business-1");
+    expect(url.searchParams.get("sale_id")).toBe("eq.sale-1");
+    expect(url.searchParams.get("order")).toBe("created_at.asc,id.asc");
+
+    expect(lines).toEqual([
+      {
+        id: "line-hist",
+        product_id: "prod-1",
+        quantity: 2,
+        price_usd: 20,
+        products: { code: "HIST-01", description: "Histórico" },
+      },
+      {
+        id: "line-ref",
+        product_id: "prod-2",
+        quantity: 1,
+        price_usd: 15,
+        products: { code: "REF-02", description: "Referencia", currentReference: true },
+      },
+    ]);
+  });
+
+  it("invoca api.get_sales_summary con el rango normalizado y mapea las métricas", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
         {
           sales_count: 12,
           total_usd: 500,
@@ -62,9 +240,8 @@ describe("transactionsService", () => {
           net_usd: 345.5,
           net_ves: 31_095,
         },
-      ],
-      error: null,
-    } as never);
+      ]),
+    );
 
     await expect(
       transactionsService.getSummary("business-1", { from: "2026-12-05", to: "2026-12-01" }),
@@ -82,10 +259,48 @@ describe("transactionsService", () => {
       netVes: 31_095,
     });
 
-    expect(mockRpc).toHaveBeenCalledWith("get_sales_summary", {
+    const [input, init] = request.mock.calls[0];
+    const url = new URL(String(input));
+    expect(url.pathname).toBe("/rest/v1/rpc/get_sales_summary");
+    expect(new Headers(init?.headers).get("Content-Profile")).toBe("api");
+    expect(JSON.parse(String(init?.body))).toEqual({
       p_business_id: "business-1",
       p_from: "2026-12-01",
       p_to: "2026-12-05",
     });
+  });
+
+  it("rechaza filas malformadas o sin renglones provenientes de las vistas api", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          id: "sale:bad",
+          business_id: "business-1",
+          sale_id: "bad",
+          source_kind: "sale",
+          user_id: "user-1",
+          seller_fullname: "Carlos",
+          date: "2026-12-06",
+          time: "14:00:00",
+          created_at: "2026-12-06T18:00:00Z",
+          exchange_rate: 90,
+          line_count: 0,
+          quantity: 0,
+          total_usd: 0,
+          total_ves: 0,
+          lines: [],
+          cashea_order_id: null,
+          cashea_order_number: null,
+          cashea_order_status: null,
+          cashea_order_void_reason: null,
+          replacement_return_id: null,
+          replacement_return_date: null,
+          origin_return_id: null,
+          origin_return_date: null,
+        },
+      ]),
+    );
+
+    await expect(transactionsService.getAll("business-1")).rejects.toThrow("Respuesta inválida de venta");
   });
 });

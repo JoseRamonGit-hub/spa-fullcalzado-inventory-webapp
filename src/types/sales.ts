@@ -64,6 +64,50 @@ export type UnclosedCashCloseDay = {
 
 export type DocumentProduct = Pick<Product, "code" | "description"> & { currentReference?: boolean };
 
+export type SaleSourceKind = "sale" | "legacy";
+
+export type SaleProductLine = {
+  id: string;
+  product_id: string;
+  quantity: number;
+  price_usd: number;
+  products: DocumentProduct;
+};
+
+export type SaleLine = SaleProductLine & {
+  price_ves: number;
+  total_usd: number;
+  total_ves: number;
+};
+
+export type SaleLinkedCasheaOrder = Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">;
+
+export type SaleLinkedReturn = {
+  id: string;
+  date: string;
+  kind: "replacement" | "origin";
+};
+
+export type SaleRecord = {
+  id: string;
+  business_id: string;
+  sale_id: string | null;
+  source_kind: SaleSourceKind;
+  user_id: string;
+  seller_fullname: string | null;
+  date: string;
+  time: string;
+  created_at: string | null;
+  exchange_rate: number;
+  line_count: number;
+  quantity: number;
+  total_usd: number;
+  total_ves: number;
+  lines: SaleLine[];
+  cashea_order: SaleLinkedCasheaOrder | null;
+  linked_return: SaleLinkedReturn | null;
+};
+
 type DocumentLine<Row> = Omit<Row, "product_code" | "product_description"> & {
   products: DocumentProduct;
 };
