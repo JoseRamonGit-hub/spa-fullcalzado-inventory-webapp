@@ -229,6 +229,38 @@ export type Database = {
           user_id: string;
         }[];
       };
+      confirm_exchange: {
+        Args: {
+          p_business_id: string;
+          p_exchange_items: Json;
+          p_exchange_rate: number;
+          p_notes?: string;
+          p_request_id: string;
+          p_returned_items: Json;
+        };
+        Returns: {
+          business_id: string;
+          created_at: string;
+          credit_usd: number;
+          credit_ves: number;
+          date: string;
+          difference_usd: number;
+          difference_ves: number;
+          exchange_items: Json;
+          exchange_rate: number;
+          new_purchase_usd: number;
+          new_purchase_ves: number;
+          notes: string;
+          origin_cashea_order_id: string;
+          origin_sale_id: string;
+          replacement_sale_id: string;
+          return_id: string;
+          returned_items: Json;
+          time: string;
+          type: Database["public"]["Enums"]["return_types"];
+          user_id: string;
+        }[];
+      };
       confirm_inventory_entry: {
         Args: { p_business_id: string; p_lines: Json; p_request_id: string };
         Returns: {

@@ -161,7 +161,7 @@ export type PricedProductLineInput = {
   price_ves: number;
 };
 
-export type StandaloneRefundLineInput = {
+export type ReturnLineInput = {
   product_id: string;
   quantity: number;
   price_usd: number;
@@ -169,12 +169,12 @@ export type StandaloneRefundLineInput = {
 
 export type ConfirmStandaloneRefundPayload = {
   requestId: string;
-  returnedItems: StandaloneRefundLineInput[];
+  returnedItems: ReturnLineInput[];
   exchangeRate: number;
   notes?: string;
 };
 
-export type StandaloneRefundReceiptLine = {
+export type ReturnReceiptLine = {
   id: string;
   product_id: string;
   product_code: string;
@@ -186,7 +186,7 @@ export type StandaloneRefundReceiptLine = {
   total_ves: number;
 };
 
-export type StandaloneRefundReceipt = {
+export type ReturnReceiptBase = {
   return_id: string;
   business_id: string;
   user_id: string;
@@ -203,7 +203,27 @@ export type StandaloneRefundReceipt = {
   origin_sale_id: string | null;
   origin_cashea_order_id: string | null;
   replacement_sale_id: string | null;
-  returned_items: StandaloneRefundReceiptLine[];
+  returned_items: ReturnReceiptLine[];
+};
+
+export type StandaloneRefundReceipt = ReturnReceiptBase;
+
+export type ConfirmExchangePayload = {
+  requestId: string;
+  returnedItems: ReturnLineInput[];
+  exchangeItems: ReturnLineInput[];
+  exchangeRate: number;
+  notes?: string;
+};
+
+export type ExchangeReceiptExitLine = ReturnReceiptLine & {
+  line_number: number;
+};
+
+export type OrdinaryExchangeReceipt = ReturnReceiptBase & {
+  new_purchase_usd: number;
+  new_purchase_ves: number;
+  exchange_items: ExchangeReceiptExitLine[];
 };
 
 export type ProcessReturnPayload = {

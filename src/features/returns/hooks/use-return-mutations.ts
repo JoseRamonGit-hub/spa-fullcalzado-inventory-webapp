@@ -24,6 +24,6 @@ export function useConfirmStandaloneRefund() {
   return useBusinessMutation(returnsService.confirmStandaloneRefund, invalidateReturnBusiness);
 }
 
-export function useCreateReturn() {
-  return useBusinessMutation(returnsService.processReturn, invalidateReturnBusiness);
+export function useConfirmExchange() {
+  return useBusinessMutation(returnsService.confirmExchange, invalidateReturnBusiness);
 }

@@ -2,8 +2,10 @@ import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import type {
   CalendarDateRange,
+  ConfirmExchangePayload,
   ConfirmStandaloneRefundPayload,
   LinkedSaleReturnSummary,
+  OrdinaryExchangeReceipt,
   ProcessReturnPayload,
   Return,
   ReturnWithRelations,
@@ -64,7 +66,9 @@ function mapReturnRecord({
   const record = {
     ...row,
     return_items: row.return_items.map(withDocumentProduct),
-    transactions: row.transactions.map(withDocumentProduct),
+    transactions: [...row.transactions]
+      .sort((a, b) => (a.line_number ?? Number.MAX_SAFE_INTEGER) - (b.line_number ?? Number.MAX_SAFE_INTEGER))
+      .map(withDocumentProduct),
   };
   const mappedOriginSale = originSale
     ? {
@@ -162,6 +166,24 @@ export const returnsService = {
       })
       .single()
       .overrideTypes<StandaloneRefundReceipt, { merge: false }>();
+
+    if (error) throw toServiceError(error);
+    return data;
+  },
+
+  confirmExchange: async (businessId: string, payload: ConfirmExchangePayload): Promise<OrdinaryExchangeReceipt> => {
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("confirm_exchange", {
+        p_business_id: businessId,
+        p_request_id: payload.requestId,
+        p_returned_items: payload.returnedItems as Json,
+        p_exchange_items: payload.exchangeItems as Json,
+        p_exchange_rate: payload.exchangeRate,
+        p_notes: payload.notes ?? undefined,
+      })
+      .single()
+      .overrideTypes<OrdinaryExchangeReceipt, { merge: false }>();
 
     if (error) throw toServiceError(error);
     return data;

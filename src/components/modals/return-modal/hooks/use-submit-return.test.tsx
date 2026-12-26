@@ -6,7 +6,7 @@ import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
 import type { ReactNode } from "react";
-import type { StandaloneRefundReceipt, User } from "@/types";
+import type { OrdinaryExchangeReceipt, StandaloneRefundReceipt, User } from "@/types";
 import { returnsService } from "@/services/returns-service";
 
 const mockUser = {
@@ -83,6 +83,33 @@ function makeReceipt(): StandaloneRefundReceipt {
   };
 }
 
+function makeExchangeReceipt(): OrdinaryExchangeReceipt {
+  return {
+    ...makeReceipt(),
+    return_id: "exchange-1",
+    type: "exchange",
+    new_purchase_usd: 80,
+    new_purchase_ves: 3200,
+    difference_usd: 20,
+    difference_ves: 800,
+    notes: "Producto defectuoso",
+    exchange_items: [
+      {
+        id: "tx-1",
+        line_number: 1,
+        product_id: "prod-2",
+        product_code: "SHO-02",
+        product_description: "Zapatos Adidas",
+        quantity: 1,
+        price_usd: 80,
+        price_ves: 3200,
+        total_usd: 80,
+        total_ves: 3200,
+      },
+    ],
+  };
+}
+
 function createWrapper() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -99,12 +126,12 @@ describe("useSubmitReturn", () => {
   const notes = "Producto defectuoso";
 
   let mockConfirmRefund: ReturnType<typeof vi.spyOn>;
-  let mockProcessReturn: ReturnType<typeof vi.spyOn>;
+  let mockConfirmExchange: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockConfirmRefund = vi.spyOn(returnsService, "confirmStandaloneRefund").mockResolvedValue(makeReceipt());
-    mockProcessReturn = vi.spyOn(returnsService, "processReturn").mockResolvedValue(undefined);
+    mockConfirmExchange = vi.spyOn(returnsService, "confirmExchange").mockResolvedValue(makeExchangeReceipt());
     useAuthStore.setState({
       user: { ...mockUser, permissions: ["operations.use", "returns.refund"], businessIds: [BUSINESS_ID] },
     });
@@ -118,10 +145,10 @@ describe("useSubmitReturn", () => {
     overrideNotes = notes,
   ) {
     return renderHook(
-      (props: { returnItems: PendingReturnItem[]; notes: string }) =>
+      (props: { returnItems: PendingReturnItem[]; exchangeItems: PendingExchangeItem[]; notes: string }) =>
         useSubmitReturn({
           returnItems: props.returnItems,
-          exchangeItems,
+          exchangeItems: props.exchangeItems,
           returnType,
           currentExchangeRate,
           notes: props.notes,
@@ -129,7 +156,7 @@ describe("useSubmitReturn", () => {
           onSuccess,
         }),
       {
-        initialProps: { returnItems, notes: overrideNotes },
+        initialProps: { returnItems, exchangeItems, notes: overrideNotes },
         wrapper: createWrapper(),
       },
     );
@@ -144,7 +171,7 @@ describe("useSubmitReturn", () => {
     await act(() => noUserResult.current.submitReturn());
 
     expect(mockConfirmRefund).not.toHaveBeenCalled();
-    expect(mockProcessReturn).not.toHaveBeenCalled();
+    expect(mockConfirmExchange).not.toHaveBeenCalled();
     expect(clearAll).not.toHaveBeenCalled();
   });
 
@@ -153,7 +180,7 @@ describe("useSubmitReturn", () => {
 
     await act(() => result.current.submitReturn());
 
-    expect(mockProcessReturn).not.toHaveBeenCalled();
+    expect(mockConfirmExchange).not.toHaveBeenCalled();
     expect(mockConfirmRefund).toHaveBeenCalledWith(BUSINESS_ID, {
       requestId: expect.any(String),
       returnedItems: [{ product_id: "prod-1", quantity: 1, price_usd: 60 }],
@@ -177,7 +204,7 @@ describe("useSubmitReturn", () => {
     await expect(act(() => result.current.submitReturn())).rejects.toThrow("network error");
 
     const updatedItems = [makeReturnItem({ quantity: 2, totalUsd: 120, totalVes: 4800 })];
-    rerender({ returnItems: updatedItems, notes: "Sin factura" });
+    rerender({ returnItems: updatedItems, exchangeItems: [], notes: "Sin factura" });
 
     await act(() => result.current.submitReturn());
 
@@ -186,20 +213,39 @@ describe("useSubmitReturn", () => {
     expect(modifiedPayload.requestId).not.toBe(firstPayload.requestId);
   });
 
-  it("envía un intercambio (exchange) por processReturn con items nuevos y nota", async () => {
+  it("confirma un cambio ordinario por confirmExchange reutilizando requestId al reintentar el mismo borrador", async () => {
+    mockConfirmExchange
+      .mockRejectedValueOnce(new Error("network error"))
+      .mockResolvedValueOnce(makeExchangeReceipt())
+      .mockResolvedValueOnce(makeExchangeReceipt());
+
     const returnItem = makeReturnItem();
     const exchangeItem = makeExchangeItem();
-    const { result } = renderSubmitReturn([returnItem], [exchangeItem], "exchange");
+    const { result, rerender } = renderSubmitReturn([returnItem], [exchangeItem], "exchange");
 
+    await expect(act(() => result.current.submitReturn())).rejects.toThrow("network error");
+    await act(() => result.current.submitReturn());
+
+    rerender({
+      returnItems: [returnItem],
+      exchangeItems: [makeExchangeItem({ quantity: 2, totalUsd: 160, totalVes: 6400 })],
+      notes,
+    });
     await act(() => result.current.submitReturn());
 
     expect(mockConfirmRefund).not.toHaveBeenCalled();
-    expect(mockProcessReturn).toHaveBeenCalledWith(BUSINESS_ID, {
-      p_type: "exchange",
-      p_returned_items: [{ product_id: "prod-1", quantity: 1, price_usd: 60, price_ves: 2400 }],
-      p_new_items: [{ product_id: "prod-2", quantity: 1, price_usd: 80, price_ves: 3200 }],
-      p_exchange_rate: 40,
-      p_notes: "Producto defectuoso",
+    const [[firstBusiness, firstPayload], [retryBusiness, retryPayload], [, modifiedPayload]] =
+      mockConfirmExchange.mock.calls;
+    expect(firstBusiness).toBe(BUSINESS_ID);
+    expect(retryBusiness).toBe(BUSINESS_ID);
+    expect(firstPayload).toEqual({
+      requestId: expect.any(String),
+      returnedItems: [{ product_id: "prod-1", quantity: 1, price_usd: 60 }],
+      exchangeItems: [{ product_id: "prod-2", quantity: 1, price_usd: 80 }],
+      exchangeRate: 40,
+      notes: "Producto defectuoso",
     });
+    expect(retryPayload.requestId).toBe(firstPayload.requestId);
+    expect(modifiedPayload.requestId).not.toBe(firstPayload.requestId);
   });
 });

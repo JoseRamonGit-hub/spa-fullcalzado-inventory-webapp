@@ -15,7 +15,7 @@ import { ServiceError } from "@/lib/errors";
 import { exchangeRatesService } from "@/services/exchange-rates-service";
 import { productsService } from "@/services/products-service";
 import { returnsService } from "@/services/returns-service";
-import type { InventoryProduct, StandaloneRefundReceipt } from "@/types";
+import type { InventoryProduct, OrdinaryExchangeReceipt, StandaloneRefundReceipt } from "@/types";
 import { ReturnModal } from "./index";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -64,6 +64,23 @@ function makeReceipt(): StandaloneRefundReceipt {
   };
 }
 
+function makeExchangeReceipt(overrides: Partial<OrdinaryExchangeReceipt> = {}): OrdinaryExchangeReceipt {
+  return {
+    ...makeReceipt(),
+    return_id: "ret-149",
+    type: "exchange",
+    credit_usd: 49.2,
+    credit_ves: 4488.74,
+    new_purchase_usd: 60,
+    new_purchase_ves: 5474.07,
+    difference_usd: 10.8,
+    difference_ves: 985.33,
+    notes: "Cambio de talla",
+    exchange_items: [],
+    ...overrides,
+  };
+}
+
 function renderReturnModal(
   permissions: ("operations.use" | "returns.refund")[] = ["operations.use", "returns.refund"],
 ) {
@@ -104,6 +121,22 @@ function renderReturnModal(
       price_usd: 60,
       active: true,
     }),
+    makeProduct({
+      id: "prod-inactive-stock",
+      code: "INA-42",
+      description: "Botín inactivo en liquidación",
+      stock: 2,
+      price_usd: 60,
+      active: false,
+    }),
+    makeProduct({
+      id: "prod-exact",
+      code: "EX-49",
+      description: "Zapato cambio exacto",
+      stock: 3,
+      price_usd: 49.2,
+      active: true,
+    }),
   ];
 
   const getAllProductsSpy = vi.spyOn(productsService, "getAll").mockResolvedValue(products);
@@ -118,7 +151,7 @@ function renderReturnModal(
   client.setQueryData(businessKeys.accessible("admin-1"), []);
 
   const onOpenChange = vi.fn();
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <ReturnModal isOpen onOpenChange={onOpenChange} />
@@ -126,7 +159,7 @@ function renderReturnModal(
     </QueryClientProvider>,
   );
 
-  return { client, onOpenChange, getAllProductsSpy };
+  return { client, onOpenChange, getAllProductsSpy, unmount };
 }
 
 async function selectAndAddProduct(code: string, optionText: string, quantity: string) {
@@ -225,12 +258,44 @@ describe("ReturnModal", () => {
     }
   });
 
-  it("muestra Valor de lo devuelto, Nueva compra y Cliente paga cuando se agregan salidas por cambio", async () => {
-    renderReturnModal();
+  it("permite a un empleado confirmar un cambio con diferencia positiva entregando un producto inactivo disponible, sin recargo, con reintento idempotente e invalidación de métricas", async () => {
+    const { client, onOpenChange, getAllProductsSpy } = renderReturnModal(["operations.use"]);
+    const affectedKeys = [
+      productKeys.detail(BUSINESS_A, "prod-inactive-stock"),
+      productKeys.history(BUSINESS_A, "prod-inactive-stock", null),
+      movementKeys.business(BUSINESS_A),
+      transactionKeys.business(BUSINESS_A),
+      returnKeys.business(BUSINESS_A),
+      casheaKeys.business(BUSINESS_A),
+      cashCloseKeys.summary(BUSINESS_A),
+      cashCloseKeys.unclosed(BUSINESS_A),
+      dashboardKeys.business(BUSINESS_A),
+    ];
+    const foreignKeys = [
+      productKeys.list(BUSINESS_B),
+      returnKeys.business(BUSINESS_B),
+      dashboardKeys.business(BUSINESS_B),
+    ];
+    const savedCashClosesKey = cashCloseKeys.lists(BUSINESS_A);
+    for (const key of [...affectedKeys, ...foreignKeys, savedCashClosesKey]) client.setQueryData(key, []);
+
+    const confirmExchangeSpy = vi
+      .spyOn(returnsService, "confirmExchange")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(makeExchangeReceipt());
 
     await selectAndAddProduct("NK-39", "Zapato deportivo", "3");
     fireEvent.keyDown(window, { key: "c", altKey: true });
-    await selectAndAddProduct("AD-40", "Zapato de reemplazo", "1");
+
+    // El producto inactivo sin stock no aparece en Salida, pero el inactivo con stock sí.
+    const searchInput = await screen.findByPlaceholderText("Buscar por código o descripción…");
+    await waitFor(() => expect(searchInput).toBeEnabled());
+    fireEvent.change(searchInput, { target: { value: "INA-41" } });
+    expect(screen.queryByText("Botín descontinuado")).not.toBeInTheDocument();
+
+    await selectAndAddProduct("INA-42", "Botín inactivo en liquidación", "1");
+
+    expect(screen.queryByLabelText(/recargo/i)).not.toBeInTheDocument();
 
     const footer = screen.getByRole("contentinfo");
     expect(within(footer).getByText("Valor de lo devuelto")).toBeInTheDocument();
@@ -242,6 +307,136 @@ describe("ReturnModal", () => {
     expect(within(footer).getByText("Cliente paga")).toBeInTheDocument();
     expect(within(footer).getByText("$10.80")).toBeInTheDocument();
     expect(within(footer).getByText(/985,33/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Motivo de la devolución"), { target: { value: "Cambio de talla" } });
+    fireEvent.click(within(footer).getByRole("button", { name: /Registrar cambio/i }));
+
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(within(confirmDialog).getByText("Valor de lo devuelto")).toBeInTheDocument();
+    expect(within(confirmDialog).getByText("Nueva compra")).toBeInTheDocument();
+    expect(within(confirmDialog).getByText("Cliente paga")).toBeInTheDocument();
+    expect(within(confirmDialog).getByText("$10.80")).toBeInTheDocument();
+
+    const confirmButton = within(confirmDialog).getByRole("button", { name: "Registrar cambio" });
+    fireEvent.click(confirmButton);
+    expect(await within(confirmDialog).findByRole("alert")).toHaveTextContent(/No se pudo registrar el cambio/);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+
+    expect(confirmExchangeSpy).toHaveBeenCalledTimes(2);
+    const [[firstBusiness, firstPayload], [retryBusiness, retryPayload]] = confirmExchangeSpy.mock.calls;
+    expect(firstBusiness).toBe(BUSINESS_A);
+    expect(retryBusiness).toBe(BUSINESS_A);
+    expect(retryPayload).toEqual(firstPayload);
+    expect(firstPayload).toEqual({
+      requestId: expect.any(String),
+      returnedItems: [{ product_id: "prod-active", quantity: 3, price_usd: 16.4 }],
+      exchangeItems: [{ product_id: "prod-inactive-stock", quantity: 1, price_usd: 60 }],
+      exchangeRate: 91.2345,
+      notes: "Cambio de talla",
+    });
+
+    await waitFor(() => expect(getAllProductsSpy).toHaveBeenCalledTimes(2));
+    for (const key of affectedKeys) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+    expect(client.getQueryState(savedCashClosesKey)?.isInvalidated).toBe(false);
+    for (const key of foreignKeys) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    }
+  });
+
+  it("permite a un empleado confirmar un cambio exacto con diferencia cero", async () => {
+    const { onOpenChange } = renderReturnModal(["operations.use"]);
+    const confirmExchangeSpy = vi.spyOn(returnsService, "confirmExchange").mockResolvedValueOnce(
+      makeExchangeReceipt({
+        new_purchase_usd: 49.2,
+        new_purchase_ves: 4488.74,
+        difference_usd: 0,
+        difference_ves: 0,
+      }),
+    );
+
+    await selectAndAddProduct("NK-39", "Zapato deportivo", "3");
+    fireEvent.keyDown(window, { key: "c", altKey: true });
+    await selectAndAddProduct("EX-49", "Zapato cambio exacto", "1");
+
+    const footer = screen.getByRole("contentinfo");
+    expect(within(footer).getByText("Cambio exacto")).toBeInTheDocument();
+    expect(within(footer).getByText("$0.00")).toBeInTheDocument();
+    expect(within(footer).getByText(/0,00/)).toBeInTheDocument();
+
+    fireEvent.click(within(footer).getByRole("button", { name: /Registrar cambio/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(within(confirmDialog).getByText("Cambio exacto")).toBeInTheDocument();
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Registrar cambio" }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(confirmExchangeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("bloquea el cambio con saldo a favor sin returns.refund y lo permite con permiso de reembolso", async () => {
+    const { unmount } = renderReturnModal(["operations.use"]);
+
+    await selectAndAddProduct("AD-40", "Zapato de reemplazo", "1");
+    fireEvent.keyDown(window, { key: "c", altKey: true });
+    await selectAndAddProduct("EX-49", "Zapato cambio exacto", "1");
+
+    const employeeFooter = screen.getByRole("contentinfo");
+    expect(within(employeeFooter).getByText("Valor de lo devuelto")).toBeInTheDocument();
+    expect(within(employeeFooter).getByText("Nueva compra")).toBeInTheDocument();
+    expect(within(employeeFooter).getByText("Tienda devuelve")).toBeInTheDocument();
+    expect(within(employeeFooter).getByText("$10.80")).toBeInTheDocument();
+    expect(within(employeeFooter).getByRole("button", { name: /Registrar cambio/i })).toBeDisabled();
+
+    unmount();
+
+    const { onOpenChange } = renderReturnModal(["operations.use", "returns.refund"]);
+    const confirmExchangeSpy = vi.spyOn(returnsService, "confirmExchange").mockResolvedValueOnce(
+      makeExchangeReceipt({
+        credit_usd: 60,
+        credit_ves: 5474.07,
+        new_purchase_usd: 49.2,
+        new_purchase_ves: 4488.74,
+        difference_usd: -10.8,
+        difference_ves: -985.33,
+      }),
+    );
+
+    await selectAndAddProduct("AD-40", "Zapato de reemplazo", "1");
+    fireEvent.keyDown(window, { key: "c", altKey: true });
+    await selectAndAddProduct("EX-49", "Zapato cambio exacto", "1");
+
+    const adminFooter = screen.getByRole("contentinfo");
+    fireEvent.click(within(adminFooter).getByRole("button", { name: /Registrar cambio/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(within(confirmDialog).getByText("Tienda devuelve")).toBeInTheDocument();
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Registrar cambio" }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(confirmExchangeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("conserva el borrador y muestra la regla de negocio del servidor si falta stock al confirmar un cambio", async () => {
+    const { onOpenChange } = renderReturnModal(["operations.use"]);
+    vi.spyOn(returnsService, "confirmExchange").mockRejectedValueOnce(
+      new ServiceError("Existencia insuficiente para el producto AD-40", "P0001"),
+    );
+
+    await selectAndAddProduct("NK-39", "Zapato deportivo", "1");
+    fireEvent.keyDown(window, { key: "c", altKey: true });
+    await selectAndAddProduct("AD-40", "Zapato de reemplazo", "1");
+
+    fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: /Registrar cambio/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Registrar cambio" }));
+
+    expect(await within(confirmDialog).findByRole("alert")).toHaveTextContent(
+      "Existencia insuficiente para el producto AD-40",
+    );
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it("bloquea el reembolso independiente sin permiso returns.refund", async () => {

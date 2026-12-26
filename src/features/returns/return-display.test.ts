@@ -6,6 +6,7 @@ import {
   getReturnOutcome,
   getReturnPurchaseTotals,
   getReturnsSummary,
+  isReturnExchange,
 } from "./return-display";
 
 const canceledOrder = {
@@ -59,6 +60,7 @@ function makeReturn(overrides: Partial<ReturnWithRelations> = {}): ReturnWithRel
         product_id: "product-2",
         return_id: "return-1",
         sale_id: null,
+        line_number: null,
         quantity: 1,
         price_usd: 30,
         price_ves: 2_700,
@@ -94,6 +96,16 @@ describe("return display helpers", () => {
       ves: 450,
       className: "text-destructive",
     });
+
+    expect(getReturnOutcome(makeReturn({ difference_usd: 0, difference_ves: 0 }))).toEqual({
+      label: "Cambio exacto",
+      usd: 0,
+      ves: 0,
+      className: "text-foreground",
+    });
+
+    expect(isReturnExchange(makeReturn())).toBe(true);
+    expect(isReturnExchange(makeReturn({ type: "refund", replacement_sale: null }))).toBe(false);
   });
 
   it("muestra el reembolso estándar con la diferencia registrada", () => {
@@ -232,10 +244,18 @@ describe("return display helpers", () => {
     expect(getReturnOutcome(record)).toMatchObject({ usd: 1, ves: 1 });
   });
 
-  it("calcula compra nueva y resumen del período", () => {
+  it("calcula compra nueva exacta en múltiples renglones y resumen del período", () => {
     const record = makeReturn();
+    const multiLineExchange = makeReturn({
+      transactions: [
+        { ...record.transactions[0], id: "tx-1", line_number: 1, price_usd: 16.4, total_usd: 16.4, total_ves: 1496.25 },
+        { ...record.transactions[0], id: "tx-2", line_number: 2, price_usd: 16.4, total_usd: 16.4, total_ves: 1496.25 },
+        { ...record.transactions[0], id: "tx-3", line_number: 3, price_usd: 16.4, total_usd: 16.4, total_ves: 1496.24 },
+      ],
+    });
 
     expect(getReturnPurchaseTotals(record)).toEqual({ usd: 30, ves: 2_700 });
+    expect(getReturnPurchaseTotals(multiLineExchange)).toEqual({ usd: 49.2, ves: 4488.74 });
     expect(getReturnsSummary([record, makeReturn({ id: "return-2" })])).toEqual({
       operations: 2,
       entries: 4,

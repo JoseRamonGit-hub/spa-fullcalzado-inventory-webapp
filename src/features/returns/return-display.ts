@@ -5,7 +5,7 @@ import {
   getCasheaCashDelta,
   getCasheaReceivableUsd,
 } from "@/features/cashea";
-import { convertUsdToVes, fromCents, toCents } from "@/utils/money";
+import { convertUsdToVes, fromCents, sumAmounts, toCents } from "@/utils/money";
 
 export const returnTypeLabels = {
   exchange: { singular: "Cambio", plural: "Cambios" },
@@ -144,17 +144,14 @@ export function getReturnMovementTotals(record: ReturnMovementSource) {
 }
 
 export function getReturnPurchaseTotals(record: Pick<ReturnWithRelations, "transactions">) {
-  return record.transactions.reduce(
-    (totals, transaction) => ({
-      usd: totals.usd + (transaction.total_usd ?? 0),
-      ves: totals.ves + (transaction.total_ves ?? 0),
-    }),
-    { usd: 0, ves: 0 },
-  );
+  return {
+    usd: sumAmounts(record.transactions.map((transaction) => transaction.total_usd ?? 0)),
+    ves: sumAmounts(record.transactions.map((transaction) => transaction.total_ves ?? 0)),
+  };
 }
 
 export function getReturnsSummary(records: readonly ReturnCreditSource[]) {
-  return records.reduce(
+  const counts = records.reduce(
     (summary, record) => {
       const movements = getReturnMovementTotals(record);
 
@@ -162,10 +159,14 @@ export function getReturnsSummary(records: readonly ReturnCreditSource[]) {
         operations: summary.operations + 1,
         entries: summary.entries + movements.entries,
         exits: summary.exits + movements.exits,
-        creditUsd: summary.creditUsd + record.credit_usd,
-        creditVes: summary.creditVes + record.credit_ves,
       };
     },
-    { operations: 0, entries: 0, exits: 0, creditUsd: 0, creditVes: 0 },
+    { operations: 0, entries: 0, exits: 0 },
   );
+
+  return {
+    ...counts,
+    creditUsd: sumAmounts(records.map((record) => record.credit_usd)),
+    creditVes: sumAmounts(records.map((record) => record.credit_ves)),
+  };
 }

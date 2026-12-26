@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
-import { useConfirmStandaloneRefund, useCreateReturn } from "@/features/returns";
+import { useConfirmExchange, useConfirmStandaloneRefund } from "@/features/returns";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
 import { getReturnSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
 
@@ -16,18 +16,30 @@ type UseSubmitReturnProps = {
   onSuccess: () => void;
 };
 
-function buildRefundRequestSignature(
+function buildReturnRequestSignature(
   businessId: string | null,
+  returnType: "exchange" | "refund",
   returnItems: readonly PendingReturnItem[],
+  exchangeItems: readonly PendingExchangeItem[],
   exchangeRate: number,
   notes: string,
 ) {
   return JSON.stringify({
     businessId,
+    returnType,
     exchangeRate,
     notes: notes.trim(),
-    items: returnItems.map((item) => [item.productId, item.quantity, item.priceUsd]),
+    returnedItems: returnItems.map((item) => [item.productId, item.quantity, item.priceUsd]),
+    exchangeItems: exchangeItems.map((item) => [item.productId, item.quantity, item.priceUsd]),
   });
+}
+
+function toLineInputs(items: readonly { productId: string; quantity: number; priceUsd: number }[]) {
+  return items.map((item) => ({
+    product_id: item.productId,
+    quantity: item.quantity,
+    price_usd: item.priceUsd,
+  }));
 }
 
 export function useSubmitReturn({
@@ -41,44 +53,50 @@ export function useSubmitReturn({
 }: UseSubmitReturnProps) {
   const businessId = useBusinessStore((state) => state.activeBusinessId);
   const confirmStandaloneRefundMutation = useConfirmStandaloneRefund();
-  const createReturnMutation = useCreateReturn();
-  const pendingRefundRequest = useRef<{ signature: string; requestId: string } | null>(null);
+  const confirmExchangeMutation = useConfirmExchange();
+  const pendingRequest = useRef<{ signature: string; requestId: string } | null>(null);
 
-  const isSubmissionPending = confirmStandaloneRefundMutation.isPending || createReturnMutation.isPending;
+  const isSubmissionPending = confirmStandaloneRefundMutation.isPending || confirmExchangeMutation.isPending;
 
   const resetPendingRequest = () => {
-    pendingRefundRequest.current = null;
+    pendingRequest.current = null;
+  };
+
+  const getOrCreateRequestId = (trimmedNotes: string) => {
+    const signature = buildReturnRequestSignature(
+      businessId,
+      returnType,
+      returnItems,
+      exchangeItems,
+      currentExchangeRate,
+      trimmedNotes,
+    );
+    if (pendingRequest.current?.signature !== signature) {
+      pendingRequest.current = { signature, requestId: crypto.randomUUID() };
+    }
+    return pendingRequest.current.requestId;
   };
 
   const submitReturn = async () => {
     if (!useAuthStore.getState().user || returnItems.length === 0) return;
 
     const trimmedNotes = notes.trim();
+    const requestId = getOrCreateRequestId(trimmedNotes);
+    const handleSuccess = () => {
+      pendingRequest.current = null;
+      clearAll();
+      onSuccess();
+    };
 
     if (returnType === "refund") {
-      const signature = buildRefundRequestSignature(businessId, returnItems, currentExchangeRate, trimmedNotes);
-      if (pendingRefundRequest.current?.signature !== signature) {
-        pendingRefundRequest.current = { signature, requestId: crypto.randomUUID() };
-      }
-
       const refundPromise = confirmStandaloneRefundMutation.mutateAsync(
         {
-          requestId: pendingRefundRequest.current.requestId,
-          returnedItems: returnItems.map((item) => ({
-            product_id: item.productId,
-            quantity: item.quantity,
-            price_usd: item.priceUsd,
-          })),
+          requestId,
+          returnedItems: toLineInputs(returnItems),
           exchangeRate: currentExchangeRate,
           notes: trimmedNotes || undefined,
         },
-        {
-          onSuccess: () => {
-            pendingRefundRequest.current = null;
-            clearAll();
-            onSuccess();
-          },
-        },
+        { onSuccess: handleSuccess },
       );
 
       toast.promise(refundPromise, {
@@ -91,41 +109,24 @@ export function useSubmitReturn({
       return;
     }
 
-    const payload = {
-      p_type: "exchange" as const,
-      p_returned_items: returnItems.map((item) => ({
-        product_id: item.productId,
-        quantity: item.quantity,
-        price_usd: item.priceUsd,
-        price_ves: item.priceVes,
-      })),
-      p_new_items:
-        exchangeItems.length > 0
-          ? exchangeItems.map((item) => ({
-              product_id: item.productId,
-              quantity: item.quantity,
-              price_usd: item.priceUsd,
-              price_ves: item.priceVes,
-            }))
-          : null,
-      p_exchange_rate: currentExchangeRate,
-      p_notes: trimmedNotes || undefined,
-    };
-
-    const returnPromise = createReturnMutation.mutateAsync(payload, {
-      onSuccess: () => {
-        clearAll();
-        onSuccess();
+    const exchangePromise = confirmExchangeMutation.mutateAsync(
+      {
+        requestId,
+        returnedItems: toLineInputs(returnItems),
+        exchangeItems: toLineInputs(exchangeItems),
+        exchangeRate: currentExchangeRate,
+        notes: trimmedNotes || undefined,
       },
-    });
+      { onSuccess: handleSuccess },
+    );
 
-    toast.promise(returnPromise, {
+    toast.promise(exchangePromise, {
       loading: "Registrando cambio...",
       success: "Cambio registrado correctamente",
       error: (error) => getReturnSubmissionErrorMessage(error, "exchange"),
     });
 
-    await returnPromise;
+    await exchangePromise;
   };
 
   return { submitReturn, isSubmissionPending, resetPendingRequest };
