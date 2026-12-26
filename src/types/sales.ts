@@ -112,15 +112,6 @@ type DocumentLine<Row> = Omit<Row, "product_code" | "product_description"> & {
   products: DocumentProduct;
 };
 
-export type TransactionWithRelations = DocumentLine<Transaction> & {
-  users: Pick<User, "fullname">;
-  sales: {
-    cashea_orders: Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">[];
-    replacement_returns?: Pick<Return, "id" | "date">[];
-    origin_returns?: Pick<Return, "id" | "date">[];
-  } | null;
-};
-
 export type ReturnItemWithProduct = DocumentLine<ReturnItem>;
 export type ReturnTransactionWithProduct = DocumentLine<Transaction>;
 

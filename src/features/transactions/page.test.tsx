@@ -16,25 +16,15 @@ import { transactionsService } from "@/services/transactions-service";
 import type { SaleRecord, SalesSummaryMetrics } from "@/types";
 import { formatDateForBackend } from "@/utils/formatters";
 import { TransactionsPage } from "./page";
+import { makeSaleFixture } from "./sale-test-fixtures";
 
 const BUSINESS_ID = "business-1";
 
 function makeSale(overrides: Partial<SaleRecord> = {}): SaleRecord {
-  return {
-    id: "sale:sale-1",
+  return makeSaleFixture({
     business_id: BUSINESS_ID,
-    sale_id: "sale-1",
-    source_kind: "sale",
-    user_id: "user-1",
-    seller_fullname: "Cajero",
     date: formatDateForBackend(new Date()),
-    time: "10:00:00",
     created_at: "2026-12-06T14:00:00Z",
-    exchange_rate: 90,
-    line_count: 1,
-    quantity: 1,
-    total_usd: 50,
-    total_ves: 4_500,
     lines: [
       {
         id: "line-1",
@@ -47,10 +37,8 @@ function makeSale(overrides: Partial<SaleRecord> = {}): SaleRecord {
         products: { code: "FC-01", description: "Zapato clásico" },
       },
     ],
-    cashea_order: null,
-    linked_return: null,
     ...overrides,
-  };
+  });
 }
 
 let activeQueryClient: QueryClient | null = null;

@@ -1,45 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { SaleRecord } from "@/types";
 import { canAttachCasheaOrder, toSaleTableRows } from "./sales-display";
-
-function makeSale(overrides: Partial<SaleRecord> = {}): SaleRecord {
-  return {
-    id: "sale:sale-1",
-    business_id: "business-1",
-    sale_id: "sale-1",
-    source_kind: "sale",
-    user_id: "user-1",
-    seller_fullname: "Cajero",
-    date: "2026-11-24",
-    time: "10:00:00",
-    created_at: "2026-11-24T14:00:00Z",
-    exchange_rate: 90,
-    line_count: 1,
-    quantity: 1,
-    total_usd: 50,
-    total_ves: 4_500,
-    lines: [
-      {
-        id: "line-1",
-        product_id: "product-1",
-        quantity: 1,
-        price_usd: 50,
-        price_ves: 4_500,
-        total_usd: 50,
-        total_ves: 4_500,
-        products: { code: "FC-01", description: "Zapato clásico" },
-      },
-    ],
-    cashea_order: null,
-    linked_return: null,
-    ...overrides,
-  };
-}
+import { makeSaleFixture } from "./sale-test-fixtures";
 
 describe("toSaleTableRows", () => {
   it("conserva cada entrega heredada como fila individual sin inferir agrupaciones por fecha, usuario ni producto", () => {
     const rows = toSaleTableRows([
-      makeSale({
+      makeSaleFixture({
         id: "legacy:tx-1",
         sale_id: null,
         source_kind: "legacy",
@@ -58,7 +24,7 @@ describe("toSaleTableRows", () => {
         total_usd: 20,
         total_ves: 1_800,
       }),
-      makeSale({
+      makeSaleFixture({
         id: "legacy:tx-2",
         sale_id: null,
         source_kind: "legacy",
@@ -88,7 +54,7 @@ describe("toSaleTableRows", () => {
 
   it("despliega una Venta multi-renglón combinando renglones idénticos y separando precios históricos distintos", () => {
     const rows = toSaleTableRows([
-      makeSale({
+      makeSaleFixture({
         id: "sale:sale-multi",
         sale_id: "sale-multi",
         line_count: 3,
@@ -136,6 +102,43 @@ describe("toSaleTableRows", () => {
     expect(rows[0].lines).toHaveLength(2);
     expect(rows[0].lines?.[0]).toMatchObject({ quantity: 3, price_usd: 20, total_usd: 60, total_ves: 5_400 });
     expect(rows[0].lines?.[1]).toMatchObject({ quantity: 1, price_usd: 55, total_usd: 55, total_ves: 4_950 });
+  });
+
+  it("marca referencia actual en el resumen colapsado cuando una Venta multi-renglón comparte un código sin snapshot histórico", () => {
+    const rows = toSaleTableRows([
+      makeSaleFixture({
+        id: "sale:sale-ref-multi",
+        sale_id: "sale-ref-multi",
+        line_count: 2,
+        quantity: 2,
+        total_usd: 45,
+        total_ves: 4_050,
+        lines: [
+          {
+            id: "lr-1",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 20,
+            price_ves: 1_800,
+            total_usd: 20,
+            total_ves: 1_800,
+            products: { code: "CUR-01", description: "Actual", currentReference: true },
+          },
+          {
+            id: "lr-2",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 25,
+            price_ves: 2_250,
+            total_usd: 25,
+            total_ves: 2_250,
+            products: { code: "CUR-01", description: "Actual", currentReference: true },
+          },
+        ],
+      }),
+    ]);
+
+    expect(rows[0].products).toEqual({ code: "CUR-01", description: "2 unidades", currentReference: true });
   });
 });
 

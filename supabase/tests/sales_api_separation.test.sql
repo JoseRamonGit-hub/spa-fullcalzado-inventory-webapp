@@ -6,7 +6,7 @@
 
 BEGIN;
 
-SELECT plan(33);
+SELECT plan(39);
 
 SELECT set_config('app.suppress_log_entry', 'true', true);
 SELECT set_config('test.today', ((now() AT TIME ZONE 'America/Caracas')::date)::text, true);
@@ -65,11 +65,13 @@ SELECT set_config('app.suppress_log_entry', 'false', true);
 -- 3. Populate mixed operations on Store A today:
 --    a) Multi-line sale (same product at 2 distinct prices: 2x$20 + 1x$25 = $65) -> 1 Venta, 1 Billed Op
 --    b) Ordinary Cashea sale -> voided as registration_error -> must have NO Cashea link on api.sales -> 1 Venta, 1 Billed Op
---    c) Cashea sale -> voided as customer_return + Cashea replacement sale -> original (1 Venta, 1 Op) + replacement (1 Venta, 1 Op)
---    d) Ordinary multi-line exchange -> 0 Ventas, 1 Billed Op
---    e) Refund without replacement -> 0 Ventas, 0 Billed Ops
---    f) Two legacy deliveries with identical date, time, created_at, user_id, product_id -> 2 Ventas, 2 Billed Ops (NEVER grouped)
---    Total Store A today: 6 Ventas, 7 Operaciones facturadas
+--    c) Cashea sale -> voided as customer_return + cash replacement sale -> original (1 Venta, 1 Op) + replacement (1 Venta, 1 Op)
+--    d) Cashea sale -> voided as customer_return + Cashea replacement sale (replace_cashea) -> original (1 Venta, 1 Op) + replacement (1 Venta, 1 Op)
+--    e) Cashea sale with live pending order + exchange keeping order alive -> origin (1 Venta, 1 Op) + live exchange (0 Ventas, 1 Op)
+--    f) Ordinary multi-line exchange -> 0 Ventas, 1 Billed Op
+--    g) Refund without replacement -> 0 Ventas, 0 Billed Ops
+--    h) Two legacy deliveries with identical date, time, created_at, user_id, product_id -> 2 Ventas, 2 Billed Ops (NEVER grouped)
+--    Total Store A today: 9 Ventas, 11 Operaciones facturadas
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 
@@ -142,6 +144,75 @@ SELECT set_config(
 SELECT set_config(
   'test.cashea_return_id',
   (current_setting('test.cashea_return_result')::jsonb->>'return_id'),
+  true
+);
+
+SELECT set_config(
+  'test.cashea_repl_origin_sale_id',
+  public.create_cashea_sale(
+    '61000000-0000-0000-0000-000000000001',
+    '[{"product_id":"61000000-0000-0000-0000-000000000012","quantity":1,"price_usd":35,"price_ves":3150}]'::jsonb,
+    90,
+    '{"order_number":"ORIG-CR-146","invoice_number":"FAC-CR146","total_usd":35,"paid_today_usd":15,"financed_usd":20}'::jsonb
+  )::text,
+  true
+);
+
+SELECT set_config(
+  'test.cashea_repl_return_result',
+  (
+    public.process_cashea_return(
+      '61000000-0000-0000-0000-000000000001',
+      (SELECT id FROM public.cashea_orders WHERE sale_id = current_setting('test.cashea_repl_origin_sale_id')::uuid),
+      'replace_cashea',
+      '[{"product_id":"61000000-0000-0000-0000-000000000012","quantity":1,"price_usd":35,"price_ves":3150}]'::jsonb,
+      90,
+      'Cambio con nueva orden Cashea',
+      '[{"product_id":"61000000-0000-0000-0000-000000000012","quantity":1,"price_usd":35,"price_ves":3150}]'::jsonb,
+      '{"order_number":"REPL-CR-146","invoice_number":"FAC-RCR146","total_usd":35,"paid_today_usd":15,"financed_usd":20}'::jsonb,
+      false
+    )
+  )::text,
+  true
+);
+
+SELECT set_config(
+  'test.cashea_repl_sale_id',
+  (current_setting('test.cashea_repl_return_result')::jsonb->>'replacement_sale_id'),
+  true
+);
+
+SELECT set_config(
+  'test.cashea_repl_return_id',
+  (current_setting('test.cashea_repl_return_result')::jsonb->>'return_id'),
+  true
+);
+
+SELECT set_config(
+  'test.live_cashea_sale_id',
+  public.create_cashea_sale(
+    '61000000-0000-0000-0000-000000000001',
+    '[{"product_id":"61000000-0000-0000-0000-000000000012","quantity":1,"price_usd":35,"price_ves":3150}]'::jsonb,
+    90,
+    '{"order_number":"LIVE-146","invoice_number":"FAC-L146","total_usd":35,"paid_today_usd":15,"financed_usd":20}'::jsonb
+  )::text,
+  true
+);
+
+SELECT set_config(
+  'test.live_exchange_return_id',
+  (
+    public.process_return(
+      '61000000-0000-0000-0000-000000000001',
+      'exchange',
+      '[{"product_id":"61000000-0000-0000-0000-000000000012","quantity":1,"price_usd":35,"price_ves":3150}]'::jsonb,
+      '[{"product_id":"61000000-0000-0000-0000-000000000011","quantity":2,"price_usd":20,"price_ves":1800}]'::jsonb,
+      90,
+      'Cambio con Orden Cashea vigente',
+      current_setting('test.live_cashea_sale_id')::uuid,
+      (SELECT id FROM public.cashea_orders WHERE sale_id = current_setting('test.live_cashea_sale_id')::uuid)
+    )->>'id'
+  ),
   true
 );
 
@@ -290,8 +361,8 @@ SELECT is(
     WHERE business_id = '61000000-0000-0000-0000-000000000001'
       AND date = current_setting('test.today')::date
   ),
-  6,
-  'api.sales counts multi-line sale once, 2 legacy deliveries separately, Cashea replacement as 1, and excludes exchanges & refunds'
+  9,
+  'api.sales counts multi-line sale once, 2 legacy deliveries separately, both Cashea replacements as 1 each, and excludes exchanges & refunds'
 );
 
 SELECT is(
@@ -313,8 +384,8 @@ SELECT is(
     WHERE business_id = '61000000-0000-0000-0000-000000000001'
       AND date = current_setting('test.today')::date
   ),
-  7,
-  'api.sale_lines includes grouped sale lines and legacy deliveries while excluding ordinary exchange exits'
+  10,
+  'api.sale_lines includes grouped sale lines and legacy deliveries while excluding ordinary and live-Cashea exchange exits'
 );
 
 SELECT results_eq(
@@ -418,7 +489,41 @@ SELECT results_eq(
       20::numeric
     )
   $$,
-  'Cashea replacement sale appears in api.sales linked to its return'
+  'Cashea cash replacement sale appears in api.sales linked to its return'
+);
+
+SELECT results_eq(
+  $$
+    SELECT source_kind, replacement_return_id, cashea_order_number, cashea_order_status, total_usd
+    FROM api.sales
+    WHERE sale_id = current_setting('test.cashea_repl_sale_id')::uuid
+  $$,
+  $$
+    VALUES (
+      'sale'::text,
+      current_setting('test.cashea_repl_return_id')::uuid,
+      'REPL-CR-146'::text,
+      'pending'::public.cashea_order_status,
+      35::numeric
+    )
+  $$,
+  'Cashea replace_cashea sale appears in api.sales with both replacement return and new pending Cashea order'
+);
+
+SELECT results_eq(
+  $$
+    SELECT cashea_order_number, cashea_order_status, origin_return_id
+    FROM api.sales
+    WHERE sale_id = current_setting('test.live_cashea_sale_id')::uuid
+  $$,
+  $$
+    VALUES (
+      'LIVE-146'::text,
+      'pending'::public.cashea_order_status,
+      current_setting('test.live_exchange_return_id')::uuid
+    )
+  $$,
+  'sale with live-order Cashea exchange keeps pending Cashea order and origin return link'
 );
 
 -- 7. Verify Billed Operations projection rules (ADR 0010)
@@ -429,8 +534,8 @@ SELECT is(
     WHERE business_id = '61000000-0000-0000-0000-000000000001'
       AND date = current_setting('test.today')::date
   ),
-  7,
-  'api.billed_operations counts 6 sales plus 1 ordinary exchange and 0 refunds'
+  11,
+  'api.billed_operations counts 9 sales plus 2 exchanges (ordinary and live-Cashea) and 0 refunds'
 );
 
 SELECT is(
@@ -441,7 +546,7 @@ SELECT is(
       AND date = current_setting('test.today')::date
       AND counts_as_sale
   ),
-  6,
+  9,
   'api.billed_operations counts_as_sale matches api.sales count'
 );
 
@@ -457,12 +562,30 @@ SELECT results_eq(
 
 SELECT results_eq(
   $$
+    SELECT operation_kind, counts_as_sale, is_replacement_sale, line_count, units, total_usd
+    FROM api.billed_operations
+    WHERE return_id = current_setting('test.live_exchange_return_id')::uuid
+  $$,
+  $$ VALUES ('exchange'::text, false, false, 1, 2, 40::numeric) $$,
+  'live-Cashea exchange produces 0 Ventas and 1 Operación facturada for Nueva compra'
+);
+
+SELECT results_eq(
+  $$
     SELECT operation_kind, counts_as_sale, is_replacement_sale, units, total_usd
     FROM api.billed_operations
-    WHERE sale_id = current_setting('test.replacement_sale_id')::uuid
+    WHERE sale_id IN (
+      current_setting('test.replacement_sale_id')::uuid,
+      current_setting('test.cashea_repl_sale_id')::uuid
+    )
+    ORDER BY total_usd ASC
   $$,
-  $$ VALUES ('sale'::text, true, true, 1, 20::numeric) $$,
-  'Cashea replacement sale produces 1 Venta and 1 Operación facturada flagged as replacement'
+  $$
+    VALUES
+      ('sale'::text, true, true, 1, 20::numeric),
+      ('sale'::text, true, true, 1, 35::numeric)
+  $$,
+  'both replace_cash and replace_cashea sales produce 1 Venta and 1 Operación facturada flagged as replacement'
 );
 
 SELECT is(
@@ -471,13 +594,79 @@ SELECT is(
     FROM api.billed_operations
     WHERE business_id = '61000000-0000-0000-0000-000000000001'
       AND operation_kind = 'exchange'
-      AND return_id <> current_setting('test.exchange_return_id')::uuid
+      AND return_id NOT IN (
+        current_setting('test.exchange_return_id')::uuid,
+        current_setting('test.live_exchange_return_id')::uuid
+      )
   ),
   0,
   'refund without replacement produces zero billed operations'
 );
 
--- 8. Parity between new api contracts and legacy public contracts
+-- 8. Non-circular cross-check against legacy public.transactions & public.sales reads plus RPC parity
+SELECT results_eq(
+  $$
+    SELECT
+      (SELECT count(*)::integer FROM api.sales WHERE business_id = '61000000-0000-0000-0000-000000000001' AND date = current_setting('test.today')::date),
+      (SELECT count(*)::integer FROM api.sale_lines WHERE business_id = '61000000-0000-0000-0000-000000000001' AND date = current_setting('test.today')::date),
+      (SELECT sum(quantity)::integer FROM api.sale_lines WHERE business_id = '61000000-0000-0000-0000-000000000001' AND date = current_setting('test.today')::date),
+      (SELECT sum(total_usd)::numeric FROM api.sales WHERE business_id = '61000000-0000-0000-0000-000000000001' AND date = current_setting('test.today')::date),
+      (SELECT count(*)::integer FROM api.billed_operations WHERE business_id = '61000000-0000-0000-0000-000000000001' AND date = current_setting('test.today')::date),
+      (SELECT sum(units)::integer FROM api.billed_operations WHERE business_id = '61000000-0000-0000-0000-000000000001' AND date = current_setting('test.today')::date),
+      (SELECT sum(total_usd)::numeric FROM api.billed_operations WHERE business_id = '61000000-0000-0000-0000-000000000001' AND date = current_setting('test.today')::date)
+  $$,
+  $$
+    SELECT
+      (
+        count(DISTINCT t.sale_id) FILTER (WHERE t.sale_id IS NOT NULL)
+        + count(*) FILTER (WHERE t.sale_id IS NULL AND t.return_id IS NULL)
+      )::integer,
+      count(*) FILTER (WHERE t.return_id IS NULL)::integer,
+      sum(t.quantity) FILTER (WHERE t.return_id IS NULL)::integer,
+      sum(t.total_usd) FILTER (WHERE t.return_id IS NULL)::numeric,
+      (
+        count(DISTINCT t.sale_id) FILTER (WHERE t.sale_id IS NOT NULL)
+        + count(*) FILTER (WHERE t.sale_id IS NULL AND t.return_id IS NULL)
+        + count(DISTINCT t.return_id) FILTER (WHERE t.return_id IS NOT NULL)
+      )::integer,
+      sum(t.quantity)::integer,
+      sum(t.total_usd)::numeric
+    FROM public.transactions t
+    WHERE t.business_id = '61000000-0000-0000-0000-000000000001'
+      AND t.date = current_setting('test.today')::date
+  $$,
+  'api.sales, api.sale_lines and api.billed_operations match legacy public.transactions reads directly'
+);
+
+SELECT results_eq(
+  $$
+    SELECT id, quantity, price_usd, total_usd
+    FROM api.sale_lines
+    WHERE business_id = '61000000-0000-0000-0000-000000000001'
+      AND date = current_setting('test.today')::date
+    ORDER BY id
+  $$,
+  $$
+    SELECT id, quantity, price_usd, total_usd
+    FROM public.transactions
+    WHERE business_id = '61000000-0000-0000-0000-000000000001'
+      AND date = current_setting('test.today')::date
+      AND return_id IS NULL
+    ORDER BY id
+  $$,
+  'api.sale_lines preserves exact line ids, quantities, historical unit prices and totals from public.transactions'
+);
+
+SELECT is(
+  (
+    SELECT count(*)::integer
+    FROM public.sales
+    WHERE business_id = '61000000-0000-0000-0000-000000000001'
+      AND date = current_setting('test.today')::date
+  ),
+  7,
+  'legacy public.sales reads remain compatible for authenticated operators during migration'
+);
 SELECT results_eq(
   $$
     SELECT *

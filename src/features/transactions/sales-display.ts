@@ -4,7 +4,6 @@ import { fromCents, toCents } from "@/utils/money";
 export type SaleTableRow = {
   id: string;
   sale_id: string | null;
-  source_kind: SaleRecord["source_kind"];
   date: string;
   created_at: string | null;
   products: DocumentProduct;
@@ -49,7 +48,6 @@ export function toSaleTableRows(sales: readonly SaleRecord[]): SaleTableRow[] {
       return {
         id: sale.id,
         sale_id: sale.sale_id,
-        source_kind: sale.source_kind,
         date: sale.date,
         created_at: sale.created_at,
         products: line.products,
@@ -66,15 +64,16 @@ export function toSaleTableRows(sales: readonly SaleRecord[]): SaleTableRow[] {
 
     const detail = combineSaleLines(sale.lines);
     const codes = new Set(detail.map((line) => line.products.code).filter(Boolean));
+    const hasCurrentReference = codes.size === 1 && detail.some((line) => line.products.currentReference);
     return {
       id: sale.id,
       sale_id: sale.sale_id,
-      source_kind: sale.source_kind,
       date: sale.date,
       created_at: sale.created_at,
       products: {
         code: codes.size === 1 ? [...codes][0] : "Varios",
         description: `${sale.quantity} ${sale.quantity === 1 ? "unidad" : "unidades"}`,
+        ...(hasCurrentReference ? { currentReference: true } : {}),
       },
       quantity: sale.quantity,
       price_usd: null,
@@ -87,7 +86,6 @@ export function toSaleTableRows(sales: readonly SaleRecord[]): SaleTableRow[] {
       lines: detail.map((line) => ({
         id: `${sale.id}:line:${line.id}`,
         sale_id: sale.sale_id,
-        source_kind: sale.source_kind,
         date: sale.date,
         created_at: sale.created_at,
         products: line.products,

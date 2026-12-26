@@ -98,10 +98,12 @@ export function TransactionsPage() {
           key={attachDialog.key}
           isOpen={attachDialog.isOpen}
           onOpenChange={attachDialog.setIsOpen}
-          saleId={attachSale.sale_id}
-          saleDate={attachSale.date}
-          saleTotalUsd={attachSale.total_usd}
-          saleLines={attachSale.lines}
+          sale={{
+            id: attachSale.sale_id,
+            date: attachSale.date,
+            totalUsd: attachSale.total_usd,
+            lines: attachSale.lines,
+          }}
         />
       )}
     </section>

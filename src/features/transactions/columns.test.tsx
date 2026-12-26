@@ -12,45 +12,12 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { SaleRecord } from "@/types";
 import { columns } from "./columns";
 import { toSaleTableRows } from "./sales-display";
+import { makeSaleFixture } from "./sale-test-fixtures";
 
 vi.unmock("@tanstack/react-router");
 
 const activeOrderId = "10000000-0000-4000-8000-000000000001";
 const voidedOrderId = "10000000-0000-4000-8000-000000000002";
-
-function makeSale(overrides: Partial<SaleRecord> = {}): SaleRecord {
-  return {
-    id: "sale:sale-1",
-    business_id: "business-1",
-    sale_id: "sale-1",
-    source_kind: "sale",
-    user_id: "user-1",
-    seller_fullname: "Cajero",
-    date: "2026-11-12",
-    time: "10:00:00",
-    created_at: "2026-11-12T14:00:00Z",
-    exchange_rate: 90,
-    line_count: 1,
-    quantity: 1,
-    total_usd: 50,
-    total_ves: 4_500,
-    lines: [
-      {
-        id: "line-1",
-        product_id: "product-1",
-        quantity: 1,
-        price_usd: 50,
-        price_ves: 4_500,
-        total_usd: 50,
-        total_ves: 4_500,
-        products: { code: "FC-01", description: "Producto 1" },
-      },
-    ],
-    cashea_order: null,
-    linked_return: null,
-    ...overrides,
-  };
-}
 
 async function renderRows(data: SaleRecord[], pageSize = 20) {
   const sales = toSaleTableRows(data);
@@ -95,7 +62,7 @@ describe("columnas de Ventas", () => {
   it("pagina por venta con empates de fecha y despliega renglones con precio histórico y un solo enlace Cashea", async () => {
     const { rows } = await renderRows(
       [
-        makeSale({
+        makeSaleFixture({
           id: "sale:sale-1",
           sale_id: "sale-1",
           line_count: 3,
@@ -136,7 +103,7 @@ describe("columnas de Ventas", () => {
             },
           ],
         }),
-        makeSale({
+        makeSaleFixture({
           id: "legacy:legacy-1",
           sale_id: null,
           source_kind: "legacy",
@@ -155,7 +122,7 @@ describe("columnas de Ventas", () => {
           total_usd: 20,
           total_ves: 1_800,
         }),
-        makeSale({
+        makeSaleFixture({
           id: "legacy:legacy-2",
           sale_id: null,
           source_kind: "legacy",
@@ -212,8 +179,8 @@ describe("columnas de Ventas", () => {
 
   it("no marca las Ventas sin Orden Cashea relevante ni las entregas heredadas", async () => {
     const { rows } = await renderRows([
-      makeSale({ id: "sale:sale-1", sale_id: "sale-1", cashea_order: null }),
-      makeSale({ id: "legacy:line-3", sale_id: null, source_kind: "legacy", cashea_order: null }),
+      makeSaleFixture({ id: "sale:sale-1", sale_id: "sale-1", cashea_order: null }),
+      makeSaleFixture({ id: "legacy:line-3", sale_id: null, source_kind: "legacy", cashea_order: null }),
     ]);
 
     for (const row of rows) {
@@ -223,7 +190,7 @@ describe("columnas de Ventas", () => {
 
   it("muestra Cashea anulada por devolución y enlaces bidireccionales a devoluciones vinculadas", async () => {
     const { rows } = await renderRows([
-      makeSale({
+      makeSaleFixture({
         id: "sale:sale-origin",
         sale_id: "sale-origin",
         cashea_order: { id: voidedOrderId, order_number: "6400701", status: "voided", void_reason: "customer_return" },
@@ -241,7 +208,7 @@ describe("columnas de Ventas", () => {
           },
         ],
       }),
-      makeSale({
+      makeSaleFixture({
         id: "sale:sale-replacement",
         sale_id: "sale-replacement",
         cashea_order: { id: activeOrderId, order_number: "6400702", status: "pending", void_reason: null },
@@ -268,5 +235,43 @@ describe("columnas de Ventas", () => {
 
     expect(within(rows[1]).getByRole("link", { name: "Ver orden Cashea 6400702" })).toBeInTheDocument();
     expect(within(rows[1]).getByRole("button", { name: "Ver devolución de reemplazo" })).toBeInTheDocument();
+  });
+
+  it("distingue datos actuales de referencia en una Venta multi-renglón colapsada del mismo código", async () => {
+    const { rows } = await renderRows([
+      makeSaleFixture({
+        id: "sale:sale-ref-collapsed",
+        sale_id: "sale-ref-collapsed",
+        line_count: 2,
+        quantity: 2,
+        total_usd: 45,
+        total_ves: 4_050,
+        lines: [
+          {
+            id: "lr-1",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 20,
+            price_ves: 1_800,
+            total_usd: 20,
+            total_ves: 1_800,
+            products: { code: "CUR-01", description: "Actual", currentReference: true },
+          },
+          {
+            id: "lr-2",
+            product_id: "product-1",
+            quantity: 1,
+            price_usd: 25,
+            price_ves: 2_250,
+            total_usd: 25,
+            total_ves: 2_250,
+            products: { code: "CUR-01", description: "Actual", currentReference: true },
+          },
+        ],
+      }),
+    ]);
+
+    expect(within(rows[0]).getByText("CUR-01")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Catálogo actual · 2 unidades")).toBeInTheDocument();
   });
 });

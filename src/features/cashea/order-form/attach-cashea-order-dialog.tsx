@@ -13,23 +13,21 @@ import { CasheaOrderProducts } from "../shared/cashea-order-products";
 
 const ATTACH_ERROR_MESSAGE = "No se pudo asociar la Orden Cashea. Revisa la conexión e intenta de nuevo.";
 
+type AttachableCasheaSale = {
+  id: string;
+  date: string;
+  totalUsd: number;
+  lines: readonly SaleProductLine[];
+};
+
 type AttachCasheaOrderDialogProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
-  saleId: string;
-  saleDate: string;
-  saleTotalUsd: number;
-  saleLines: readonly SaleProductLine[];
+  sale: AttachableCasheaSale;
 };
 
-export function AttachCasheaOrderDialog({
-  isOpen,
-  onOpenChange,
-  saleId,
-  saleDate,
-  saleTotalUsd,
-  saleLines,
-}: AttachCasheaOrderDialogProps) {
+export function AttachCasheaOrderDialog({ isOpen, onOpenChange, sale }: AttachCasheaOrderDialogProps) {
+  const { id: saleId, date: saleDate, totalUsd: saleTotalUsd, lines: saleLines } = sale;
   const isPastSaleDate = Boolean(saleDate && saleDate < formatDateForBackend(new Date()));
 
   const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, { onSubmit: attachOrder });

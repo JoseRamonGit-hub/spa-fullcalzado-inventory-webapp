@@ -90,9 +90,11 @@ export const columns = columnHelper.columns([
   columnHelper.accessor("products.description", {
     enableSorting: true,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Descripción" />,
-    cell: ({ getValue, row }) =>
+    cell: ({ row }) =>
       row.original.lines ? (
-        <span className="text-muted-foreground text-xs">{row.getIsExpanded() ? null : getValue()}</span>
+        <span className="text-muted-foreground text-xs">
+          {row.getIsExpanded() ? null : formatDocumentProductDescription(row.original.products)}
+        </span>
       ) : (
         <OverflowTooltip className="max-w-table-row">
           {formatDocumentProductDescription(row.original.products)}

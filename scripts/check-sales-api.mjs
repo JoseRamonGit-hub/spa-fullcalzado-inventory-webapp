@@ -193,6 +193,83 @@ try {
     })
     .throwOnError();
 
+  const { data: casheaReplOriginSaleId } = await admin
+    .rpc("create_cashea_sale", {
+      p_business_id: storeA,
+      p_items: [{ product_id: productA2, quantity: 1, price_usd: 35, price_ves: 3150 }],
+      p_exchange_rate: 90,
+      p_cashea: {
+        order_number: `OCR-${suffix}`,
+        invoice_number: `FOCR-${suffix}`,
+        total_usd: 35,
+        paid_today_usd: 15,
+        financed_usd: 20,
+      },
+    })
+    .throwOnError();
+
+  const { data: casheaReplOriginOrder } = await fixtures
+    .from("cashea_orders")
+    .select("id")
+    .eq("sale_id", casheaReplOriginSaleId)
+    .single()
+    .throwOnError();
+
+  const { data: casheaReplReturn } = await admin
+    .rpc("process_cashea_return", {
+      p_business_id: storeA,
+      p_order_id: casheaReplOriginOrder.id,
+      p_mode: "replace_cashea",
+      p_returned_items: [{ product_id: productA2, quantity: 1, price_usd: 35, price_ves: 3150 }],
+      p_exchange_rate: 90,
+      p_note: "Reemplazo Cashea tras anulación",
+      p_new_items: [{ product_id: productA2, quantity: 1, price_usd: 35, price_ves: 3150 }],
+      p_new_cashea: {
+        order_number: `RCR-${suffix}`,
+        invoice_number: `FRCR-${suffix}`,
+        total_usd: 35,
+        paid_today_usd: 15,
+        financed_usd: 20,
+      },
+      p_use_order_total_credit: false,
+    })
+    .throwOnError();
+
+  const { data: liveCasheaSaleId } = await admin
+    .rpc("create_cashea_sale", {
+      p_business_id: storeA,
+      p_items: [{ product_id: productA2, quantity: 1, price_usd: 35, price_ves: 3150 }],
+      p_exchange_rate: 90,
+      p_cashea: {
+        order_number: `LIV-${suffix}`,
+        invoice_number: `FLIV-${suffix}`,
+        total_usd: 35,
+        paid_today_usd: 15,
+        financed_usd: 20,
+      },
+    })
+    .throwOnError();
+
+  const { data: liveCasheaOrder } = await fixtures
+    .from("cashea_orders")
+    .select("id")
+    .eq("sale_id", liveCasheaSaleId)
+    .single()
+    .throwOnError();
+
+  const { data: liveCasheaExchange } = await admin
+    .rpc("process_return", {
+      p_business_id: storeA,
+      p_type: "exchange",
+      p_returned_items: [{ product_id: productA2, quantity: 1, price_usd: 35, price_ves: 3150 }],
+      p_new_items: [{ product_id: productA1, quantity: 2, price_usd: 20, price_ves: 1800 }],
+      p_exchange_rate: 90,
+      p_notes: "Cambio con Orden Cashea vigente",
+      p_origin_sale_id: liveCasheaSaleId,
+      p_pending_cashea_order_id: liveCasheaOrder.id,
+    })
+    .throwOnError();
+
   const { data: ordinaryExchange } = await admin
     .rpc("process_return", {
       p_business_id: storeA,
@@ -305,7 +382,7 @@ try {
       .order("created_at", { ascending: false })
       .order("id", { ascending: false }),
   );
-  assert.equal(todaySales.length, 6);
+  assert.equal(todaySales.length, 9);
   assert.equal(todaySales.filter((sale) => sale.source_kind === "legacy").length, 2);
 
   const multiSale = todaySales.find((sale) => sale.sale_id === multiLineSaleId);
@@ -350,6 +427,18 @@ try {
   assert.ok(replacementSale);
   assert.equal(replacementSale.replacement_return_id, casheaReturn.return_id);
 
+  const casheaReplacementSale = todaySales.find((sale) => sale.sale_id === casheaReplReturn.replacement_sale_id);
+  assert.ok(casheaReplacementSale);
+  assert.equal(casheaReplacementSale.replacement_return_id, casheaReplReturn.return_id);
+  assert.equal(casheaReplacementSale.cashea_order_number, `RCR-${suffix}`);
+  assert.equal(casheaReplacementSale.cashea_order_status, "pending");
+
+  const liveSale = todaySales.find((sale) => sale.sale_id === liveCasheaSaleId);
+  assert.ok(liveSale);
+  assert.equal(liveSale.cashea_order_number, `LIV-${suffix}`);
+  assert.equal(liveSale.cashea_order_status, "pending");
+  assert.equal(liveSale.origin_return_id, liveCasheaExchange.id);
+
   // Filter by sale_id
   const { data: filteredBySale } = await employeeApi
     .from("sales")
@@ -369,9 +458,9 @@ try {
       .order("created_at")
       .order("id"),
   );
-  assert.equal(todaySaleLines.length, 7);
+  assert.equal(todaySaleLines.length, 10);
 
-  // Verify api.billed_operations includes ordinary exchange and excludes refund
+  // Verify api.billed_operations includes ordinary & live-Cashea exchanges and excludes refund
   const todayBilled = await readAll(() =>
     employeeApi
       .from("billed_operations")
@@ -382,8 +471,8 @@ try {
       .order("created_at", { ascending: false })
       .order("id", { ascending: false }),
   );
-  assert.equal(todayBilled.length, 7);
-  assert.equal(todayBilled.filter((op) => op.counts_as_sale).length, 6);
+  assert.equal(todayBilled.length, 11);
+  assert.equal(todayBilled.filter((op) => op.counts_as_sale).length, 9);
   const exchangeOp = todayBilled.find((op) => op.return_id === ordinaryExchange.id);
   assert.ok(exchangeOp);
   assert.equal(exchangeOp.operation_kind, "exchange");
@@ -392,10 +481,67 @@ try {
   assert.equal(exchangeOp.units, 2);
   assert.equal(exchangeOp.total_usd, 55);
 
-  const replacementOp = todayBilled.find((op) => op.sale_id === casheaReturn.replacement_sale_id);
-  assert.ok(replacementOp);
-  assert.equal(replacementOp.counts_as_sale, true);
-  assert.equal(replacementOp.is_replacement_sale, true);
+  const liveExchangeOp = todayBilled.find((op) => op.return_id === liveCasheaExchange.id);
+  assert.ok(liveExchangeOp);
+  assert.equal(liveExchangeOp.operation_kind, "exchange");
+  assert.equal(liveExchangeOp.counts_as_sale, false);
+  assert.equal(liveExchangeOp.units, 2);
+  assert.equal(liveExchangeOp.total_usd, 40);
+
+  for (const replSaleId of [casheaReturn.replacement_sale_id, casheaReplReturn.replacement_sale_id]) {
+    const replacementOp = todayBilled.find((op) => op.sale_id === replSaleId);
+    assert.ok(replacementOp);
+    assert.equal(replacementOp.counts_as_sale, true);
+    assert.equal(replacementOp.is_replacement_sale, true);
+  }
+
+  // Non-circular comparison directly against legacy public.transactions & public.sales reads
+  const legacyTodayTx = await readAll(() =>
+    employee
+      .from("transactions")
+      .select("id,sale_id,return_id,quantity,price_usd,total_usd")
+      .eq("business_id", storeA)
+      .eq("date", today)
+      .order("id"),
+  );
+  const { data: legacyTodaySaleHeaders } = await employee
+    .from("sales")
+    .select("id")
+    .eq("business_id", storeA)
+    .eq("date", today)
+    .throwOnError();
+  assert.equal(legacyTodaySaleHeaders.length, 7);
+
+  const legacySaleKeys = new Set();
+  const legacyBilledKeys = new Set();
+  for (const row of legacyTodayTx) {
+    if (row.sale_id) {
+      legacySaleKeys.add(`sale:${row.sale_id}`);
+      legacyBilledKeys.add(`sale:${row.sale_id}`);
+    } else if (row.return_id) {
+      legacyBilledKeys.add(`exchange:${row.return_id}`);
+    } else {
+      legacySaleKeys.add(`legacy:${row.id}`);
+      legacyBilledKeys.add(`legacy:${row.id}`);
+    }
+  }
+  assert.equal(todaySales.length, legacySaleKeys.size);
+  assert.equal(todayBilled.length, legacyBilledKeys.size);
+  assert.deepEqual(
+    todaySaleLines.map((line) => ({ id: line.id, price_usd: line.price_usd })).sort((a, b) => a.id.localeCompare(b.id)),
+    legacyTodayTx
+      .filter((row) => row.return_id === null)
+      .map((row) => ({ id: row.id, price_usd: row.price_usd }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  );
+  assert.equal(
+    todayBilled.reduce((sum, op) => sum + op.units, 0),
+    legacyTodayTx.reduce((sum, row) => sum + row.quantity, 0),
+  );
+  assert.equal(
+    todayBilled.reduce((sum, op) => sum + op.total_usd, 0),
+    legacyTodayTx.reduce((sum, row) => sum + row.total_usd, 0),
+  );
 
   // Compare new api.* contracts against legacy public.* contracts
   const { data: apiSummary } = await employeeApi
@@ -552,6 +698,17 @@ try {
   assert.equal(pagedBilled.length, totalBilledTieDay);
   assert.equal(new Set(pagedBilled.map((row) => row.id)).size, totalBilledTieDay);
   assert.equal(pagedBilled.filter((row) => row.counts_as_sale).length, totalSalesTieDay);
+
+  const legacyPagedTx = await readAll(() =>
+    employee
+      .from("transactions")
+      .select("id,sale_id,return_id")
+      .eq("business_id", storeA)
+      .eq("date", tieDay)
+      .order("id"),
+  );
+  assert.equal(legacyPagedTx.length, totalBilledTieDay);
+  assert.equal(legacyPagedTx.filter((row) => row.return_id === null).length, totalSalesTieDay);
 
   const { data: tieDaySummary } = await employeeApi
     .rpc("get_sales_summary", { p_business_id: storeA, p_from: tieDay, p_to: tieDay })

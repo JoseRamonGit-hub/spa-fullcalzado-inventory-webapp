@@ -5,15 +5,11 @@ import { formatCurrencyUSD, formatInteger } from "@/utils/formatters";
 import { formatDocumentProductDescription } from "@/utils/document-product";
 import { fromCents, toCents } from "@/utils/money";
 
-type CasheaOrderProductsLine = Pick<SaleProductLine, "id" | "quantity" | "products"> & {
-  price_usd?: number;
-};
-
 type CasheaOrderProductsProps = {
   saleId: string;
   businessId?: string;
   isOpen: boolean;
-  preloadedLines?: readonly CasheaOrderProductsLine[];
+  preloadedLines?: readonly SaleProductLine[];
   showLineTotals?: boolean;
 };
 
@@ -25,7 +21,7 @@ export function CasheaOrderProducts({
   showLineTotals = false,
 }: CasheaOrderProductsProps) {
   const query = useSaleLines(saleId, { enabled: isOpen && preloadedLines === undefined, businessId });
-  const lines: readonly CasheaOrderProductsLine[] | undefined = preloadedLines ?? query.data;
+  const lines: readonly SaleProductLine[] | undefined = preloadedLines ?? query.data;
 
   return (
     <section>
