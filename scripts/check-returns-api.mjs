@@ -16,12 +16,17 @@ const suffix = crypto.randomUUID().slice(0, 8);
 const storeA = crypto.randomUUID();
 const storeB = crypto.randomUUID();
 const storeC = crypto.randomUUID();
+const storeD = crypto.randomUUID();
 const activeProductId = crypto.randomUUID();
 const inactiveProductId = crypto.randomUUID();
 const foreignProductId = crypto.randomUUID();
 const exchangeActiveId = crypto.randomUUID();
 const exchangeInactiveId = crypto.randomUUID();
 const exchangeLastUnitId = crypto.randomUUID();
+const chainProductAId = crypto.randomUUID();
+const chainProductBId = crypto.randomUUID();
+const chainProductCId = crypto.randomUUID();
+const multiPriceProductId = crypto.randomUUID();
 const employeeCredentials = { email: `returns-emp-${suffix}@example.com`, password: crypto.randomUUID() };
 
 const anonRes = await anonClient.schema("api").rpc("confirm_standalone_refund", {
@@ -82,6 +87,18 @@ const internalExchangeRpcRes = await fetch(`${API_URL}/rest/v1/rpc/confirm_excha
 assert.equal(internalExchangeRpcRes.status, 406);
 assert.equal((await internalExchangeRpcRes.json()).code, "PGRST106");
 
+const anonDeliveriesRes = await anonClient.schema("api").from("returnable_deliveries").select("id");
+assert.equal(anonDeliveriesRes.status, 401);
+
+const anonReturnLinesRes = await anonClient.schema("api").from("return_lines").select("id");
+assert.equal(anonReturnLinesRes.status, 401);
+
+const internalDeliveriesRes = await fetch(`${API_URL}/rest/v1/returnable_deliveries`, {
+  headers: { apikey: PUBLISHABLE_KEY, "Accept-Profile": "returns" },
+});
+assert.equal(internalDeliveriesRes.status, 406);
+assert.equal((await internalDeliveriesRes.json()).code, "PGRST106");
+
 const { data: createdEmployee, error: employeeError } = await fixtures.auth.admin.createUser({
   ...employeeCredentials,
   email_confirm: true,
@@ -96,6 +113,7 @@ try {
       { id: storeA, name: `Devoluciones A ${suffix}`, slug: `devoluciones-a-${suffix}`, is_active: true },
       { id: storeB, name: `Devoluciones B ${suffix}`, slug: `devoluciones-b-${suffix}`, is_active: true },
       { id: storeC, name: `Cambios C ${suffix}`, slug: `cambios-c-${suffix}`, is_active: true },
+      { id: storeD, name: `Trazabilidad D ${suffix}`, slug: `trazabilidad-d-${suffix}`, is_active: true },
     ])
     .throwOnError();
 
@@ -104,6 +122,7 @@ try {
     .insert([
       { user_id: employeeId, business_id: storeA },
       { user_id: employeeId, business_id: storeC },
+      { user_id: employeeId, business_id: storeD },
     ])
     .throwOnError();
 
@@ -607,11 +626,293 @@ try {
   const revokedReplay = await employee.schema("api").rpc("confirm_exchange", posExchangePayload);
   assert.equal(revokedReplay.status, 400);
   assert.match(revokedReplay.error.message, /Negocio inexistente, inactivo o no autorizado/);
+
+  // 9. Delivery lineage and successive exchanges (#150):
+  //    Sale(A + multi-price MP) -> Exchange(A->B) -> Exchange(B->C) -> Refund(C),
+  //    catalog edits, distinct prices per line, concurrent over-return rejection, and standalone refund.
+  await admin
+    .from("products")
+    .insert([
+      {
+        id: chainProductAId,
+        business_id: storeD,
+        code: `T150-A-${suffix.slice(0, 4)}`,
+        description: "Zapato cadena A",
+        stock: 5,
+        price_usd: 30,
+        active: true,
+      },
+      {
+        id: chainProductBId,
+        business_id: storeD,
+        code: `T150-B-${suffix.slice(0, 4)}`,
+        description: "Zapato cadena B",
+        stock: 5,
+        price_usd: 45,
+        active: true,
+      },
+      {
+        id: chainProductCId,
+        business_id: storeD,
+        code: `T150-C-${suffix.slice(0, 4)}`,
+        description: "Zapato cadena C",
+        stock: 5,
+        price_usd: 60,
+        active: true,
+      },
+      {
+        id: multiPriceProductId,
+        business_id: storeD,
+        code: `T150-M-${suffix.slice(0, 4)}`,
+        description: "Zapato multiprecio 150",
+        stock: 6,
+        price_usd: 20,
+        active: true,
+      },
+    ])
+    .throwOnError();
+
+  const { data: originSale } = await employee
+    .schema("api")
+    .rpc("confirm_sale", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_lines: [
+        { product_id: chainProductAId, quantity: 1, price_usd: 30 },
+        { product_id: multiPriceProductId, quantity: 2, price_usd: 20 },
+        { product_id: multiPriceProductId, quantity: 1, price_usd: 28.5 },
+      ],
+      p_exchange_rate: 91.2345,
+    })
+    .single()
+    .throwOnError();
+
+  const saleLineA = originSale.lines[0];
+  const saleLineMp1 = originSale.lines[1];
+  const saleLineMp2 = originSale.lines[2];
+
+  // Edit catalog BEFORE returns to prove delivered prices & codes are preserved.
+  await admin
+    .schema("api")
+    .rpc("edit_product", {
+      p_business_id: storeD,
+      p_product_id: chainProductAId,
+      p_code: `T150-A2-${suffix.slice(0, 3)}`,
+      p_description: "Zapato cadena A editado",
+      p_price_usd: 99,
+    })
+    .throwOnError();
+
+  await admin
+    .schema("api")
+    .rpc("edit_product", {
+      p_business_id: storeD,
+      p_product_id: multiPriceProductId,
+      p_code: `T150-M2-${suffix.slice(0, 3)}`,
+      p_description: "Zapato multiprecio editado",
+      p_price_usd: 88,
+    })
+    .throwOnError();
+
+  // Exchange 1: A -> B referencing saleLineA (price resolved from delivery = $30).
+  const { data: exchange1 } = await employee
+    .schema("api")
+    .rpc("confirm_exchange", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_returned_items: [{ product_id: chainProductAId, quantity: 1, origin_transaction_id: saleLineA.id }],
+      p_exchange_items: [{ product_id: chainProductBId, quantity: 1, price_usd: 45 }],
+      p_exchange_rate: 91.2345,
+      p_notes: "Cambio A por B",
+    })
+    .single()
+    .throwOnError();
+  assert.equal(exchange1.origin_sale_id, originSale.sale_id);
+  assert.equal(Number(exchange1.credit_usd), 30);
+  assert.equal(exchange1.returned_items[0].origin_transaction_id, saleLineA.id);
+  assert.equal(exchange1.returned_items[0].origin_delivery_kind, "sale");
+  assert.equal(exchange1.returned_items[0].product_code, `T150-A-${suffix.slice(0, 4)}`);
+
+  const deliveryB = exchange1.exchange_items[0];
+
+  // Exchange 2: B -> C referencing deliveryB from Exchange 1.
+  const { data: exchange2 } = await employee
+    .schema("api")
+    .rpc("confirm_exchange", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_returned_items: [
+        { product_id: chainProductBId, quantity: 1, price_usd: 45, origin_transaction_id: deliveryB.id },
+      ],
+      p_exchange_items: [{ product_id: chainProductCId, quantity: 1, price_usd: 60 }],
+      p_exchange_rate: 91.2345,
+      p_notes: "Cambio B por C",
+    })
+    .single()
+    .throwOnError();
+  assert.equal(exchange2.origin_sale_id, null);
+  assert.equal(Number(exchange2.credit_usd), 45);
+  assert.equal(exchange2.returned_items[0].origin_transaction_id, deliveryB.id);
+  assert.equal(exchange2.returned_items[0].origin_delivery_kind, "exchange");
+  assert.equal(exchange2.returned_items[0].origin_return_id, exchange1.return_id);
+
+  const deliveryC = exchange2.exchange_items[0];
+
+  // Refund 3: returns C referencing deliveryC from Exchange 2.
+  const { data: refund3 } = await admin
+    .schema("api")
+    .rpc("confirm_standalone_refund", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_returned_items: [
+        { product_id: chainProductCId, quantity: 1, price_usd: 60, origin_transaction_id: deliveryC.id },
+      ],
+      p_exchange_rate: 91.2345,
+      p_notes: "Devolución C",
+    })
+    .single()
+    .throwOnError();
+  assert.equal(refund3.origin_sale_id, null);
+  assert.equal(Number(refund3.credit_usd), 60);
+  assert.equal(refund3.returned_items[0].origin_transaction_id, deliveryC.id);
+  assert.equal(refund3.returned_items[0].origin_delivery_kind, "exchange");
+  assert.equal(refund3.returned_items[0].origin_return_id, exchange2.return_id);
+
+  // Verify NO fake sales were created: 1 Sale, 3 Billed Ops (Sale + E1 + E2).
+  const { data: storeDSales } = await admin
+    .schema("api")
+    .from("sales")
+    .select("sale_id,origin_return_id")
+    .eq("business_id", storeD)
+    .throwOnError();
+  assert.equal(storeDSales.length, 1);
+  assert.equal(storeDSales[0].sale_id, originSale.sale_id);
+  assert.equal(storeDSales[0].origin_return_id, exchange1.return_id);
+
+  const { data: storeDBilledOps } = await admin
+    .schema("api")
+    .from("billed_operations")
+    .select("operation_kind")
+    .eq("business_id", storeD)
+    .throwOnError();
+  assert.equal(storeDBilledOps.length, 3);
+
+  // Verify PostgREST embed used by returnsService.getAll resolves origin_transaction & subsequent_return_items.
+  const { data: embeddedReturns } = await admin
+    .from("returns")
+    .select(
+      `id,
+       return_items(id, origin_transaction_id, origin_transaction:transactions!return_items_business_origin_transaction_product_fkey(id, sale_id, return_id, price_usd)),
+       transactions(id, subsequent_return_items:return_items!return_items_business_origin_transaction_product_fkey(id, return_id, quantity))`,
+    )
+    .eq("business_id", storeD)
+    .in("id", [exchange1.return_id, exchange2.return_id, refund3.return_id])
+    .throwOnError();
+  const embeddedE1 = embeddedReturns.find((r) => r.id === exchange1.return_id);
+  const embeddedR3 = embeddedReturns.find((r) => r.id === refund3.return_id);
+  assert.equal(embeddedE1.return_items[0].origin_transaction.sale_id, originSale.sale_id);
+  assert.equal(embeddedE1.transactions[0].subsequent_return_items[0].return_id, exchange2.return_id);
+  assert.equal(embeddedR3.return_items[0].origin_transaction.return_id, exchange2.return_id);
+
+  // Reject stale edited catalog price on linked return, then return 1 from $20 line and 1 from $28.50 line.
+  const stalePriceReject = await admin.schema("api").rpc("confirm_standalone_refund", {
+    p_business_id: storeD,
+    p_request_id: crypto.randomUUID(),
+    p_returned_items: [
+      { product_id: multiPriceProductId, quantity: 1, price_usd: 88, origin_transaction_id: saleLineMp1.id },
+    ],
+    p_exchange_rate: 91.2345,
+  });
+  assert.equal(stalePriceReject.status, 400);
+  assert.match(stalePriceReject.error.message, /El precio unitario no coincide con la entrega de origen/);
+
+  const { data: mpPartialRefund } = await admin
+    .schema("api")
+    .rpc("confirm_standalone_refund", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_returned_items: [
+        { product_id: multiPriceProductId, quantity: 1, price_usd: 20, origin_transaction_id: saleLineMp1.id },
+        { product_id: multiPriceProductId, quantity: 1, price_usd: 28.5, origin_transaction_id: saleLineMp2.id },
+      ],
+      p_exchange_rate: 91.2345,
+    })
+    .single()
+    .throwOnError();
+  assert.equal(Number(mpPartialRefund.credit_usd), 48.5);
+
+  // Concurrent confirmations competing for the LAST remaining unit (1 of 2) of saleLineMp1: exactly 1 wins.
+  const [raceOrigin1, raceOrigin2] = await Promise.all([
+    admin.schema("api").rpc("confirm_standalone_refund", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_returned_items: [
+        { product_id: multiPriceProductId, quantity: 1, price_usd: 20, origin_transaction_id: saleLineMp1.id },
+      ],
+      p_exchange_rate: 91.2345,
+      p_notes: "Carrera origen 1",
+    }),
+    admin.schema("api").rpc("confirm_standalone_refund", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_returned_items: [
+        { product_id: multiPriceProductId, quantity: 1, price_usd: 20, origin_transaction_id: saleLineMp1.id },
+      ],
+      p_exchange_rate: 91.2345,
+      p_notes: "Carrera origen 2",
+    }),
+  ]);
+  const originRaceWins = [raceOrigin1, raceOrigin2].filter((r) => !r.error);
+  const originRaceLosses = [raceOrigin1, raceOrigin2].filter((r) => r.error);
+  assert.equal(originRaceWins.length, 1);
+  assert.equal(originRaceLosses.length, 1);
+  assert.match(originRaceLosses[0].error.message, /excede las unidades disponibles/);
+
+  const { data: mpDeliveriesAfterRace } = await admin
+    .schema("api")
+    .from("returnable_deliveries")
+    .select("id,delivered_quantity,returned_quantity,available_quantity,price_usd")
+    .eq("business_id", storeD)
+    .eq("sale_id", originSale.sale_id)
+    .order("line_number", { ascending: true })
+    .throwOnError();
+  assert.deepEqual(
+    mpDeliveriesAfterRace.map((d) => [
+      d.delivered_quantity,
+      d.returned_quantity,
+      d.available_quantity,
+      Number(d.price_usd),
+    ]),
+    [
+      [1, 1, 0, 30],
+      [2, 2, 0, 20],
+      [1, 1, 0, 28.5],
+    ],
+  );
+
+  // Standalone refund without origin_transaction_id still works alongside linked returns.
+  const { data: standaloneStoreD } = await admin
+    .schema("api")
+    .rpc("confirm_standalone_refund", {
+      p_business_id: storeD,
+      p_request_id: crypto.randomUUID(),
+      p_returned_items: [{ product_id: chainProductAId, quantity: 1, price_usd: 99 }],
+      p_exchange_rate: 91.2345,
+      p_notes: "Independiente sin origen",
+    })
+    .single()
+    .throwOnError();
+  assert.equal(standaloneStoreD.origin_sale_id, null);
+  assert.equal(standaloneStoreD.returned_items[0].origin_transaction_id, null);
 } finally {
+  const allStores = [storeA, storeB, storeC, storeD];
   await fixtures.from("user_business_access").delete().eq("user_id", employeeId);
-  await fixtures.from("returns").delete().in("business_id", [storeA, storeB, storeC]);
-  await fixtures.from("inventory_movements").delete().in("business_id", [storeA, storeB, storeC]);
-  await fixtures.from("products").delete().in("business_id", [storeA, storeB, storeC]);
-  await fixtures.from("businesses").delete().in("id", [storeA, storeB, storeC]);
+  await fixtures.from("return_items").delete().in("business_id", allStores);
+  await fixtures.from("transactions").delete().in("business_id", allStores);
+  await fixtures.from("returns").delete().in("business_id", allStores);
+  await fixtures.from("sales").delete().in("business_id", allStores);
+  await fixtures.from("inventory_movements").delete().in("business_id", allStores);
+  await fixtures.from("products").delete().in("business_id", allStores);
+  await fixtures.from("businesses").delete().in("id", allStores);
   await fixtures.auth.admin.deleteUser(employeeId);
 }

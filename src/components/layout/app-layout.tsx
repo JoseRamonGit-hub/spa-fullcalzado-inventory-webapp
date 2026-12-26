@@ -61,6 +61,7 @@ function AuthorizedLayout() {
   const isInModalOpen = useModalStore((state) => state.isInModalOpen);
   const isOutModalOpen = useModalStore((state) => state.isOutModalOpen);
   const isReturnModalOpen = useModalStore((state) => state.isReturnModalOpen);
+  const returnModalOrigin = useModalStore((state) => state.returnModalOrigin);
   const setInModalOpen = useModalStore((state) => state.setInModalOpen);
   const setOutModalOpen = useModalStore((state) => state.setOutModalOpen);
   const setReturnModalOpen = useModalStore((state) => state.setReturnModalOpen);
@@ -90,7 +91,7 @@ function AuthorizedLayout() {
         <OutModal isOpen={isOutModalOpen} onOpenChange={setOutModalOpen} />
       </MountOnFirstOpen>
       <MountOnFirstOpen open={isReturnModalOpen}>
-        <ReturnModal isOpen={isReturnModalOpen} onOpenChange={setReturnModalOpen} />
+        <ReturnModal isOpen={isReturnModalOpen} onOpenChange={setReturnModalOpen} origin={returnModalOrigin} />
       </MountOnFirstOpen>
     </SidebarProvider>
   );

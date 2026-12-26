@@ -9,8 +9,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { useCan } from "@/features/auth";
 import { CasheaLogoIcon } from "@/features/cashea";
+import { useReturnableDeliveries } from "@/features/returns";
+import type { ReturnDeliveryOrigin } from "@/types";
 import { usePendingReturn } from "./hooks/use-pending-return";
 import { useSubmitReturn } from "./hooks/use-submit-return";
+import { OriginDeliveryForm } from "./components/origin-delivery-form";
 import { ProductReturnForm } from "./components/product-return-form";
 import { ReturnItemsPanel } from "./components/return-items-panel";
 import { ReturnSummaryFooter } from "./components/return-summary-footer";
@@ -25,9 +28,17 @@ type ReturnTabValue = "return" | "exchange";
 type ReturnModalProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
+  origin?: ReturnDeliveryOrigin | null;
 };
 
-export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
+function getOriginKey(origin?: ReturnDeliveryOrigin | null): string | null {
+  if (!origin) return null;
+  if (origin.kind === "sale") return `sale:${origin.saleId}`;
+  if (origin.kind === "exchange") return `exchange:${origin.returnId}`;
+  return `legacy:${origin.transactionId}`;
+}
+
+export function ReturnModal({ isOpen, onOpenChange, origin = null }: ReturnModalProps) {
   const navigate = useNavigate();
   const exchangeRate = useModalExchangeRate();
   const canOperate = useCan("operations.use");
@@ -36,6 +47,11 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
   const [activeTab, setActiveTab] = useState<ReturnTabValue>("return");
   const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
   const [notes, setNotes] = useState("");
+  const [detachedOriginKey, setDetachedOriginKey] = useState<string | null>(null);
+
+  const originKey = getOriginKey(origin);
+  const activeOrigin = origin && detachedOriginKey !== originKey ? origin : null;
+  const deliveriesQuery = useReturnableDeliveries(activeOrigin, { enabled: isOpen && Boolean(activeOrigin) });
 
   const {
     returnItems,
@@ -66,6 +82,8 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
   const handleSubmissionSuccess = () => {
     setIsConfirmDialogOpen(false);
     setNotes("");
+    setActiveTab("return");
+    setDetachedOriginKey(null);
     onOpenChange(false);
   };
 
@@ -85,9 +103,19 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
       clearAll();
       setNotes("");
       setActiveTab("return");
+      setDetachedOriginKey(null);
     }
     onOpenChange(isCurrentlyOpen);
   };
+
+  const stagedQuantitiesByOriginId = new Map<string, number>();
+  for (const item of returnItems) {
+    if (!item.originTransactionId) continue;
+    stagedQuantitiesByOriginId.set(
+      item.originTransactionId,
+      (stagedQuantitiesByOriginId.get(item.originTransactionId) ?? 0) + item.quantity,
+    );
+  }
 
   const permissionBlockedReason = getReturnPermissionBlock(summary, { canOperate, canRefund });
 
@@ -187,7 +215,23 @@ export function ReturnModal({ isOpen, onOpenChange }: ReturnModalProps) {
               </TabsList>
 
               <TabsContent value="return" className="px-4 pt-3 md:px-6 md:pt-4">
-                <ProductReturnForm exchangeRate={exchangeRate} onAddItem={handleAddReturnItem} />
+                {activeOrigin ? (
+                  <OriginDeliveryForm
+                    key={originKey}
+                    origin={activeOrigin}
+                    deliveries={deliveriesQuery.data ?? []}
+                    isLoading={deliveriesQuery.isPending}
+                    isError={deliveriesQuery.isError}
+                    isFetching={deliveriesQuery.isFetching}
+                    onRetry={() => void deliveriesQuery.refetch()}
+                    exchangeRate={exchangeRate}
+                    stagedQuantitiesByOriginId={stagedQuantitiesByOriginId}
+                    onAddItem={handleAddReturnItem}
+                    onDetachOrigin={() => setDetachedOriginKey(originKey)}
+                  />
+                ) : (
+                  <ProductReturnForm exchangeRate={exchangeRate} onAddItem={handleAddReturnItem} />
+                )}
               </TabsContent>
 
               <TabsContent value="exchange" className="px-4 pt-3 md:px-6 md:pt-4">

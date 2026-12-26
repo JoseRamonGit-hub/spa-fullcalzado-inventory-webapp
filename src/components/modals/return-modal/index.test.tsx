@@ -15,7 +15,13 @@ import { ServiceError } from "@/lib/errors";
 import { exchangeRatesService } from "@/services/exchange-rates-service";
 import { productsService } from "@/services/products-service";
 import { returnsService } from "@/services/returns-service";
-import type { InventoryProduct, OrdinaryExchangeReceipt, StandaloneRefundReceipt } from "@/types";
+import type {
+  InventoryProduct,
+  OrdinaryExchangeReceipt,
+  ReturnableDelivery,
+  ReturnDeliveryOrigin,
+  StandaloneRefundReceipt,
+} from "@/types";
 import { ReturnModal } from "./index";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -83,6 +89,7 @@ function makeExchangeReceipt(overrides: Partial<OrdinaryExchangeReceipt> = {}): 
 
 function renderReturnModal(
   permissions: ("operations.use" | "returns.refund")[] = ["operations.use", "returns.refund"],
+  origin: ReturnDeliveryOrigin | null = null,
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -154,7 +161,7 @@ function renderReturnModal(
   const { unmount } = render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <ReturnModal isOpen onOpenChange={onOpenChange} />
+        <ReturnModal isOpen onOpenChange={onOpenChange} origin={origin} />
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -464,5 +471,175 @@ describe("ReturnModal", () => {
     expect(await within(confirmDialog).findByRole("alert")).toHaveTextContent(
       "Renglón 1: El precio unitario debe ser mayor a 0.",
     );
+  });
+
+  it("muestra procedencia y precios históricos por renglón entregado cuando se abre con origen y conserva el flujo independiente al desvincular", async () => {
+    const deliveries: ReturnableDelivery[] = [
+      {
+        id: "tx-mp-1",
+        business_id: BUSINESS_A,
+        delivery_kind: "sale",
+        sale_id: "sale-150",
+        return_id: null,
+        line_number: 1,
+        product_id: "prod-active",
+        product_code: "NK-39-HIST",
+        product_description: "Zapato histórico lote 1",
+        is_current_product_reference: false,
+        delivered_quantity: 2,
+        returned_quantity: 1,
+        available_quantity: 1,
+        price_usd: 20,
+        price_ves: 1824.69,
+        total_usd: 40,
+        total_ves: 3649.38,
+        exchange_rate: 91.2345,
+        user_id: "admin-1",
+        date: "2026-12-26",
+        time: "10:00:00",
+        created_at: "2026-12-26T14:00:00Z",
+      },
+      {
+        id: "tx-mp-2",
+        business_id: BUSINESS_A,
+        delivery_kind: "sale",
+        sale_id: "sale-150",
+        return_id: null,
+        line_number: 2,
+        product_id: "prod-active",
+        product_code: "NK-39-HIST",
+        product_description: "Zapato histórico lote 2",
+        is_current_product_reference: false,
+        delivered_quantity: 1,
+        returned_quantity: 0,
+        available_quantity: 1,
+        price_usd: 28.5,
+        price_ves: 2600.18,
+        total_usd: 28.5,
+        total_ves: 2600.18,
+        exchange_rate: 91.2345,
+        user_id: "admin-1",
+        date: "2026-12-26",
+        time: "10:00:00",
+        created_at: "2026-12-26T14:00:00Z",
+      },
+      {
+        id: "tx-exhausted",
+        business_id: BUSINESS_A,
+        delivery_kind: "sale",
+        sale_id: "sale-150",
+        return_id: null,
+        line_number: 3,
+        product_id: "prod-inactive",
+        product_code: "INA-41",
+        product_description: "Botín ya devuelto",
+        is_current_product_reference: false,
+        delivered_quantity: 1,
+        returned_quantity: 1,
+        available_quantity: 0,
+        price_usd: 25,
+        price_ves: 2280.86,
+        total_usd: 25,
+        total_ves: 2280.86,
+        exchange_rate: 91.2345,
+        user_id: "admin-1",
+        date: "2026-12-26",
+        time: "10:00:00",
+        created_at: "2026-12-26T14:00:00Z",
+      },
+    ];
+
+    vi.spyOn(returnsService, "getReturnableDeliveries").mockResolvedValue(deliveries);
+    const confirmRefundSpy = vi.spyOn(returnsService, "confirmStandaloneRefund").mockResolvedValue(makeReceipt());
+
+    renderReturnModal(["operations.use", "returns.refund"], {
+      kind: "sale",
+      saleId: "sale-150",
+      date: "2026-12-26",
+    });
+
+    const list = await screen.findByRole("list", { name: "Productos entregados en el origen" });
+    expect(within(list).getByText("$20.00 c/u")).toBeVisible();
+    expect(within(list).getByText("$28.50 c/u")).toBeVisible();
+    expect(within(list).getByText("Ya devuelto")).toBeVisible();
+
+    const addButtons = within(list).getAllByRole("button", { name: "Agregar" });
+    fireEvent.click(addButtons[1]);
+
+    expect(await screen.findByText("Origen: Venta · $28.50 c/u")).toBeVisible();
+
+    // Quitar la línea agotada restaura la cantidad por defecto ("1") y rehabilita "Agregar".
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar NK-39-HIST" }));
+    const restoredQtyInput = await within(list).findByLabelText("Cantidad a devolver de NK-39-HIST ($28.50)");
+    expect(restoredQtyInput).toHaveValue("1");
+    const restoredAddButtons = within(list).getAllByRole("button", { name: "Agregar" });
+    expect(restoredAddButtons[1]).toBeEnabled();
+    fireEvent.click(restoredAddButtons[1]);
+
+    expect(await screen.findByText("Origen: Venta · $28.50 c/u")).toBeVisible();
+
+    const footer = screen.getByRole("contentinfo");
+    expect(within(footer).getAllByText("$28.50")).toHaveLength(2);
+
+    fireEvent.click(within(footer).getByRole("button", { name: /Registrar devolución/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(within(confirmDialog).getByText("Origen: Venta · $28.50 c/u")).toBeVisible();
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Registrar devolución" }));
+
+    await waitFor(() =>
+      expect(confirmRefundSpy).toHaveBeenCalledWith(
+        BUSINESS_A,
+        expect.objectContaining({
+          returnedItems: [
+            {
+              product_id: "prod-active",
+              quantity: 1,
+              price_usd: 28.5,
+              origin_transaction_id: "tx-mp-2",
+            },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("permite desvincular el origen para usar el formulario independiente sin búsqueda obligatoria", async () => {
+    vi.spyOn(returnsService, "getReturnableDeliveries").mockResolvedValue([
+      {
+        id: "tx-ex-1",
+        business_id: BUSINESS_A,
+        delivery_kind: "exchange",
+        sale_id: null,
+        return_id: "exchange-1",
+        line_number: 1,
+        product_id: "prod-exchange",
+        product_code: "AD-40",
+        product_description: "Zapato de cambio B",
+        is_current_product_reference: false,
+        delivered_quantity: 1,
+        returned_quantity: 0,
+        available_quantity: 1,
+        price_usd: 45,
+        price_ves: 4105.55,
+        total_usd: 45,
+        total_ves: 4105.55,
+        exchange_rate: 91.2345,
+        user_id: "admin-1",
+        date: "2026-12-26",
+        time: "10:00:00",
+        created_at: "2026-12-26T14:00:00Z",
+      },
+    ]);
+
+    renderReturnModal(["operations.use", "returns.refund"], {
+      kind: "exchange",
+      returnId: "exchange-1",
+      date: "2026-12-26",
+    });
+
+    await screen.findByText(/Origen: Cambio/);
+    fireEvent.click(screen.getByRole("button", { name: "Devolución independiente" }));
+
+    expect(await screen.findByPlaceholderText("Buscar por código o descripción…")).toBeVisible();
   });
 });

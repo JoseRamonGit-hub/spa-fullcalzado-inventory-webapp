@@ -3,7 +3,7 @@ import { TableHead } from "@/components/ui/table";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import type { PendingReturnItem, PendingExchangeItem, ReturnSummary } from "../types";
 import { getReturnSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
-import { getReturnAmountDetails, getReturnPresentation } from "../return-presentation";
+import { formatPendingReturnOrigin, getReturnAmountDetails, getReturnPresentation } from "../return-presentation";
 import {
   ConfirmDialogLineRow,
   ConfirmDialogLineTable,
@@ -44,8 +44,16 @@ export function ConfirmReturnDialog({
   const returnedUnitCount = returnItems.reduce((total, item) => total + item.quantity, 0);
   const exchangedUnitCount = exchangeItems.reduce((total, item) => total + item.quantity, 0);
   const allItems = [
-    ...returnItems.map((item) => ({ ...item, movement: "Entrada" as const })),
-    ...exchangeItems.map((item) => ({ ...item, movement: "Salida" as const })),
+    ...returnItems.map((item) => ({
+      ...item,
+      movement: "Entrada" as const,
+      originNote: formatPendingReturnOrigin(item),
+    })),
+    ...exchangeItems.map((item) => ({
+      ...item,
+      movement: "Salida" as const,
+      originNote: undefined,
+    })),
   ];
 
   return (
@@ -89,6 +97,7 @@ export function ConfirmReturnDialog({
               </td>
               <td className="min-w-0 p-0 align-middle">
                 <ModalProductIdentity code={item.code} description={item.description} />
+                {item.originNote && <p className="text-muted-foreground mt-0.5 text-[11px]">{item.originNote}</p>}
                 <div className="mt-1 sm:hidden">
                   <ReturnMovementBadge kind={item.movement === "Entrada" ? "entry" : "exit"} />
                 </div>

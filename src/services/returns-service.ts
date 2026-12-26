@@ -8,6 +8,8 @@ import type {
   OrdinaryExchangeReceipt,
   ProcessReturnPayload,
   Return,
+  ReturnableDelivery,
+  ReturnDeliveryOrigin,
   ReturnWithRelations,
   StandaloneRefundReceipt,
 } from "@/types";
@@ -21,8 +23,20 @@ import type { QueryData } from "@supabase/supabase-js";
 const RETURN_WITH_RELATIONS_SELECT = `
   *,
   users(fullname),
-  return_items(*, products(code, description)),
-  transactions(*, products(code, description)),
+  return_items(
+    *,
+    products(code, description),
+    origin_transaction:transactions!return_items_business_origin_transaction_product_fkey(
+      id, sale_id, return_id, date, quantity, price_usd, product_code, product_description
+    )
+  ),
+  transactions(
+    *,
+    products(code, description),
+    subsequent_return_items:return_items!return_items_business_origin_transaction_product_fkey(
+      id, return_id, quantity, returns!return_items_business_return_fkey(type, date)
+    )
+  ),
   origin_sale:sales!returns_business_origin_sale_fkey(
     id, date,
     cashea_orders!cashea_orders_business_sale_fkey(id, order_number, status, void_reason)
@@ -41,6 +55,9 @@ const RETURN_WITH_RELATIONS_SELECT = `
     )
   )
 ` as const;
+
+const RETURNABLE_DELIVERY_COLUMNS =
+  "id, business_id, delivery_kind, sale_id, return_id, line_number, product_id, product_code, product_description, is_current_product_reference, delivered_quantity, returned_quantity, available_quantity, price_usd, price_ves, total_usd, total_ves, exchange_rate, user_id, date, time, created_at" as const;
 
 function selectReturns(businessId: string) {
   const replacementAdjustments = "replacement_sale.cashea_orders.cashea_order_adjustments";
@@ -65,10 +82,28 @@ function mapReturnRecord({
 }: QueryData<ReturnType<typeof selectReturns>>[number]): ReturnWithRelations {
   const record = {
     ...row,
-    return_items: row.return_items.map(withDocumentProduct),
+    return_items: row.return_items.map(({ origin_transaction: originTransaction, ...item }) => ({
+      ...withDocumentProduct(item),
+      origin_transaction: originTransaction ?? null,
+    })),
     transactions: [...row.transactions]
       .sort((a, b) => (a.line_number ?? Number.MAX_SAFE_INTEGER) - (b.line_number ?? Number.MAX_SAFE_INTEGER))
-      .map(withDocumentProduct),
+      .map(({ subsequent_return_items: subsequentReturnItems, ...tx }) => ({
+        ...withDocumentProduct(tx),
+        subsequent_return_items: (subsequentReturnItems ?? []).flatMap((item) =>
+          item.returns
+            ? [
+                {
+                  id: item.id,
+                  return_id: item.return_id,
+                  quantity: item.quantity,
+                  return_type: item.returns.type,
+                  date: item.returns.date,
+                },
+              ]
+            : [],
+        ),
+      })),
   };
   const mappedOriginSale = originSale
     ? {
@@ -149,6 +184,35 @@ export const returnsService = {
     }
 
     return (await readAllPages(query.order("id"))).map(mapReturnRecord);
+  },
+
+  getReturnableDeliveries: async (
+    businessId: string,
+    origin: ReturnDeliveryOrigin,
+    signal?: AbortSignal,
+  ): Promise<ReturnableDelivery[]> => {
+    let query = supabase
+      .schema("api")
+      .from("returnable_deliveries")
+      .select(RETURNABLE_DELIVERY_COLUMNS)
+      .eq("business_id", businessId)
+      .order("line_number", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+
+    if (origin.kind === "sale") {
+      query = query.eq("sale_id", origin.saleId);
+    } else if (origin.kind === "exchange") {
+      query = query.eq("return_id", origin.returnId);
+    } else {
+      query = query.eq("id", origin.transactionId);
+    }
+
+    if (signal) query = query.abortSignal(signal);
+
+    const { data, error } = await query.overrideTypes<ReturnableDelivery[], { merge: false }>();
+    if (error) throw toServiceError(error);
+    return data ?? [];
   },
 
   confirmStandaloneRefund: async (

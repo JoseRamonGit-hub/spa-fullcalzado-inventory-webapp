@@ -116,8 +116,63 @@ type DocumentLine<Row> = Omit<Row, "product_code" | "product_description"> & {
   products: DocumentProduct;
 };
 
-export type ReturnItemWithProduct = DocumentLine<ReturnItem>;
-export type ReturnTransactionWithProduct = DocumentLine<Transaction>;
+export type DeliveryKind = "sale" | "exchange" | "legacy_sale";
+
+export type ReturnDeliveryOrigin =
+  | { kind: "sale"; saleId: string; date: string }
+  | { kind: "legacy_sale"; transactionId: string; date: string }
+  | { kind: "exchange"; returnId: string; date: string };
+
+export type ReturnableDelivery = {
+  id: string;
+  business_id: string;
+  delivery_kind: DeliveryKind;
+  sale_id: string | null;
+  return_id: string | null;
+  line_number: number | null;
+  product_id: string;
+  product_code: string;
+  product_description: string;
+  is_current_product_reference: boolean;
+  delivered_quantity: number;
+  returned_quantity: number;
+  available_quantity: number;
+  price_usd: number;
+  price_ves: number;
+  total_usd: number;
+  total_ves: number;
+  exchange_rate: number;
+  user_id: string;
+  date: string;
+  time: string;
+  created_at: string | null;
+};
+
+export type ReturnItemOriginTransaction = {
+  id: string;
+  sale_id: string | null;
+  return_id: string | null;
+  date: string;
+  quantity: number;
+  price_usd: number;
+  product_code: string | null;
+  product_description: string | null;
+};
+
+export type ReturnSubsequentReturnLink = {
+  id: string;
+  return_id: string;
+  quantity: number;
+  return_type: Return["type"];
+  date: string;
+};
+
+export type ReturnItemWithProduct = DocumentLine<ReturnItem> & {
+  origin_transaction?: ReturnItemOriginTransaction | null;
+};
+export type ReturnTransactionWithProduct = DocumentLine<Transaction> & {
+  subsequent_return_items?: ReturnSubsequentReturnLink[];
+};
 
 type ReturnCasheaOrder = Pick<
   CasheaOrder,
@@ -165,6 +220,7 @@ export type ReturnLineInput = {
   product_id: string;
   quantity: number;
   price_usd: number;
+  origin_transaction_id?: string;
 };
 
 export type ConfirmStandaloneRefundPayload = {
@@ -184,6 +240,10 @@ export type ReturnReceiptLine = {
   price_ves: number;
   total_usd: number;
   total_ves: number;
+  origin_transaction_id?: string | null;
+  origin_delivery_kind?: DeliveryKind | null;
+  origin_sale_id?: string | null;
+  origin_return_id?: string | null;
 };
 
 export type ReturnReceiptBase = {

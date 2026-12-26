@@ -29,12 +29,26 @@ function buildReturnRequestSignature(
     returnType,
     exchangeRate,
     notes: notes.trim(),
-    returnedItems: returnItems.map((item) => [item.productId, item.quantity, item.priceUsd]),
+    returnedItems: returnItems.map((item) => [
+      item.productId,
+      item.quantity,
+      item.priceUsd,
+      item.originTransactionId ?? null,
+    ]),
     exchangeItems: exchangeItems.map((item) => [item.productId, item.quantity, item.priceUsd]),
   });
 }
 
-function toLineInputs(items: readonly { productId: string; quantity: number; priceUsd: number }[]) {
+function toReturnedLineInputs(items: readonly PendingReturnItem[]) {
+  return items.map((item) => ({
+    product_id: item.productId,
+    quantity: item.quantity,
+    price_usd: item.priceUsd,
+    ...(item.originTransactionId ? { origin_transaction_id: item.originTransactionId } : {}),
+  }));
+}
+
+function toExchangeLineInputs(items: readonly PendingExchangeItem[]) {
   return items.map((item) => ({
     product_id: item.productId,
     quantity: item.quantity,
@@ -92,7 +106,7 @@ export function useSubmitReturn({
       const refundPromise = confirmStandaloneRefundMutation.mutateAsync(
         {
           requestId,
-          returnedItems: toLineInputs(returnItems),
+          returnedItems: toReturnedLineInputs(returnItems),
           exchangeRate: currentExchangeRate,
           notes: trimmedNotes || undefined,
         },
@@ -112,8 +126,8 @@ export function useSubmitReturn({
     const exchangePromise = confirmExchangeMutation.mutateAsync(
       {
         requestId,
-        returnedItems: toLineInputs(returnItems),
-        exchangeItems: toLineInputs(exchangeItems),
+        returnedItems: toReturnedLineInputs(returnItems),
+        exchangeItems: toExchangeLineInputs(exchangeItems),
         exchangeRate: currentExchangeRate,
         notes: trimmedNotes || undefined,
       },

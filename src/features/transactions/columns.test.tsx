@@ -10,8 +10,8 @@ import { describe, expect, it, vi } from "vitest";
 import { DataTable } from "@/components/ui/data-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { SaleRecord } from "@/types";
-import { columns } from "./columns";
-import { toSaleTableRows } from "./sales-display";
+import { columns, type TransactionsTableMeta } from "./columns";
+import { getSaleReturnOrigin, toSaleTableRows } from "./sales-display";
 import { makeSaleFixture } from "./sale-test-fixtures";
 
 vi.unmock("@tanstack/react-router");
@@ -19,7 +19,7 @@ vi.unmock("@tanstack/react-router");
 const activeOrderId = "10000000-0000-4000-8000-000000000001";
 const voidedOrderId = "10000000-0000-4000-8000-000000000002";
 
-async function renderRows(data: SaleRecord[], pageSize = 20) {
+async function renderRows(data: SaleRecord[], pageSize = 20, meta?: TransactionsTableMeta) {
   const sales = toSaleTableRows(data);
   const root = createRootRoute();
   const app = createRoute({ getParentRoute: () => root, id: "_app" });
@@ -33,6 +33,7 @@ async function renderRows(data: SaleRecord[], pageSize = 20) {
         getRowId={(row) => row.id}
         getSubRows={(row) => row.lines}
         pageSize={pageSize}
+        meta={meta}
         scrollAreaLabel="Ventas"
       />
     ),
@@ -318,5 +319,66 @@ describe("columnas de Ventas", () => {
     const surchargeSubRow = screen.getByRole("row", { name: /Recargo comercial/ });
     expect(within(surchargeSubRow).getByText("$1.00")).toBeInTheDocument();
     expect(within(surchargeSubRow).getByText("91,24 Bs.")).toBeInTheDocument();
+  });
+
+  it("permite iniciar una devolución vinculada desde Ventas ordinarias o heredadas pero excluye Órdenes Cashea pendientes o anuladas por devolución", async () => {
+    const onStartReturn = vi.fn();
+    const { rows } = await renderRows(
+      [
+        makeSaleFixture({ id: "sale:sale-ord", sale_id: "sale-ord", date: "2026-11-12", cashea_order: null }),
+        makeSaleFixture({
+          id: "legacy:tx-leg",
+          sale_id: null,
+          source_kind: "legacy",
+          date: "2026-11-12",
+          cashea_order: null,
+          lines: [
+            {
+              id: "tx-leg",
+              product_id: "product-1",
+              quantity: 1,
+              price_usd: 20,
+              price_ves: 1_800,
+              total_usd: 20,
+              total_ves: 1_800,
+              products: { code: "LEG-1", description: "Heredado" },
+            },
+          ],
+        }),
+        makeSaleFixture({
+          id: "sale:sale-cashea",
+          sale_id: "sale-cashea",
+          date: "2026-11-12",
+          cashea_order: { id: activeOrderId, order_number: "6400799", status: "pending", void_reason: null },
+        }),
+        makeSaleFixture({
+          id: "sale:sale-cashea-voided",
+          sale_id: "sale-cashea-voided",
+          date: "2026-11-12",
+          cashea_order: {
+            id: voidedOrderId,
+            order_number: "6400800",
+            status: "voided",
+            void_reason: "customer_return",
+          },
+        }),
+      ],
+      20,
+      {
+        canAttachCasheaOrder: () => false,
+        onAttachCasheaOrder: vi.fn(),
+        getReturnOrigin: getSaleReturnOrigin,
+        onStartReturn,
+      },
+    );
+
+    fireEvent.click(within(rows[0]).getByRole("button", { name: "Devolver o cambiar" }));
+    expect(onStartReturn).toHaveBeenCalledWith({ kind: "sale", saleId: "sale-ord", date: "2026-11-12" });
+
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "Devolver o cambiar" }));
+    expect(onStartReturn).toHaveBeenCalledWith({ kind: "legacy_sale", transactionId: "tx-leg", date: "2026-11-12" });
+
+    expect(within(rows[2]).queryByRole("button", { name: "Devolver o cambiar" })).not.toBeInTheDocument();
+    expect(within(rows[3]).queryByRole("button", { name: "Devolver o cambiar" })).not.toBeInTheDocument();
   });
 });

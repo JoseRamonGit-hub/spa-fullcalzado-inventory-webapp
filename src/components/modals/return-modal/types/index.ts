@@ -1,3 +1,5 @@
+import type { DeliveryKind } from "@/types";
+
 export type PendingReturnItem = {
   tempId: string;
   productId: string;
@@ -8,6 +10,8 @@ export type PendingReturnItem = {
   priceVes: number;
   totalUsd: number;
   totalVes: number;
+  originTransactionId?: string;
+  originDeliveryKind?: DeliveryKind;
 };
 
 export type PendingExchangeItem = {

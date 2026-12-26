@@ -6,12 +6,13 @@ import { SalesSummary } from "./components/sales-summary";
 import { Route } from "@/routes/_app/transactions";
 import { useNavigate } from "@tanstack/react-router";
 import { useDialogTarget } from "@/hooks/use-dialog-target";
+import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { useCan } from "@/features/auth";
 import { AttachCasheaOrderDialog } from "@/features/cashea";
 import type { CalendarDateRange } from "@/types";
 import { formatDateForBackend, getSingleCalendarDate } from "@/utils/formatters";
 import type { TransactionsTableMeta } from "./columns";
-import { canAttachCasheaOrder, toSaleTableRows } from "./sales-display";
+import { canAttachCasheaOrder, getSaleReturnOrigin, toSaleTableRows } from "./sales-display";
 
 export function TransactionsPage() {
   const { from, to, saleId } = Route.useSearch();
@@ -46,6 +47,7 @@ export function TransactionsPage() {
 
   const canOperate = useCan("operations.use");
   const canAttachPast = useCan("cashea.attach_past");
+  const openReturnModalWithOrigin = useModalStore((state) => state.openReturnModalWithOrigin);
   const attachDialog = useDialogTarget<string>();
   const attachSale = attachDialog.target
     ? (sales ?? []).find((sale) => sale.sale_id === attachDialog.target)
@@ -54,6 +56,8 @@ export function TransactionsPage() {
   const tableMeta: TransactionsTableMeta = {
     canAttachCasheaOrder: (sale) => canOperate && canAttachCasheaOrder(sale, { canAttachPast, today }),
     onAttachCasheaOrder: attachDialog.open,
+    getReturnOrigin: (sale) => (canOperate ? getSaleReturnOrigin(sale) : null),
+    onStartReturn: openReturnModalWithOrigin,
   };
 
   return (

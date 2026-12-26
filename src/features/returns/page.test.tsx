@@ -9,7 +9,9 @@ import {
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
+import { useModalStore } from "@/components/modals/store/use-modal-store";
 import { CasheaPage } from "@/features/cashea/page";
 import { TransactionsPage } from "@/features/transactions/page";
 import { Route as CasheaRoute } from "@/routes/_app/receivables/cashea";
@@ -129,6 +131,7 @@ const record: Omit<ReturnWithRelations, "replacement_sale"> = {
       business_id: BUSINESS_ID,
       return_id: "return-1",
       product_id: "product-1",
+      origin_transaction_id: null,
       quantity: 2,
       price_usd: 22.5,
       price_ves: 2250,
@@ -280,4 +283,204 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci�
   expect(router.state.location.search).toEqual({ from: DATE, to: DATE, saleId: SALE_ID });
   expect(await screen.findByText("FC-02")).toBeVisible();
   expect(transactionsService.getAll).toHaveBeenCalledWith(BUSINESS_ID, { from: DATE, to: DATE, saleId: SALE_ID });
+});
+
+it("muestra la procedencia y precio de Cambios sucesivos, permite iniciar devolución desde entregas disponibles y omite procedencia en devoluciones independientes", async () => {
+  useAuthStore.setState({
+    user: {
+      id: "user-1",
+      email: "maria@tienda.com",
+      fullname: "María",
+      role: "admin",
+      is_active: true,
+      created_at: null,
+      updated_at: null,
+      default_business_id: BUSINESS_ID,
+      businessIds: [BUSINESS_ID],
+      permissions: ["operations.use", "returns.refund"],
+    },
+  });
+  useBusinessStore.setState({ userId: "user-1", activeBusinessId: BUSINESS_ID });
+  fetchReturns.mockImplementation(async () =>
+    Response.json([
+      {
+        id: "exchange-2",
+        business_id: BUSINESS_ID,
+        user_id: "user-1",
+        type: "exchange",
+        credit_usd: 45,
+        credit_ves: 4105.55,
+        difference_usd: 15,
+        difference_ves: 1368.52,
+        exchange_rate: 91.2345,
+        date: DATE,
+        time: "11:00:00",
+        created_at: `${DATE}T15:00:00Z`,
+        notes: "Cambio B por C",
+        users: { fullname: "María" },
+        origin_sale_id: null,
+        origin_cashea_order_id: null,
+        replacement_sale_id: null,
+        origin_sale: null,
+        origin_cashea_order: null,
+        replacement_sale: null,
+        return_items: [
+          {
+            id: "ri-b",
+            business_id: BUSINESS_ID,
+            return_id: "exchange-2",
+            product_id: "product-b",
+            origin_transaction_id: "tx-b",
+            quantity: 1,
+            price_usd: 45,
+            price_ves: 4105.55,
+            product_code: "LIN-B",
+            product_description: "Zapato B original",
+            products: { code: "LIN-B-EDIT", description: "Zapato B editado" },
+            origin_transaction: {
+              id: "tx-b",
+              sale_id: null,
+              return_id: "exchange-1",
+              date: DATE,
+              quantity: 1,
+              price_usd: 45,
+              product_code: "LIN-B",
+              product_description: "Zapato B original",
+            },
+          },
+        ],
+        transactions: [
+          {
+            id: "tx-c",
+            business_id: BUSINESS_ID,
+            return_id: "exchange-2",
+            sale_id: null,
+            line_number: 1,
+            product_id: "product-c",
+            quantity: 2,
+            price_usd: 60,
+            price_ves: 5474.07,
+            total_usd: 120,
+            total_ves: 10948.14,
+            exchange_rate: 91.2345,
+            user_id: "user-1",
+            date: DATE,
+            time: "11:00:00",
+            created_at: `${DATE}T15:00:00Z`,
+            product_code: "LIN-C",
+            product_description: "Zapato C original",
+            products: { code: "LIN-C-EDIT", description: "Zapato C editado" },
+            subsequent_return_items: [
+              {
+                id: "ri-c-1",
+                return_id: "refund-3",
+                quantity: 1,
+                returns: { type: "refund", date: DATE },
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: "standalone-1",
+        business_id: BUSINESS_ID,
+        user_id: "user-1",
+        type: "refund",
+        credit_usd: 30,
+        credit_ves: 2737.04,
+        difference_usd: -30,
+        difference_ves: -2737.04,
+        exchange_rate: 91.2345,
+        date: DATE,
+        time: "12:00:00",
+        created_at: `${DATE}T16:00:00Z`,
+        notes: "Independiente",
+        users: { fullname: "María" },
+        origin_sale_id: null,
+        origin_cashea_order_id: null,
+        replacement_sale_id: null,
+        origin_sale: null,
+        origin_cashea_order: null,
+        replacement_sale: null,
+        return_items: [
+          {
+            id: "ri-standalone",
+            business_id: BUSINESS_ID,
+            return_id: "standalone-1",
+            product_id: "product-a",
+            origin_transaction_id: null,
+            quantity: 1,
+            price_usd: 30,
+            price_ves: 2737.04,
+            product_code: "LIN-A",
+            product_description: "Zapato A",
+            products: { code: "LIN-A", description: "Zapato A" },
+            origin_transaction: null,
+          },
+        ],
+        transactions: [],
+      },
+    ]),
+  );
+
+  const root = createRootRoute();
+  const app = createRoute({ getParentRoute: () => root, id: "_app" });
+  const returns = createRoute({
+    getParentRoute: () => app,
+    path: "/returns",
+    validateSearch: ReturnsRoute.options.validateSearch,
+    component: ReturnsPage,
+  });
+  const transactions = createRoute({
+    getParentRoute: () => app,
+    path: "/transactions",
+    validateSearch: TransactionsRoute.options.validateSearch,
+    component: TransactionsPage,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([app.addChildren([returns, transactions])]),
+    history: createMemoryHistory({ initialEntries: [`/returns?from=${DATE}&to=${DATE}`] }),
+  });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await router.load();
+  const client = queryClient;
+  await act(async () => {
+    render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+  });
+
+  const exchangeRow = await screen.findByRole("row", { name: /Expandir detalles de Cambio/ });
+  fireEvent.click(exchangeRow);
+
+  const detail = screen.getByRole("region", { name: "Movimientos y resumen de la devolución" });
+  expect(within(detail).getByText("LIN-B")).toBeVisible();
+  expect(within(detail).getByText("$45.00 c/u")).toBeVisible();
+  expect(within(detail).getByRole("link", { name: /Desde Cambio/ })).toHaveAttribute(
+    "href",
+    `/returns?from=${DATE}&to=${DATE}&returnId=exchange-1`,
+  );
+  expect(within(detail).getByRole("link", { name: "Devuelto en Devolución" })).toHaveAttribute(
+    "href",
+    `/returns?from=${DATE}&to=${DATE}&returnId=refund-3`,
+  );
+  expect(screen.getByRole("link", { name: "Cambio de origen" })).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Devolver o cambiar entrega" }));
+  expect(useModalStore.getState().isReturnModalOpen).toBe(true);
+  expect(useModalStore.getState().returnModalOrigin).toEqual({
+    kind: "exchange",
+    returnId: "exchange-2",
+    date: DATE,
+  });
+
+  fireEvent.click(exchangeRow);
+  const standaloneRow = screen.getByRole("row", { name: /Expandir detalles de Devolución/ });
+  fireEvent.click(standaloneRow);
+  expect(screen.queryByRole("link", { name: /Desde / })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Devolver o cambiar entrega" })).not.toBeInTheDocument();
 });

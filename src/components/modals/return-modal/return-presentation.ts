@@ -1,5 +1,15 @@
 import type { ConfirmationAmountRow } from "@/components/modals/shared/confirmation-amounts";
-import type { ReturnSummary } from "./types";
+import { deliveryKindLabels } from "@/features/returns";
+import { formatCurrencyUSD } from "@/utils/formatters";
+import type { PendingReturnItem, ReturnSummary } from "./types";
+
+export function formatPendingReturnOrigin(
+  item: Pick<PendingReturnItem, "originDeliveryKind" | "priceUsd">,
+): string | undefined {
+  return item.originDeliveryKind
+    ? `Origen: ${deliveryKindLabels[item.originDeliveryKind]} · ${formatCurrencyUSD(item.priceUsd)} c/u`
+    : undefined;
+}
 
 export type ReturnPresentation = {
   isExchange: boolean;

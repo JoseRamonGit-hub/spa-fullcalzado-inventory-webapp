@@ -1,4 +1,4 @@
-import type { ReturnWithRelations } from "@/types";
+import type { DeliveryKind, ReturnItemOriginTransaction, ReturnWithRelations } from "@/types";
 import {
   type CashActionLabel,
   getCasheaCashActions,
@@ -11,6 +11,55 @@ export const returnTypeLabels = {
   exchange: { singular: "Cambio", plural: "Cambios" },
   refund: { singular: "Devolución", plural: "Devoluciones" },
 } satisfies Record<ReturnWithRelations["type"], { singular: string; plural: string }>;
+
+export const deliveryKindLabels = {
+  sale: "Venta",
+  exchange: "Cambio",
+  legacy_sale: "Venta heredada",
+} satisfies Record<DeliveryKind, string>;
+
+export function getOriginDeliveryKind(
+  origin: Pick<ReturnItemOriginTransaction, "sale_id" | "return_id">,
+): DeliveryKind {
+  if (origin.sale_id) return "sale";
+  if (origin.return_id) return "exchange";
+  return "legacy_sale";
+}
+
+export function getReturnLinkedOrigins(record: Pick<ReturnWithRelations, "origin_sale" | "return_items">) {
+  const sales = new Map<string, { id: string; date: string }>();
+  const exchanges = new Map<string, { id: string; date: string }>();
+
+  if (record.origin_sale) {
+    sales.set(record.origin_sale.id, { id: record.origin_sale.id, date: record.origin_sale.date });
+  }
+
+  for (const item of record.return_items) {
+    const origin = item.origin_transaction;
+    if (!origin) continue;
+    if (origin.sale_id && !sales.has(origin.sale_id)) {
+      sales.set(origin.sale_id, { id: origin.sale_id, date: origin.date });
+    }
+    if (origin.return_id && !exchanges.has(origin.return_id)) {
+      exchanges.set(origin.return_id, { id: origin.return_id, date: origin.date });
+    }
+  }
+
+  return {
+    sales: [...sales.values()],
+    exchanges: [...exchanges.values()],
+  };
+}
+
+export function hasReturnableExchangeDeliveries(
+  record: Pick<ReturnWithRelations, "replacement_sale" | "transactions">,
+) {
+  if (record.replacement_sale) return false;
+  return record.transactions.some((tx) => {
+    const returnedUnits = (tx.subsequent_return_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
+    return tx.quantity > returnedUnits;
+  });
+}
 
 type ReturnOutcomeSource = Pick<
   ReturnWithRelations,

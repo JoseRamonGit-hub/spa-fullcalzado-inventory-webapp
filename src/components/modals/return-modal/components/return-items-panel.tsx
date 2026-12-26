@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrencyUSD } from "@/utils/formatters";
 import { sumCurrencyTotals } from "@/components/modals/shared/currency-totals";
 import type { PendingReturnItem, PendingExchangeItem } from "../types";
+import { formatPendingReturnOrigin } from "../return-presentation";
 import { ReturnMovementBadge } from "@/features/returns";
 
 type ReturnItemsPanelProps = {
@@ -18,20 +19,24 @@ type ReturnItemsPanelProps = {
 type ItemRowProps = {
   code: string;
   description: string;
+  originNote?: string;
   quantity: number;
   totalUsd: number;
   striped: boolean;
   onRemove: () => void;
 };
 
-function ItemRow({ code, description, quantity, totalUsd, striped, onRemove }: ItemRowProps) {
+function ItemRow({ code, description, originNote, quantity, totalUsd, striped, onRemove }: ItemRowProps) {
   return (
     <TableRow className={cn("bg-card hover:bg-muted/30", striped && "bg-table-stripe")}>
       <TableCell>
-        <span className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-          <span className="product-code shrink-0 uppercase">{code}</span>
-          <OverflowTooltip className="text-muted-foreground max-w-64">{description}</OverflowTooltip>
-        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+            <span className="product-code shrink-0 uppercase">{code}</span>
+            <OverflowTooltip className="text-muted-foreground max-w-64">{description}</OverflowTooltip>
+          </span>
+          {originNote && <span className="text-muted-foreground text-[11px]">{originNote}</span>}
+        </div>
       </TableCell>
       <TableCell className="tabular-value text-right font-medium">{quantity}</TableCell>
       <TableCell className="data-value text-right font-semibold">{formatCurrencyUSD(totalUsd)}</TableCell>
@@ -112,6 +117,7 @@ export function ReturnItemsPanel({
                   key={item.tempId}
                   code={item.code}
                   description={item.description}
+                  originNote={formatPendingReturnOrigin(item)}
                   quantity={item.quantity}
                   totalUsd={item.totalUsd}
                   striped={index % 2 === 1}

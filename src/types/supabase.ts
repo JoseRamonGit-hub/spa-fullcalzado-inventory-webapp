@@ -134,6 +134,106 @@ export type Database = {
           },
         ];
       };
+      return_lines: {
+        Row: {
+          business_id: string | null;
+          id: string | null;
+          is_current_product_reference: boolean | null;
+          origin_created_at: string | null;
+          origin_date: string | null;
+          origin_delivered_quantity: number | null;
+          origin_delivery_kind: string | null;
+          origin_line_number: number | null;
+          origin_price_usd: number | null;
+          origin_product_code: string | null;
+          origin_product_description: string | null;
+          origin_return_id: string | null;
+          origin_sale_id: string | null;
+          origin_transaction_id: string | null;
+          price_usd: number | null;
+          price_ves: number | null;
+          product_code: string | null;
+          product_description: string | null;
+          product_id: string | null;
+          quantity: number | null;
+          return_created_at: string | null;
+          return_date: string | null;
+          return_id: string | null;
+          return_type: Database["public"]["Enums"]["return_types"] | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "return_items_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "return_items_business_origin_transaction_product_fkey";
+            columns: ["business_id", "origin_transaction_id", "product_id"];
+            isOneToOne: false;
+            referencedRelation: "returnable_deliveries";
+            referencedColumns: ["business_id", "id", "product_id"];
+          },
+          {
+            foreignKeyName: "return_items_business_origin_transaction_product_fkey";
+            columns: ["business_id", "origin_transaction_id", "product_id"];
+            isOneToOne: false;
+            referencedRelation: "sale_lines";
+            referencedColumns: ["business_id", "id", "product_id"];
+          },
+          {
+            foreignKeyName: "return_items_business_product_fkey";
+            columns: ["business_id", "product_id"];
+            isOneToOne: false;
+            referencedRelation: "entry_products";
+            referencedColumns: ["business_id", "id"];
+          },
+        ];
+      };
+      returnable_deliveries: {
+        Row: {
+          available_quantity: number | null;
+          business_id: string | null;
+          created_at: string | null;
+          date: string | null;
+          delivered_quantity: number | null;
+          delivery_kind: string | null;
+          exchange_rate: number | null;
+          id: string | null;
+          is_current_product_reference: boolean | null;
+          line_number: number | null;
+          price_usd: number | null;
+          price_ves: number | null;
+          product_code: string | null;
+          product_description: string | null;
+          product_id: string | null;
+          return_id: string | null;
+          returned_quantity: number | null;
+          sale_id: string | null;
+          time: string | null;
+          total_usd: number | null;
+          total_ves: number | null;
+          user_id: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "transactions_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "transactions_business_product_fkey";
+            columns: ["business_id", "product_id"];
+            isOneToOne: false;
+            referencedRelation: "entry_products";
+            referencedColumns: ["business_id", "id"];
+          },
+        ];
+      };
       sale_lines: {
         Row: {
           business_id: string | null;
@@ -1277,6 +1377,7 @@ export type Database = {
         Row: {
           business_id: string;
           id: string;
+          origin_transaction_id: string | null;
           price_usd: number;
           price_ves: number;
           product_code: string | null;
@@ -1288,6 +1389,7 @@ export type Database = {
         Insert: {
           business_id: string;
           id?: string;
+          origin_transaction_id?: string | null;
           price_usd: number;
           price_ves: number;
           product_code?: string | null;
@@ -1299,6 +1401,7 @@ export type Database = {
         Update: {
           business_id?: string;
           id?: string;
+          origin_transaction_id?: string | null;
           price_usd?: number;
           price_ves?: number;
           product_code?: string | null;
@@ -1314,6 +1417,13 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "businesses";
             referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "return_items_business_origin_transaction_product_fkey";
+            columns: ["business_id", "origin_transaction_id", "product_id"];
+            isOneToOne: false;
+            referencedRelation: "transactions";
+            referencedColumns: ["business_id", "id", "product_id"];
           },
           {
             foreignKeyName: "return_items_business_product_fkey";

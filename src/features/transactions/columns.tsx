@@ -1,6 +1,7 @@
 import type { DataTableFeatures } from "@/types/table";
 import { createColumnHelper, type Row } from "@tanstack/react-table";
-import type { SaleLinkedReturn } from "@/types";
+import type { ReturnDeliveryOrigin, SaleLinkedReturn } from "@/types";
+import { preloadReturnModal } from "@/components/modals/preload";
 import { Badge } from "@/components/ui/badge";
 import { DataTableColumnHeader } from "@/components/ui/data-table-column-header";
 import { narrowActionsColumn } from "@/components/ui/data-table-actions-column";
@@ -27,6 +28,8 @@ export function saleRowClassName(row: Row<DataTableFeatures, SaleTableRow>) {
 export type TransactionsTableMeta = {
   canAttachCasheaOrder: (sale: SaleTableRow) => boolean;
   onAttachCasheaOrder: (saleId: string) => void;
+  getReturnOrigin?: (sale: SaleTableRow) => ReturnDeliveryOrigin | null;
+  onStartReturn?: (origin: ReturnDeliveryOrigin) => void;
 };
 
 export const columns = columnHelper.columns([
@@ -176,12 +179,24 @@ export const columns = columnHelper.columns([
         </OverflowTooltip>
       ),
   }),
-  narrowActionsColumn<SaleTableRow, TransactionsTableMeta>((sale, meta, row) => {
-    const { sale_id: saleId } = sale;
-    if (row.depth || !saleId || !meta.canAttachCasheaOrder(sale)) return null;
+  {
+    ...narrowActionsColumn<SaleTableRow, TransactionsTableMeta>((sale, meta, row) => {
+      if (row.depth) return null;
+      const { sale_id: saleId } = sale;
+      const showAttach = Boolean(saleId && meta.canAttachCasheaOrder(sale));
+      const { onStartReturn } = meta;
+      const returnOrigin = onStartReturn ? (meta.getReturnOrigin?.(sale) ?? null) : null;
+      if (!showAttach && !returnOrigin) return null;
 
-    return <AttachCasheaOrderButton onClick={() => meta.onAttachCasheaOrder(saleId)} />;
-  }),
+      return (
+        <div className="flex items-center justify-end gap-0.5">
+          {returnOrigin && onStartReturn && <StartReturnButton onClick={() => onStartReturn(returnOrigin)} />}
+          {showAttach && saleId && <AttachCasheaOrderButton onClick={() => meta.onAttachCasheaOrder(saleId)} />}
+        </div>
+      );
+    }),
+    meta: { className: "w-16" },
+  },
 ]);
 
 function LinkedReturnBadge({ linkedReturn }: { linkedReturn: SaleLinkedReturn }) {
@@ -212,6 +227,27 @@ function LinkedReturnBadge({ linkedReturn }: { linkedReturn: SaleLinkedReturn })
         {label}
       </button>
     </Badge>
+  );
+}
+
+function StartReturnButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className="text-muted-foreground hover:text-foreground"
+      onMouseEnter={() => void preloadReturnModal()}
+      onFocus={() => void preloadReturnModal()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      aria-label="Devolver o cambiar"
+      title="Devolver o cambiar"
+    >
+      <IterationCcw className="size-3.5" aria-hidden="true" />
+    </Button>
   );
 }
 

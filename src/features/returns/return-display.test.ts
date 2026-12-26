@@ -46,6 +46,7 @@ function makeReturn(overrides: Partial<ReturnWithRelations> = {}): ReturnWithRel
         business_id: "business-1",
         return_id: "return-1",
         product_id: "product-1",
+        origin_transaction_id: null,
         quantity: 2,
         price_usd: 10,
         price_ves: 900,

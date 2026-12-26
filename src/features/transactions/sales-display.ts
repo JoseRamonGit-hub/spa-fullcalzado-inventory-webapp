@@ -1,9 +1,17 @@
-import type { DocumentProduct, SaleLine, SaleLinkedCasheaOrder, SaleLinkedReturn, SaleRecord } from "@/types";
+import type {
+  DocumentProduct,
+  ReturnDeliveryOrigin,
+  SaleLine,
+  SaleLinkedCasheaOrder,
+  SaleLinkedReturn,
+  SaleRecord,
+} from "@/types";
 import { fromCents, toCents } from "@/utils/money";
 
 export type SaleTableRow = {
   id: string;
   sale_id: string | null;
+  legacy_transaction_id?: string | null;
   date: string;
   created_at: string | null;
   products: DocumentProduct;
@@ -52,6 +60,7 @@ export function toSaleTableRows(sales: readonly SaleRecord[]): SaleTableRow[] {
       return {
         id: sale.id,
         sale_id: sale.sale_id,
+        legacy_transaction_id: sale.sale_id === null ? line.id : null,
         date: sale.date,
         created_at: sale.created_at,
         products: line.products,
@@ -141,4 +150,20 @@ export function canAttachCasheaOrder(
 ) {
   if (sale.sale_id === null || sale.cashea_order !== null) return false;
   return canAttachPast || sale.date === today;
+}
+
+export function getSaleReturnOrigin(
+  sale: Pick<SaleTableRow, "sale_id" | "legacy_transaction_id" | "date" | "cashea_order">,
+): ReturnDeliveryOrigin | null {
+  if (
+    sale.cashea_order?.status === "pending" ||
+    (sale.cashea_order?.status === "voided" && sale.cashea_order.void_reason === "customer_return")
+  ) {
+    return null;
+  }
+  if (sale.sale_id) return { kind: "sale", saleId: sale.sale_id, date: sale.date };
+  if (sale.legacy_transaction_id) {
+    return { kind: "legacy_sale", transactionId: sale.legacy_transaction_id, date: sale.date };
+  }
+  return null;
 }
