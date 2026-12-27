@@ -211,6 +211,7 @@ export function summarizePendingCasheaOrders(
     paid_today_usd: totals.paidTodayUsd,
     financed_usd: totals.financedUsd,
     initial_coupon_usd: totals.initialCouponUsd,
+    receivable_usd: fromCents(toCents(totals.financedUsd) + toCents(totals.initialCouponUsd)),
     service_fee_usd: totals.serviceFeeUsd,
     iva_usd: totals.ivaUsd,
     islr_usd: totals.islrUsd,

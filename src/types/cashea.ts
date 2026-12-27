@@ -9,6 +9,7 @@ export type CasheaDepositAudit = Partial<
 };
 
 export type CasheaOrder = Tables<"cashea_orders"> & {
+  receivable_usd?: number;
   deposit?:
     | (CasheaDepositAudit & {
         orders?: { count: number }[];
@@ -39,10 +40,10 @@ export type CasheaOrderStatus = Database["public"]["Enums"]["cashea_order_status
 export type CasheaStatusFilter = CasheaOrderStatus | "all";
 export type CasheaOrderStatusCounts = Record<CasheaStatusFilter, number>;
 export type CasheaVoidReason = Database["public"]["Enums"]["cashea_void_reason"];
-export type CasheaCollectionStatus = Database["public"]["Functions"]["get_cashea_collection_status"]["Returns"][number];
+export type CasheaCollectionStatus = Database["api"]["Functions"]["get_cashea_collection_status"]["Returns"][number];
 
 export type CasheaReceivableSummary = Omit<
-  Database["public"]["Functions"]["get_cashea_receivable_summary"]["Returns"][number],
+  Database["api"]["Functions"]["get_cashea_receivable_summary"]["Returns"][number],
   "oldest_sale_date"
 > & {
   oldest_sale_date: string | null;

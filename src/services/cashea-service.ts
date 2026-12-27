@@ -1,7 +1,13 @@
 import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./read-all-pages";
-import { nextCalendarDate, normalizeCalendarDateRange, TIMEZONE_CCS } from "@/utils/formatters";
+import {
+  toCasheaOrder,
+  toReportOriginDeposit,
+  type ApiCashCloseOrderRow,
+  type ApiOrderDetailRow,
+} from "./cashea-api-mappers";
+import { normalizeCalendarDateRange } from "@/utils/formatters";
 import { fromCents, toCents } from "@/utils/money";
 import type {
   CalendarDateRange,
@@ -30,16 +36,8 @@ import type {
 import type { Json } from "@/types/supabase";
 
 const REPORT_ORIGIN = "report_business_id, report_business:businesses!cashea_deposits_report_business_id_fkey(name)";
-const DEPOSIT_AUDIT =
-  "original_net_usd,expected_net_usd,report_adjustments,adjustment_note,operator:users!cashea_deposits_created_by_fkey(fullname)";
-const ORDER_WITH_REPORT = `*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(${REPORT_ORIGIN})` as const;
-
-const DEFAULT_CASHEA_SETTINGS: CasheaSettings = {
-  serviceFeePct: 4,
-  advanceFeePct: 4,
-  ivaPct: 16,
-  islrPct: 2,
-};
+const API_ORDER_COLUMNS =
+  "id, business_id, sale_id, sale_date, exchange_rate, order_number, invoice_number, total_usd, paid_today_usd, financed_usd, coupon_usd, initial_coupon_usd, receivable_usd, service_fee_pct, advance_fee_pct, iva_pct, islr_pct, advance_discount_usd, expected_net_usd, status, deposit_id, collected_at, voided_at, voided_by, void_reason, void_note, created_by, created_at, attached_at, void_exchange_rate, report_business_id, report_business_name" as const;
 
 type FilterableOrdersQuery<TQuery> = {
   eq: (column: "business_id" | "status", value: string) => TQuery;
@@ -61,7 +59,7 @@ function filterOrders<TQuery extends FilterableOrdersQuery<TQuery>>(
 
 async function countOrders(businessId: string, filter: CasheaOrdersFilter, signal?: AbortSignal): Promise<number> {
   let query = filterOrders(
-    supabase.from("cashea_orders").select("id", { count: "exact", head: true }),
+    supabase.schema("api").from("cashea_orders").select("id", { count: "exact", head: true }),
     businessId,
     filter,
   );
@@ -76,34 +74,27 @@ async function countOrders(businessId: string, filter: CasheaOrdersFilter, signa
 export const casheaService = {
   getOrder: async (businessId: string, orderId: string, signal?: AbortSignal): Promise<CasheaOrderDetail | null> => {
     let query = supabase
-      .from("cashea_orders")
-      .select(
-        `*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(${REPORT_ORIGIN},${DEPOSIT_AUDIT}),
-        adjustments:cashea_order_adjustments(id, created_at, note),
-        depositReversals:cashea_order_deposit_reversals(
-          deposit_id, collected_at, deposit:cashea_deposits(reverted_at, revert_note,${DEPOSIT_AUDIT})
-        )`,
-      )
-      .eq("business_id", businessId)
-      .eq("id", orderId);
+      .schema("api")
+      .rpc("get_cashea_order_detail", { p_business_id: businessId, p_order_id: orderId });
     if (signal) query = query.abortSignal(signal);
 
-    const { data, error } = await query.maybeSingle();
+    const { data, error } = await query.maybeSingle().overrideTypes<ApiOrderDetailRow, { merge: false }>();
 
     if (error) throw toServiceError(error);
     if (!data) return null;
-    const { adjustments, depositReversals, ...order } = data;
+    const { adjustments, deposit_reversals: depositReversals, ...order } = data;
     return { ...order, activity: { adjustments, depositReversals } };
   },
 
   getOrders: async (businessId: string, filter: CasheaOrdersFilter, signal?: AbortSignal): Promise<CasheaOrder[]> => {
-    let query = filterOrders(supabase.from("cashea_orders").select(ORDER_WITH_REPORT), businessId, filter)
+    let query = filterOrders(supabase.schema("api").from("cashea_orders").select(API_ORDER_COLUMNS), businessId, filter)
       .order("sale_date", { ascending: false })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
     if (signal) query = query.abortSignal(signal);
 
-    return readAllPages(query);
+    const rows = await readAllPages(query);
+    return rows.map(toCasheaOrder);
   },
 
   getOrdersForReconciliation: async (
@@ -176,37 +167,25 @@ export const casheaService = {
     closedAt?: string,
     signal?: AbortSignal,
   ): Promise<CasheaCashCloseOrder[]> => {
-    const dayStart = JSON.stringify(`${date} 00:00:00 ${TIMEZONE_CCS}`);
-    const dayEnd = JSON.stringify(`${nextCalendarDate(date)} 00:00:00 ${TIMEZONE_CCS}`);
-    const cutoff = closedAt ? JSON.stringify(closedAt) : undefined;
-    const saleStatuses = ["status.neq.voided", "void_reason.eq.customer_return"];
-    if (cutoff) saleStatuses.push(`voided_at.gt.${cutoff}`);
-
-    const sales = `and(sale_date.eq.${JSON.stringify(date)},or(${saleStatuses.join(",")}))`;
-    const reversals = [
-      `sale_date.lt.${JSON.stringify(date)}`,
-      "status.eq.voided",
-      "void_reason.eq.customer_return",
-      `voided_at.gte.${dayStart}`,
-      `voided_at.lt.${dayEnd}`,
-    ];
-    if (cutoff) reversals.push(`voided_at.lte.${cutoff}`);
-
     let query = supabase
-      .from("cashea_orders")
-      .select(
-        `${ORDER_WITH_REPORT}, sale:sales!cashea_orders_business_sale_fkey(transactions!transactions_business_sale_fkey(quantity, total_usd, total_ves))`,
-      )
-      .eq("business_id", businessId)
-      .or(`${sales},and(${reversals.join(",")})`)
+      .schema("api")
+      .rpc("get_cashea_orders_for_cash_close", {
+        p_business_id: businessId,
+        p_date: date,
+        p_closed_at: closedAt ?? undefined,
+      })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
-    if (closedAt && cutoff) {
-      query = query.lte("created_at", closedAt).or(`attached_at.is.null,attached_at.lte.${cutoff}`);
-    }
     if (signal) query = query.abortSignal(signal);
 
-    return readAllPages(query);
+    const rows = await readAllPages({
+      range: (from, to) => query.range(from, to).overrideTypes<ApiCashCloseOrderRow[], { merge: false }>(),
+    });
+    return rows.map(({ report_business_id, report_business_name, sale_lines, ...order }) => ({
+      ...order,
+      deposit: toReportOriginDeposit(report_business_id, report_business_name),
+      sale: order.sale_id ? { transactions: sale_lines ?? [] } : null,
+    }));
   },
 
   getOrderCounts: async (
@@ -230,7 +209,7 @@ export const casheaService = {
     signal?: AbortSignal,
   ): Promise<CasheaCollectionStatus[]> => {
     const { from, to } = normalizeCalendarDateRange(range);
-    let query = supabase.rpc("get_cashea_collection_status", {
+    let query = supabase.schema("api").rpc("get_cashea_collection_status", {
       p_business_id: businessId,
       p_from: from,
       p_to: to,
@@ -246,7 +225,7 @@ export const casheaService = {
     signal?: AbortSignal,
   ): Promise<CasheaReceivableSummary> => {
     const { from, to } = normalizeCalendarDateRange(range);
-    let query = supabase.rpc("get_cashea_receivable_summary", {
+    let query = supabase.schema("api").rpc("get_cashea_receivable_summary", {
       p_business_id: businessId,
       p_from: from,
       p_to: to,
@@ -398,21 +377,17 @@ export const casheaService = {
   },
 
   getSettings: async (businessId: string, signal?: AbortSignal): Promise<CasheaSettings> => {
-    let query = supabase
-      .from("app_settings")
-      .select("cashea_service_fee_pct, cashea_advance_fee_pct, cashea_iva_pct, cashea_islr_pct")
-      .eq("business_id", businessId);
+    let query = supabase.schema("api").rpc("get_cashea_settings", { p_business_id: businessId });
     if (signal) query = query.abortSignal(signal);
 
-    const { data, error } = await query.maybeSingle();
+    const { data, error } = await query.single();
 
     if (error) throw toServiceError(error);
-    if (!data) return DEFAULT_CASHEA_SETTINGS;
     return {
-      serviceFeePct: data.cashea_service_fee_pct,
-      advanceFeePct: data.cashea_advance_fee_pct,
-      ivaPct: data.cashea_iva_pct,
-      islrPct: data.cashea_islr_pct,
+      serviceFeePct: data.service_fee_pct,
+      advanceFeePct: data.advance_fee_pct,
+      ivaPct: data.iva_pct,
+      islrPct: data.islr_pct,
     };
   },
 
@@ -420,16 +395,19 @@ export const casheaService = {
     businessId: string,
     { serviceFeePct, advanceFeePct, ivaPct, islrPct, applyToPending }: CasheaSettingsUpdate,
   ): Promise<number> => {
-    const { data, error } = await supabase.rpc("update_cashea_settings", {
-      p_business_id: businessId,
-      p_service_fee_pct: serviceFeePct,
-      p_advance_fee_pct: advanceFeePct,
-      p_iva_pct: ivaPct,
-      p_islr_pct: islrPct,
-      p_apply_to_pending: applyToPending,
-    });
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("update_cashea_settings", {
+        p_business_id: businessId,
+        p_service_fee_pct: serviceFeePct,
+        p_advance_fee_pct: advanceFeePct,
+        p_iva_pct: ivaPct,
+        p_islr_pct: islrPct,
+        p_apply_to_pending: applyToPending,
+      })
+      .single();
 
     if (error) throw toServiceError(error);
-    return data;
+    return data.recalculated_count;
   },
 };

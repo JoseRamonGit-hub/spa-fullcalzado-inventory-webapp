@@ -58,6 +58,135 @@ export type Database = {
         };
         Relationships: [];
       };
+      cashea_commercial_orders: {
+        Row: {
+          attached_at: string | null;
+          business_id: string | null;
+          collected_at: string | null;
+          coupon_usd: number | null;
+          created_at: string | null;
+          exchange_rate: number | null;
+          financed_usd: number | null;
+          id: string | null;
+          initial_coupon_usd: number | null;
+          invoice_number: string | null;
+          order_number: string | null;
+          paid_today_usd: number | null;
+          receivable_usd: number | null;
+          sale_date: string | null;
+          sale_id: string | null;
+          status: Database["public"]["Enums"]["cashea_order_status"] | null;
+          total_usd: number | null;
+          void_exchange_rate: number | null;
+          void_reason: Database["public"]["Enums"]["cashea_void_reason"] | null;
+          voided_at: string | null;
+        };
+        Insert: {
+          attached_at?: string | null;
+          business_id?: string | null;
+          collected_at?: string | null;
+          coupon_usd?: number | null;
+          created_at?: string | null;
+          exchange_rate?: number | null;
+          financed_usd?: number | null;
+          id?: string | null;
+          initial_coupon_usd?: number | null;
+          invoice_number?: string | null;
+          order_number?: string | null;
+          paid_today_usd?: number | null;
+          receivable_usd?: never;
+          sale_date?: string | null;
+          sale_id?: string | null;
+          status?: Database["public"]["Enums"]["cashea_order_status"] | null;
+          total_usd?: number | null;
+          void_exchange_rate?: number | null;
+          void_reason?: Database["public"]["Enums"]["cashea_void_reason"] | null;
+          voided_at?: string | null;
+        };
+        Update: {
+          attached_at?: string | null;
+          business_id?: string | null;
+          collected_at?: string | null;
+          coupon_usd?: number | null;
+          created_at?: string | null;
+          exchange_rate?: number | null;
+          financed_usd?: number | null;
+          id?: string | null;
+          initial_coupon_usd?: number | null;
+          invoice_number?: string | null;
+          order_number?: string | null;
+          paid_today_usd?: number | null;
+          receivable_usd?: never;
+          sale_date?: string | null;
+          sale_id?: string | null;
+          status?: Database["public"]["Enums"]["cashea_order_status"] | null;
+          total_usd?: number | null;
+          void_exchange_rate?: number | null;
+          void_reason?: Database["public"]["Enums"]["cashea_void_reason"] | null;
+          voided_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cashea_orders_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cashea_orders: {
+        Row: {
+          advance_discount_usd: number | null;
+          advance_fee_pct: number | null;
+          attached_at: string | null;
+          business_id: string | null;
+          collected_at: string | null;
+          coupon_usd: number | null;
+          created_at: string | null;
+          created_by: string | null;
+          deposit_id: string | null;
+          exchange_rate: number | null;
+          expected_net_usd: number | null;
+          financed_usd: number | null;
+          id: string | null;
+          initial_coupon_usd: number | null;
+          invoice_number: string | null;
+          islr_pct: number | null;
+          iva_pct: number | null;
+          order_number: string | null;
+          paid_today_usd: number | null;
+          receivable_usd: number | null;
+          report_business_id: string | null;
+          report_business_name: string | null;
+          sale_date: string | null;
+          sale_id: string | null;
+          service_fee_pct: number | null;
+          status: Database["public"]["Enums"]["cashea_order_status"] | null;
+          total_usd: number | null;
+          void_exchange_rate: number | null;
+          void_note: string | null;
+          void_reason: Database["public"]["Enums"]["cashea_void_reason"] | null;
+          voided_at: string | null;
+          voided_by: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cashea_deposits_report_business_id_fkey";
+            columns: ["report_business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cashea_orders_business_id_fkey";
+            columns: ["business_id"];
+            isOneToOne: false;
+            referencedRelation: "accessible_businesses";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       entry_products: {
         Row: {
           active: boolean | null;
@@ -434,6 +563,119 @@ export type Database = {
         };
         Returns: undefined;
       };
+      get_cashea_collection_status: {
+        Args: { p_business_id: string; p_from?: string; p_to?: string };
+        Returns: {
+          collected_count: number;
+          orders_count: number;
+          sale_date: string;
+        }[];
+      };
+      get_cashea_order_detail: {
+        Args: { p_business_id: string; p_order_id: string };
+        Returns: {
+          adjustments: Json;
+          advance_discount_usd: number;
+          advance_fee_pct: number;
+          attached_at: string;
+          business_id: string;
+          collected_at: string;
+          coupon_usd: number;
+          created_at: string;
+          created_by: string;
+          deposit: Json;
+          deposit_id: string;
+          deposit_reversals: Json;
+          exchange_rate: number;
+          expected_net_usd: number;
+          financed_usd: number;
+          id: string;
+          initial_coupon_usd: number;
+          invoice_number: string;
+          islr_pct: number;
+          iva_pct: number;
+          order_number: string;
+          paid_today_usd: number;
+          receivable_usd: number;
+          sale_date: string;
+          sale_id: string;
+          service_fee_pct: number;
+          status: Database["public"]["Enums"]["cashea_order_status"];
+          total_usd: number;
+          void_exchange_rate: number;
+          void_note: string;
+          void_reason: Database["public"]["Enums"]["cashea_void_reason"];
+          voided_at: string;
+          voided_by: string;
+        }[];
+      };
+      get_cashea_orders_for_cash_close: {
+        Args: { p_business_id: string; p_closed_at?: string; p_date: string };
+        Returns: {
+          advance_discount_usd: number;
+          advance_fee_pct: number;
+          attached_at: string;
+          business_id: string;
+          collected_at: string;
+          coupon_usd: number;
+          created_at: string;
+          created_by: string;
+          deposit_id: string;
+          exchange_rate: number;
+          expected_net_usd: number;
+          financed_usd: number;
+          id: string;
+          initial_coupon_usd: number;
+          invoice_number: string;
+          islr_pct: number;
+          iva_pct: number;
+          order_number: string;
+          paid_today_usd: number;
+          receivable_usd: number;
+          report_business_id: string;
+          report_business_name: string;
+          sale_date: string;
+          sale_id: string;
+          sale_lines: Json;
+          service_fee_pct: number;
+          status: Database["public"]["Enums"]["cashea_order_status"];
+          total_usd: number;
+          void_exchange_rate: number;
+          void_note: string;
+          void_reason: Database["public"]["Enums"]["cashea_void_reason"];
+          voided_at: string;
+          voided_by: string;
+        }[];
+      };
+      get_cashea_receivable_summary: {
+        Args: { p_business_id: string; p_from?: string; p_to?: string };
+        Returns: {
+          advance_discount_usd: number;
+          expected_net_usd: number;
+          financed_usd: number;
+          initial_coupon_usd: number;
+          islr_usd: number;
+          iva_usd: number;
+          oldest_sale_date: string;
+          orders_count: number;
+          paid_today_usd: number;
+          receivable_usd: number;
+          service_fee_usd: number;
+          total_usd: number;
+        }[];
+      };
+      get_cashea_settings: {
+        Args: { p_business_id: string };
+        Returns: {
+          advance_fee_pct: number;
+          business_id: string;
+          islr_pct: number;
+          iva_pct: number;
+          service_fee_pct: number;
+          updated_at: string;
+          updated_by: string;
+        }[];
+      };
       get_current_exchange_rate: {
         Args: { p_business_id: string };
         Returns: {
@@ -585,6 +827,26 @@ export type Database = {
       set_product_active: {
         Args: { p_active: boolean; p_business_id: string; p_product_id: string };
         Returns: undefined;
+      };
+      update_cashea_settings: {
+        Args: {
+          p_advance_fee_pct: number;
+          p_apply_to_pending?: boolean;
+          p_business_id: string;
+          p_islr_pct?: number;
+          p_iva_pct?: number;
+          p_service_fee_pct: number;
+        };
+        Returns: {
+          advance_fee_pct: number;
+          business_id: string;
+          islr_pct: number;
+          iva_pct: number;
+          recalculated_count: number;
+          service_fee_pct: number;
+          updated_at: string;
+          updated_by: string;
+        }[];
       };
       update_user: {
         Args: {

@@ -1,81 +1,291 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { supabase } from "@/lib/supabase";
 import { casheaService } from "./cashea-service";
 
-const mockFrom = vi.mocked(supabase.from);
+const request = vi.hoisted(() => vi.fn<typeof fetch>());
 
-function createOrdersChain() {
-  const range = vi.fn().mockResolvedValue({ data: [], error: null });
-  const chain = {
-    select: vi.fn(),
-    eq: vi.fn(),
-    gte: vi.fn(),
-    in: vi.fn(),
-    or: vi.fn(),
-    lte: vi.fn(),
-    order: vi.fn(),
-    range,
+vi.mock("@/lib/supabase", async () => {
+  const { createClient } = await import("@supabase/supabase-js");
+  return {
+    supabase: createClient("https://inventory.test", "test", {
+      global: { fetch: request },
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
   };
-  chain.select.mockReturnValue(chain);
-  chain.eq.mockReturnValue(chain);
-  chain.gte.mockReturnValue(chain);
-  chain.in.mockReturnValue(chain);
-  chain.or.mockReturnValue(chain);
-  chain.lte.mockReturnValue(chain);
-  chain.order.mockReturnValue(chain);
-  return chain;
-}
-
-describe("casheaService.getOrdersForCashClose", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("incluye órdenes del día anuladas por devolución del cliente en un día abierto", async () => {
-    const chain = createOrdersChain();
-    mockFrom.mockReturnValueOnce(chain as never);
-
-    await casheaService.getOrdersForCashClose("business-1", "2026-11-19");
-
-    expect(chain.eq).toHaveBeenCalledWith("business_id", "business-1");
-    expect(chain.or).toHaveBeenCalledTimes(1);
-    expect(chain.or).toHaveBeenCalledWith(
-      [
-        'and(sale_date.eq."2026-11-19",or(status.neq.voided,void_reason.eq.customer_return))',
-        'and(sale_date.lt."2026-11-19",status.eq.voided,void_reason.eq.customer_return,voided_at.gte."2026-11-19 00:00:00 America/Caracas",voided_at.lt."2026-11-20 00:00:00 America/Caracas")',
-      ].join(","),
-    );
-    expect(chain.lte).not.toHaveBeenCalled();
-  });
-
-  it("respeta el corte closedAt para órdenes del día (incluyendo devoluciones del mismo día) y anulaciones previas", async () => {
-    const chain = createOrdersChain();
-    mockFrom.mockReturnValueOnce(chain as never);
-    const closedAt = "2026-11-19T22:30:00+00:00";
-
-    await casheaService.getOrdersForCashClose("business-1", "2026-11-19", closedAt);
-
-    expect(chain.or).toHaveBeenNthCalledWith(
-      1,
-      [
-        `and(sale_date.eq."2026-11-19",or(status.neq.voided,void_reason.eq.customer_return,voided_at.gt."${closedAt}"))`,
-        `and(sale_date.lt."2026-11-19",status.eq.voided,void_reason.eq.customer_return,voided_at.gte."2026-11-19 00:00:00 America/Caracas",voided_at.lt."2026-11-20 00:00:00 America/Caracas",voided_at.lte."${closedAt}")`,
-      ].join(","),
-    );
-    expect(chain.lte).toHaveBeenCalledWith("created_at", closedAt);
-    expect(chain.or).toHaveBeenNthCalledWith(2, `attached_at.is.null,attached_at.lte."${closedAt}"`);
-  });
 });
 
-describe("casheaService.getOrdersForReconciliation", () => {
+function getCall(index = 0) {
+  const [input, init] = request.mock.calls[index];
+  const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+  const headers = new Headers(init?.headers);
+  const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+  return { url, headers, method: init?.method ?? "GET", body };
+}
+
+const baseApiOrderRow = {
+  id: "order-1",
+  business_id: "business-1",
+  sale_id: "sale-1",
+  sale_date: "2026-11-25",
+  exchange_rate: 80,
+  order_number: "6400685",
+  invoice_number: "1001",
+  total_usd: 89,
+  paid_today_usd: 31.6,
+  financed_usd: 53.4,
+  coupon_usd: 10,
+  initial_coupon_usd: 4,
+  receivable_usd: 57.4,
+  service_fee_pct: 4,
+  advance_fee_pct: 4,
+  iva_pct: 16,
+  islr_pct: 2,
+  advance_discount_usd: 2.14,
+  expected_net_usd: 51.2,
+  status: "pending" as const,
+  deposit_id: null,
+  collected_at: null,
+  voided_at: null,
+  voided_by: null,
+  void_reason: null,
+  void_note: null,
+  created_by: "user-1",
+  created_at: "2026-11-25T15:00:00Z",
+  attached_at: null,
+  void_exchange_rate: null,
+  report_business_id: null,
+  report_business_name: null,
+};
+
+describe("casheaService (contratos api)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("consulta tanto el número sin prefijo como con prefijo # para no omitir órdenes históricas", async () => {
-    const periodChain = createOrdersChain();
-    const lookupChain = createOrdersChain();
-    mockFrom.mockReturnValueOnce(periodChain as never).mockReturnValueOnce(lookupChain as never);
+  it("consulta api.cashea_orders con filtros, orden estable, paginación completa y mapea origen de reporte", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          ...baseApiOrderRow,
+          status: "collected",
+          deposit_id: "dep-1",
+          collected_at: "2026-11-26T15:00:00Z",
+          report_business_id: "business-2",
+          report_business_name: "Tienda B",
+        },
+      ]),
+    );
+
+    const orders = await casheaService.getOrders("business-1", {
+      status: "collected",
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+
+    const call = getCall(0);
+    expect(call.url.pathname).toBe("/rest/v1/cashea_orders");
+    expect(call.headers.get("accept-profile")).toBe("api");
+    expect(call.url.searchParams.get("business_id")).toBe("eq.business-1");
+    expect(call.url.searchParams.get("status")).toBe("eq.collected");
+    expect(call.url.searchParams.getAll("sale_date")).toEqual(["gte.2026-11-01", "lte.2026-11-30"]);
+    expect(call.url.searchParams.get("order")).toBe("sale_date.desc,created_at.desc,id.desc");
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({
+      id: "order-1",
+      financed_usd: 53.4,
+      initial_coupon_usd: 4,
+      receivable_usd: 57.4,
+      deposit: {
+        report_business_id: "business-2",
+        report_business: { name: "Tienda B" },
+      },
+    });
+  });
+
+  it("cuenta estados en api.cashea_orders respetando los filtros de cada pestaña", async () => {
+    request
+      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-range": "0-0/3" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-range": "0-0/5" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-range": "0-0/2" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-range": "0-0/10" } }));
+
+    const counts = await casheaService.getOrderCounts("business-1", {
+      pending: { status: "pending" },
+      collected: { status: "collected", from: "2026-11-01" },
+      voided: { status: "voided", from: "2026-11-01" },
+      all: { status: null, from: "2026-11-01" },
+    });
+
+    expect(counts).toEqual({ pending: 3, collected: 5, voided: 2, all: 10 });
+    expect(getCall(0).headers.get("accept-profile")).toBe("api");
+    expect(getCall(0).url.pathname).toBe("/rest/v1/cashea_orders");
+    expect(getCall(0).method).toBe("HEAD");
+  });
+
+  it("consulta api.get_cashea_order_detail y adapta depósito, ajustes y reversiones", async () => {
+    const detailFields = { ...baseApiOrderRow };
+    Reflect.deleteProperty(detailFields, "report_business_id");
+    Reflect.deleteProperty(detailFields, "report_business_name");
+    request.mockResolvedValueOnce(
+      Response.json({
+        ...detailFields,
+        deposit: {
+          report_business_id: "business-2",
+          report_business: { name: "Tienda B" },
+          original_net_usd: 51.2,
+          expected_net_usd: 51.2,
+          report_adjustments: null,
+          adjustment_note: null,
+          operator: { fullname: "Maria Admin" },
+        },
+        adjustments: [{ id: "adj-1", created_at: "2026-11-25T16:00:00Z", note: "Ajuste" }],
+        deposit_reversals: [
+          {
+            deposit_id: "dep-old",
+            collected_at: "2026-11-25T17:00:00Z",
+            deposit: {
+              reverted_at: "2026-11-25T18:00:00Z",
+              revert_note: "Revisión",
+              original_net_usd: null,
+              expected_net_usd: 51.2,
+              report_adjustments: null,
+              adjustment_note: null,
+              operator: { fullname: "Maria Admin" },
+            },
+          },
+        ],
+      }),
+    );
+
+    const detail = await casheaService.getOrder("business-1", "order-1");
+
+    const call = getCall(0);
+    expect(call.url.pathname).toBe("/rest/v1/rpc/get_cashea_order_detail");
+    expect(call.headers.get("content-profile")).toBe("api");
+    expect(call.body).toEqual({ p_business_id: "business-1", p_order_id: "order-1" });
+    expect(detail).toMatchObject({
+      id: "order-1",
+      receivable_usd: 57.4,
+      deposit: {
+        report_business_id: "business-2",
+        report_business: { name: "Tienda B" },
+        operator: { fullname: "Maria Admin" },
+      },
+      activity: {
+        adjustments: [{ id: "adj-1", note: "Ajuste" }],
+        depositReversals: [{ deposit_id: "dep-old" }],
+      },
+    });
+  });
+
+  it("consulta api.get_cashea_orders_for_cash_close en día abierto y con corte closedAt", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          ...baseApiOrderRow,
+          sale_lines: [{ quantity: 1, total_usd: 89, total_ves: 7120 }],
+        },
+      ]),
+    );
+
+    const openDay = await casheaService.getOrdersForCashClose("business-1", "2026-11-25");
+    const openCall = getCall(0);
+    expect(openCall.url.pathname).toBe("/rest/v1/rpc/get_cashea_orders_for_cash_close");
+    expect(openCall.headers.get("content-profile")).toBe("api");
+    expect(openCall.body).toEqual({ p_business_id: "business-1", p_date: "2026-11-25" });
+    expect(openDay[0].sale).toEqual({ transactions: [{ quantity: 1, total_usd: 89, total_ves: 7120 }] });
+
+    const closedAt = "2026-11-25T22:30:00+00:00";
+    request.mockResolvedValueOnce(Response.json([]));
+    await casheaService.getOrdersForCashClose("business-1", "2026-11-25", closedAt);
+    expect(getCall(1).body).toEqual({
+      p_business_id: "business-1",
+      p_date: "2026-11-25",
+      p_closed_at: closedAt,
+    });
+  });
+
+  it("consulta resumen por cobrar y estado de cobro desde el esquema api", async () => {
+    request.mockResolvedValueOnce(
+      Response.json({
+        orders_count: 1,
+        total_usd: 89,
+        paid_today_usd: 31.6,
+        financed_usd: 53.4,
+        initial_coupon_usd: 4,
+        receivable_usd: 57.4,
+        service_fee_usd: 3.56,
+        iva_usd: 0.57,
+        islr_usd: 0.07,
+        advance_discount_usd: 2.14,
+        expected_net_usd: 51.2,
+        oldest_sale_date: "2026-11-25",
+      }),
+    );
+
+    const summary = await casheaService.getReceivableSummary("business-1", { from: "2026-11-01", to: "2026-11-30" });
+    expect(getCall(0).url.pathname).toBe("/rest/v1/rpc/get_cashea_receivable_summary");
+    expect(getCall(0).headers.get("content-profile")).toBe("api");
+    expect(summary.receivable_usd).toBe(57.4);
+
+    request.mockResolvedValueOnce(Response.json([{ sale_date: "2026-11-25", orders_count: 2, collected_count: 1 }]));
+    const statuses = await casheaService.getCollectionStatus("business-1", { from: "2026-11-01", to: "2026-11-30" });
+    expect(getCall(1).url.pathname).toBe("/rest/v1/rpc/get_cashea_collection_status");
+    expect(getCall(1).headers.get("content-profile")).toBe("api");
+    expect(statuses).toEqual([{ sale_date: "2026-11-25", orders_count: 2, collected_count: 1 }]);
+  });
+
+  it("lee y actualiza tasas de Cashea mediante los contratos api y propaga rechazos de acceso", async () => {
+    request.mockResolvedValueOnce(
+      Response.json({
+        business_id: "business-1",
+        service_fee_pct: 4,
+        advance_fee_pct: 4,
+        iva_pct: 16,
+        islr_pct: 2,
+        updated_by: null,
+        updated_at: null,
+      }),
+    );
+
+    const settings = await casheaService.getSettings("business-1");
+    expect(getCall(0).url.pathname).toBe("/rest/v1/rpc/get_cashea_settings");
+    expect(getCall(0).headers.get("content-profile")).toBe("api");
+    expect(settings).toEqual({ serviceFeePct: 4, advanceFeePct: 4, ivaPct: 16, islrPct: 2 });
+
+    request.mockResolvedValueOnce(
+      Response.json({
+        business_id: "business-1",
+        service_fee_pct: 5,
+        advance_fee_pct: 3,
+        iva_pct: 12,
+        islr_pct: 1,
+        updated_by: "admin-1",
+        updated_at: "2026-11-26T10:00:00Z",
+        recalculated_count: 0,
+      }),
+    );
+
+    const recalculated = await casheaService.updateSettings("business-1", {
+      serviceFeePct: 5,
+      advanceFeePct: 3,
+      ivaPct: 12,
+      islrPct: 1,
+      applyToPending: false,
+    });
+    expect(getCall(1).url.pathname).toBe("/rest/v1/rpc/update_cashea_settings");
+    expect(getCall(1).headers.get("content-profile")).toBe("api");
+    expect(recalculated).toBe(0);
+
+    request.mockResolvedValueOnce(
+      Response.json({ message: "Negocio inexistente, inactivo o no autorizado", code: "P0001" }, { status: 400 }),
+    );
+    await expect(casheaService.getSettings("business-other")).rejects.toThrow(
+      "Negocio inexistente, inactivo o no autorizado",
+    );
+  });
+
+  it("conserva la consulta de conciliación buscando números con y sin prefijo #", async () => {
+    request.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([]));
 
     await casheaService.getOrdersForReconciliation("business-1", {
       orderNumbers: ["252095274", "#252241702"],
@@ -83,46 +293,72 @@ describe("casheaService.getOrdersForReconciliation", () => {
       to: "2026-11-29",
     });
 
-    expect(lookupChain.in).toHaveBeenCalledWith("order_number", ["252095274", "#252095274", "252241702", "#252241702"]);
+    const lookupCall = [getCall(0), getCall(1)].find((call) => call.url.searchParams.has("order_number"));
+    expect(lookupCall?.url.searchParams.get("order_number")).toBe("in.(252095274,#252095274,252241702,#252241702)");
   });
-});
 
-it("envía los ajustes al registro atómico con el neto revisado y la observación", async () => {
-  vi.mocked(supabase.rpc).mockResolvedValueOnce({ data: [], error: null } as never);
-  await casheaService.registerDepositsAcrossBusinesses({
-    reportBusinessId: "b",
-    entries: [
-      {
-        businessId: "b",
-        orderIds: ["o"],
-        receivedVes: 35372,
-        originalNetUsd: 874.8,
-        adjustments: { iva_withheld: 9.5 },
-      },
-    ],
-    totalReceivedVes: 35372,
-    depositDate: "2026-12-08",
-    appliedRate: 40,
-    reference: "R",
-    adjustments: { iva_withheld: 9.5 },
-    adjustmentNote: "Excepción",
+  it("pagina api.cashea_orders de forma completa cuando los resultados superan una página y rechaza filas incompletas", async () => {
+    const firstPage = Array.from({ length: 1000 }, (_, index) => ({
+      ...baseApiOrderRow,
+      id: `order-${String(index).padStart(4, "0")}`,
+      order_number: `ORD-${index}`,
+    }));
+    const secondPage = [{ ...baseApiOrderRow, id: "order-1000", order_number: "ORD-1000" }];
+    request.mockResolvedValueOnce(Response.json(firstPage)).mockResolvedValueOnce(Response.json(secondPage));
+
+    const all = await casheaService.getOrders("business-1", { status: "pending" });
+    expect(all).toHaveLength(1001);
+    expect(getCall(0).url.searchParams.get("offset")).toBe("0");
+    expect(getCall(0).url.searchParams.get("limit")).toBe("1000");
+    expect(getCall(1).url.searchParams.get("offset")).toBe("1000");
+    expect(getCall(1).url.searchParams.get("limit")).toBe("1000");
+
+    request.mockResolvedValueOnce(Response.json([{ ...baseApiOrderRow, receivable_usd: null }]));
+    await expect(casheaService.getOrders("business-1", { status: "pending" })).rejects.toThrow(
+      "Respuesta inválida de orden Cashea",
+    );
   });
-  expect(supabase.rpc).toHaveBeenCalledWith("register_adjusted_cashea_deposits", {
-    p_report_business_id: "b",
-    p_entries: [
-      {
-        business_id: "b",
-        order_ids: ["o"],
-        received_ves: 35372,
-        original_net_usd: 874.8,
-        adjustments: { iva_withheld: 9.5 },
-      },
-    ],
-    p_total_received_ves: 35372,
-    p_deposit_date: "2026-12-08",
-    p_applied_rate: 40,
-    p_reference: "R",
-    p_adjustments: { iva_withheld: 9.5 },
-    p_note: "Excepción",
+
+  it("envía los ajustes al registro atómico con el neto revisado y la observación", async () => {
+    request.mockResolvedValueOnce(Response.json([]));
+
+    await casheaService.registerDepositsAcrossBusinesses({
+      reportBusinessId: "b",
+      entries: [
+        {
+          businessId: "b",
+          orderIds: ["o"],
+          receivedVes: 35372,
+          originalNetUsd: 874.8,
+          adjustments: { iva_withheld: 9.5 },
+        },
+      ],
+      totalReceivedVes: 35372,
+      depositDate: "2026-12-08",
+      appliedRate: 40,
+      reference: "R",
+      adjustments: { iva_withheld: 9.5 },
+      adjustmentNote: "Excepción",
+    });
+
+    expect(getCall(0).url.pathname).toBe("/rest/v1/rpc/register_adjusted_cashea_deposits");
+    expect(getCall(0).body).toEqual({
+      p_report_business_id: "b",
+      p_entries: [
+        {
+          business_id: "b",
+          order_ids: ["o"],
+          received_ves: 35372,
+          original_net_usd: 874.8,
+          adjustments: { iva_withheld: 9.5 },
+        },
+      ],
+      p_total_received_ves: 35372,
+      p_deposit_date: "2026-12-08",
+      p_applied_rate: 40,
+      p_reference: "R",
+      p_adjustments: { iva_withheld: 9.5 },
+      p_note: "Excepción",
+    });
   });
 });

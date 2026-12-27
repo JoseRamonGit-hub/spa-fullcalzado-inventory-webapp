@@ -87,6 +87,78 @@ describe("acciones de las órdenes Cashea", () => {
     expect(within(detail).queryByRole("button", { name: "Ajustar" })).not.toBeInTheDocument();
     expect(within(detail).queryByRole("button", { name: "Devolución / Cambio" })).not.toBeInTheDocument();
     expect(within(detail).queryByRole("button", { name: "Anular" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Conciliar reporte/ })).not.toBeInTheDocument();
+  });
+
+  it("muestra por separado Monto financiado ($53.40), Cupón ($4.00), Cuenta por cobrar ($57.40) y Neto esperado ($51.20)", async () => {
+    const couponOrder: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000031",
+      order_number: "6400777",
+      invoice_number: "1777",
+      total_usd: 89,
+      paid_today_usd: 31.6,
+      financed_usd: 53.4,
+      coupon_usd: 10,
+      initial_coupon_usd: 4,
+      receivable_usd: 57.4,
+      advance_discount_usd: 2.14,
+      expected_net_usd: 51.2,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([couponOrder]);
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...couponOrder,
+      activity: { adjustments: [], depositReversals: [] },
+    });
+    vi.mocked(casheaService.getReceivableSummary).mockResolvedValueOnce({
+      orders_count: 1,
+      total_usd: 89,
+      paid_today_usd: 31.6,
+      financed_usd: 53.4,
+      initial_coupon_usd: 4,
+      receivable_usd: 57.4,
+      service_fee_usd: 3.56,
+      iva_usd: 0.57,
+      islr_usd: 0.07,
+      advance_discount_usd: 2.14,
+      expected_net_usd: 51.2,
+      oldest_sale_date: couponOrder.sale_date,
+    });
+
+    await renderCasheaEntry("/receivables/cashea?status=pending");
+
+    const summary = await screen.findByRole("region", { name: "Resumen de órdenes pendientes Cashea" });
+    expect(within(summary).getByText("$53.40")).toBeInTheDocument();
+    expect(within(summary).getByText("$51.20")).toBeInTheDocument();
+
+    fireEvent.focus(within(summary).getByRole("button", { name: "Desglose del monto financiado pendiente" }));
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("Monto financiado$53.40");
+    expect(tooltip).toHaveTextContent("(+) Cupón de cuota inicial+$4.00");
+    expect(tooltip).toHaveTextContent("Cuenta por cobrar$57.40");
+
+    const row = screen.getByRole("row", { name: "Ver detalle de la orden Cashea 6400777" });
+    fireEvent.click(within(row).getByText("1777"));
+    const detail = await screen.findByRole("dialog", { name: /6400777/ });
+    expect(within(detail).getByText("Monto financiado")).toBeInTheDocument();
+    expect(within(detail).getByText("$53.40")).toBeInTheDocument();
+    expect(within(detail).getByText("Cupón de cuota inicial")).toBeInTheDocument();
+    expect(within(detail).getByText("$4.00")).toBeInTheDocument();
+    expect(within(detail).getByText("$2.14")).toBeInTheDocument();
+    expect(within(detail).getByText("$51.20")).toBeInTheDocument();
+  });
+
+  it("conserva navegación entre pestañas de estado y muestra error recuperable cuando se rechaza el acceso", async () => {
+    const { router } = await renderCashea("pending");
+    fireEvent.click(screen.getByRole("radio", { name: /Cobradas/ }));
+    expect(router.state.location.search).toEqual({ status: "collected" });
+
+    vi.mocked(casheaService.getOrders).mockRejectedValueOnce(
+      new Error("Negocio inexistente, inactivo o no autorizado"),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /Anuladas/ }));
+    expect(await screen.findByText("No pudimos cargar las cuentas por cobrar Cashea")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
   });
 });
 
@@ -178,6 +250,7 @@ describe("orden de la tabla Cashea", () => {
       paid_today_usd: 100,
       financed_usd: 120.5,
       initial_coupon_usd: 4,
+      receivable_usd: 124.5,
       service_fee_usd: 8.98,
       iva_usd: 1.44,
       islr_usd: 0.18,
@@ -212,6 +285,7 @@ describe("orden de la tabla Cashea", () => {
       paid_today_usd: 0,
       financed_usd: 0,
       initial_coupon_usd: 0,
+      receivable_usd: 0,
       service_fee_usd: 0,
       iva_usd: 0,
       islr_usd: 0,
@@ -251,6 +325,7 @@ describe("orden de la tabla Cashea", () => {
       paid_today_usd: 65.5,
       financed_usd: 60,
       initial_coupon_usd: 0,
+      receivable_usd: 60,
       service_fee_usd: 5.02,
       iva_usd: 0.8,
       islr_usd: 0.1,

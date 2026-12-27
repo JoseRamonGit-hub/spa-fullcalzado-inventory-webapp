@@ -191,6 +191,7 @@ it("audita el impacto en caja, el ajuste y los enlaces cruzados de una devoluci√
     paid_today_usd: 0,
     financed_usd: 0,
     initial_coupon_usd: 0,
+    receivable_usd: 0,
     expected_net_usd: 0,
     service_fee_usd: 0,
     advance_discount_usd: 0,

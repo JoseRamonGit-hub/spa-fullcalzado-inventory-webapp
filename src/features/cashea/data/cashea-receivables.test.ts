@@ -6,7 +6,10 @@ import {
   getCasheaDeductionsUsd,
   getCasheaOrderAmountRows,
   getCasheaOrderHistoryEvents,
+  getCasheaReceivableUsd,
+  getRelevantCasheaOrder,
   sumCasheaOrders,
+  summarizePendingCasheaOrders,
   type SummableCasheaOrder,
 } from "./cashea-receivables";
 
@@ -101,6 +104,44 @@ describe("sumCasheaOrders (cálculo agrupado por tasas y cupón inicial)", () =>
 
   it("incluye el cupón inicial al calcular las deducciones de una orden", () => {
     expect(getCasheaDeductionsUsd({ financed_usd: 53.4, initial_coupon_usd: 4, expected_net_usd: 51.2 })).toBe(6.2);
+  });
+
+  it("calcula Cuenta por cobrar = $57.40 para $53.40 financiados y $4 de cupón, excluyendo registros no pendientes", () => {
+    const pendingWithCoupon = { ...makeOrder(89, 53.4, 4, 51.2), sale_date: "2026-11-25" };
+    const collected = { ...makeOrder(50, 30, 0, 26.52), status: "collected" as const, sale_date: "2026-11-20" };
+    const voidedReturn = { ...makeOrder(60, 36, 0, 31.83), status: "voided" as const, sale_date: "2026-11-19" };
+
+    expect(getCasheaReceivableUsd(pendingWithCoupon)).toBe(57.4);
+    expect(summarizePendingCasheaOrders([pendingWithCoupon, collected, voidedReturn])).toEqual({
+      orders_count: 1,
+      total_usd: 89,
+      paid_today_usd: 31.6,
+      financed_usd: 53.4,
+      initial_coupon_usd: 4,
+      receivable_usd: 57.4,
+      service_fee_usd: 3.56,
+      iva_usd: 0.57,
+      islr_usd: 0.07,
+      advance_discount_usd: 2.14,
+      expected_net_usd: 51.2,
+      oldest_sale_date: "2026-11-25",
+    });
+  });
+
+  it("conserva Pendientes, Cobradas y anuladas por Devolución del cliente e ignora Error de registro en el contexto comercial", () => {
+    expect(getRelevantCasheaOrder([{ id: "err", status: "voided", void_reason: "registration_error" }])).toBeNull();
+    expect(
+      getRelevantCasheaOrder([
+        { id: "err", status: "voided", void_reason: "registration_error" },
+        { id: "ret", status: "voided", void_reason: "customer_return" },
+      ]),
+    ).toMatchObject({ id: "ret" });
+    expect(
+      getRelevantCasheaOrder([
+        { id: "ret", status: "voided", void_reason: "customer_return" },
+        { id: "act", status: "pending", void_reason: null },
+      ]),
+    ).toMatchObject({ id: "act" });
   });
 });
 

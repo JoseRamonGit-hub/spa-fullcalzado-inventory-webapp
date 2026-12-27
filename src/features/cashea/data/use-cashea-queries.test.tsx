@@ -48,6 +48,7 @@ describe("useCasheaQueries", () => {
       orders_count: 0,
       oldest_sale_date: null,
       initial_coupon_usd: 0,
+      receivable_usd: 0,
       total_usd: 0,
       paid_today_usd: 0,
       service_fee_usd: 0,

@@ -89,9 +89,17 @@ function FinancedBreakdownTooltip({ summary }: { summary: CasheaReceivableSummar
       )}
       <BreakdownRow label="Monto financiado" value={formatCurrencyUSD(summary.financed_usd)} isTotal />
       {initialCouponUsd > 0 && (
-        <span className="text-background/65 text-[11px] leading-snug">
-          El cupón de cuota inicial se suma al neto esperado sin descuento.
-        </span>
+        <>
+          <BreakdownRow
+            label="(+) Cupón de cuota inicial"
+            value={formatAddition(initialCouponUsd)}
+            valueClassName="text-tooltip-success"
+          />
+          <BreakdownRow label="Cuenta por cobrar" value={formatCurrencyUSD(summary.receivable_usd)} isTotal />
+          <span className="text-background/65 text-[11px] leading-snug">
+            El cupón de cuota inicial se suma al neto esperado sin descuento.
+          </span>
+        </>
       )}
     </SummaryBreakdownTooltip>
   );

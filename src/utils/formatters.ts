@@ -4,7 +4,7 @@ import { roundCents, roundRate } from "./money";
 const LOCALE_VE = "es-VE";
 const LOCALE_US = "en-US";
 const LOCALE_CA = "en-CA";
-export const TIMEZONE_CCS = "America/Caracas";
+const TIMEZONE_CCS = "America/Caracas";
 
 const currencyUsdFormatter = new Intl.NumberFormat(LOCALE_US, {
   style: "currency",
@@ -171,10 +171,6 @@ export function getCalendarRangeDays(from: string, to: string): number {
 export function shiftCalendarDate(dateString: string, days: number): string {
   const [year, month, day] = dateString.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-
-export function nextCalendarDate(dateString: string): string {
-  return shiftCalendarDate(dateString, 1);
 }
 
 export function formatCalendarDateString(dateString?: string): string {
