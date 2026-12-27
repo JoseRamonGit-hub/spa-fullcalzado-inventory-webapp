@@ -51,6 +51,10 @@ export function formatCasheaDeductionUsd(amount: number): string {
   return formatCurrencyUSD(-amount || 0);
 }
 
+export function formatSignedDiscrepancyUsd(amount: number): string {
+  return amount > 0 ? `+${formatCurrencyUSD(amount)}` : formatCurrencyUSD(amount);
+}
+
 export function getCasheaServicesTotalUsd(
   source:
     | { service_fee_usd: number; iva_usd: number; islr_usd: number }

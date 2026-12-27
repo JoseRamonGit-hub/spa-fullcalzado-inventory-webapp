@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Undo2, X } from "lucide-react";
+import { TriangleAlert, Undo2, X } from "lucide-react";
 import { ActivityTimeline } from "@/components/ui/activity-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,11 +17,17 @@ import type { CasheaOrder, CasheaOrderDetail } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/utils/formatters";
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "../data/cashea-filters";
 import { getCasheaOrderActions, type CasheaOrderActions } from "../shared/cashea-order-actions";
-import { getCasheaOrderHistoryEvents, getCasheaOrderPlanUsd, getCasheaSaleTimestamp } from "../data/cashea-receivables";
+import {
+  formatSignedDiscrepancyUsd,
+  getCasheaOrderHistoryEvents,
+  getCasheaOrderPlanUsd,
+  getCasheaSaleTimestamp,
+} from "../data/cashea-receivables";
 import { CasheaLogoIcon } from "../shared/cashea-logo-icon";
 import { CasheaOrderAmountList } from "../shared/cashea-order-amount-list";
 import {
   CasheaCouponBadge,
+  CasheaDiscrepancyBadge,
   CasheaInvoiceNumber,
   CasheaOrderNumber,
   CasheaOrderStatusBadge,
@@ -104,6 +110,14 @@ export function CasheaOrderSheet({
                 </span>
               </SheetTitle>
               {order && <CasheaOrderStatusBadge status={order.status} />}
+              {order?.has_pending_discrepancy && (
+                <CasheaDiscrepancyBadge
+                  saleTotalUsd={order.sale_total_usd}
+                  orderTotalUsd={order.total_usd}
+                  discrepancyUsd={order.discrepancy_usd}
+                  label="Discrepancia pendiente"
+                />
+              )}
             </div>
             <SheetDescription className="mt-1 text-xs [overflow-wrap:anywhere]">
               {order ? (
@@ -172,9 +186,42 @@ function CasheaOrderSheetBody({
   actions?: CasheaOrderActions;
   activityState?: ActivityLoadState;
 }) {
+  const hasDiscrepancy =
+    Boolean(order.has_pending_discrepancy) && order.sale_total_usd != null && order.discrepancy_usd != null;
+
   return (
     <>
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+        {hasDiscrepancy && order.sale_total_usd != null && order.discrepancy_usd != null && (
+          <section
+            aria-label="Discrepancia entre documentos"
+            className="border-warning/35 bg-warning/10 border-b px-4 py-3 text-xs @sm:px-6"
+          >
+            <div className="text-warning-foreground dark:text-warning flex items-start gap-2 font-semibold">
+              <TriangleAlert className="text-warning mt-px size-4 shrink-0" aria-hidden="true" />
+              <span>Discrepancia pendiente de revisión</span>
+            </div>
+            <dl className="mt-2 grid grid-cols-3 gap-2">
+              <div className="bg-card/80 rounded-sm border px-2.5 py-1.5">
+                <dt className="text-muted-foreground text-[11px]">Venta registrada</dt>
+                <dd className="data-value mt-0.5 text-sm font-semibold">{formatCurrencyUSD(order.sale_total_usd)}</dd>
+              </div>
+              <div className="bg-card/80 rounded-sm border px-2.5 py-1.5">
+                <dt className="text-muted-foreground text-[11px]">Orden Cashea</dt>
+                <dd className="data-value mt-0.5 text-sm font-semibold">{formatCurrencyUSD(order.total_usd)}</dd>
+              </div>
+              <div className="bg-card/80 rounded-sm border px-2.5 py-1.5">
+                <dt className="text-muted-foreground text-[11px]">Diferencia</dt>
+                <dd className="data-value text-warning-foreground dark:text-warning mt-0.5 text-sm font-semibold">
+                  {formatSignedDiscrepancyUsd(order.discrepancy_usd)}
+                </dd>
+              </div>
+            </dl>
+            <p className="text-muted-foreground mt-2 leading-snug">
+              Ambos importes se conservan sin modificar el Total facturado hasta su revisión administrativa.
+            </p>
+          </section>
+        )}
         <section>
           <h3 className={cn(SECTION_HEADING_CLASS_NAME, "justify-between border-t-0")}>
             Importes <span>USD</span>

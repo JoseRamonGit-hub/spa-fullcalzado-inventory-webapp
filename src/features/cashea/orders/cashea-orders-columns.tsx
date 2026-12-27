@@ -12,7 +12,12 @@ import { formatCalendarDateString, formatCurrencyUSD, formatDateTime } from "@/u
 import { formatCasheaAgeDays, getCasheaOrderAgeDays, isCasheaOrderLate } from "../data/cashea-filters";
 import { canCollectOrder, getCasheaOrderActions, type CasheaOrderActions } from "../shared/cashea-order-actions";
 import { getCasheaOrderPlanUsd, getCasheaSaleTimestamp } from "../data/cashea-receivables";
-import { CasheaInvoiceNumber, CasheaOrderNumber, CasheaOrderStatusBadge } from "../shared/cashea-order-primitives";
+import {
+  CasheaDiscrepancyBadge,
+  CasheaInvoiceNumber,
+  CasheaOrderNumber,
+  CasheaOrderStatusBadge,
+} from "../shared/cashea-order-primitives";
 
 export type CasheaTableMeta = CasheaOrderActions & {
   selectedOrderIds: ReadonlySet<string>;
@@ -168,9 +173,16 @@ const dataColumns = [
 const statusColumn = columnHelper.accessor("status", {
   header: "Estado",
   meta: { align: "center" },
-  cell: ({ getValue }) => (
-    <span className="flex justify-center">
+  cell: ({ getValue, row }) => (
+    <span className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
       <CasheaOrderStatusBadge status={getValue()} />
+      {row.original.has_pending_discrepancy && (
+        <CasheaDiscrepancyBadge
+          saleTotalUsd={row.original.sale_total_usd}
+          orderTotalUsd={row.original.total_usd}
+          discrepancyUsd={row.original.discrepancy_usd}
+        />
+      )}
     </span>
   ),
 });

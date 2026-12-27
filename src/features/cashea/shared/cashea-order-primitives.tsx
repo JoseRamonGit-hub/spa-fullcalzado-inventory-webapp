@@ -1,4 +1,4 @@
-import { ArrowLeftRight, TicketPercent } from "lucide-react";
+import { ArrowLeftRight, TicketPercent, TriangleAlert } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -8,6 +8,7 @@ import type { Business, CasheaOrder, CasheaOrderStatus, CasheaVoidReason } from 
 import { formatCurrencyUSD, formatInteger, formatCurrencyVES } from "@/utils/formatters";
 import type { ReconciledBusinessGroup } from "../reconciliation/reconcile-cashea-weekly-report";
 import { casheaOrderStatusBadgeVariants, casheaOrderStatusLabels } from "../data/cashea-constants";
+import { formatSignedDiscrepancyUsd } from "../data/cashea-receivables";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
 
 export function CasheaReportAlly({ name }: { name: string }) {
@@ -65,6 +66,41 @@ export function CasheaOrderNumber({
 
 export function CasheaOrderStatusBadge({ status }: { status: CasheaOrderStatus }) {
   return <Badge variant={casheaOrderStatusBadgeVariants[status]}>{casheaOrderStatusLabels[status]}</Badge>;
+}
+
+type CasheaDiscrepancyBadgeProps = {
+  saleTotalUsd?: number | null;
+  orderTotalUsd?: number | null;
+  discrepancyUsd?: number | null;
+  label?: string;
+  className?: string;
+};
+
+export function CasheaDiscrepancyBadge({
+  saleTotalUsd,
+  orderTotalUsd,
+  discrepancyUsd,
+  label = "Discrepancia",
+  className,
+}: CasheaDiscrepancyBadgeProps) {
+  const details =
+    saleTotalUsd != null && orderTotalUsd != null
+      ? [
+          `Venta ${formatCurrencyUSD(saleTotalUsd)}`,
+          `Orden ${formatCurrencyUSD(orderTotalUsd)}`,
+          discrepancyUsd != null ? `(${formatSignedDiscrepancyUsd(discrepancyUsd)})` : null,
+          "Pendiente de revisión",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "Discrepancia pendiente de revisión";
+
+  return (
+    <Badge variant="warning" title={details} className={cn("gap-1 whitespace-nowrap", className)}>
+      <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
+      {label}
+    </Badge>
+  );
 }
 
 type CasheaOrderLinkBadgeProps = {

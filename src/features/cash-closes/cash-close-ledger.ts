@@ -10,7 +10,7 @@ import type {
   Transaction,
 } from "@/types";
 import { shiftCalendarDate } from "@/utils/formatters";
-import { calculateCasheaVesBreakdown, convertUsdToVes, roundCents, sumAmounts } from "@/utils/money";
+import { calculateCasheaVesBreakdown, convertUsdToVes, roundCents } from "@/utils/money";
 
 export type Money = { usd: number; ves: number };
 
@@ -37,10 +37,13 @@ type LedgerReturn = Pick<Return, "type" | "credit_usd" | "credit_ves"> & {
 
 type ExchangeBreakdown = { count: number; units: number; delivered: Money; credit: Money };
 type LedgerCasheaOrder = Pick<CasheaOrder, "sale_id" | "paid_today_usd" | "financed_usd" | "exchange_rate"> & {
+  attached_at?: string | null;
   total_usd?: number;
   initial_coupon_usd?: number;
   paid_today_ves?: number;
   receivable_ves?: number;
+  sale_total_usd?: number | null;
+  sale_total_ves?: number | null;
   sale: { transactions: LedgerReturn["transactions"] } | null;
 };
 
@@ -121,14 +124,23 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
   if (!orders) return undefined;
 
   const financed = { ...zero };
+  const billed = { ...zero };
   const sales = new Set<string>();
   for (const order of orders) {
     const items = order.sale?.transactions;
     if (!order.sale_id || !items?.length || sales.has(order.sale_id)) return undefined;
     sales.add(order.sale_id);
     breakdown.count++;
-    const initialUsd = roundCents(order.paid_today_usd);
+    const orderInitialUsd = roundCents(order.paid_today_usd);
     const orderReceivableUsd = getCasheaReceivableUsd(order);
+    let linesUsd = 0;
+    let linesVes = 0;
+    for (const item of items) {
+      breakdown.units += item.quantity;
+      linesUsd += item.total_usd ?? 0;
+      linesVes += item.total_ves ?? 0;
+    }
+
     let initialVes: number;
     let receivableVes: number;
     if (order.paid_today_ves != null && order.receivable_ves != null) {
@@ -137,30 +149,40 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     } else if (order.total_usd != null) {
       const vesBreakdown = calculateCasheaVesBreakdown({
         totalUsd: order.total_usd,
-        paidTodayUsd: initialUsd,
+        paidTodayUsd: orderInitialUsd,
         receivableUsd: orderReceivableUsd,
         exchangeRate: order.exchange_rate,
-        saleTotalUsd: sumAmounts(items.map((item) => item.total_usd ?? 0)),
+        saleTotalUsd: roundCents(order.sale_total_usd ?? linesUsd),
       });
       initialVes = vesBreakdown.paidTodayVes;
       receivableVes = vesBreakdown.receivableVes;
     } else {
-      initialVes = convertUsdToVes(initialUsd, order.exchange_rate);
+      initialVes = convertUsdToVes(orderInitialUsd, order.exchange_rate);
       receivableVes = convertUsdToVes(orderReceivableUsd, order.exchange_rate);
     }
-    breakdown.initial.usd += initialUsd;
-    breakdown.initial.ves += initialVes;
+
     financed.usd += orderReceivableUsd;
     financed.ves += receivableVes;
-    for (const item of items) {
-      breakdown.units += item.quantity;
+
+    if (order.attached_at != null) {
+      const saleBilledUsd = roundCents(order.sale_total_usd ?? linesUsd);
+      const saleBilledVes = roundCents(order.sale_total_ves ?? linesVes);
+      billed.usd += saleBilledUsd;
+      billed.ves += saleBilledVes;
+      breakdown.initial.usd += roundCents(saleBilledUsd - orderReceivableUsd);
+      breakdown.initial.ves += roundCents(saleBilledVes - receivableVes);
+    } else {
+      breakdown.initial.usd += orderInitialUsd;
+      breakdown.initial.ves += initialVes;
+      billed.usd += roundCents(orderInitialUsd + orderReceivableUsd);
+      billed.ves += roundCents(initialVes + receivableVes);
     }
   }
 
   if (!isZero(subtract(financed, receivable))) return undefined;
   breakdown.initial.usd = roundCents(breakdown.initial.usd);
   breakdown.initial.ves = roundCents(breakdown.initial.ves);
-  breakdown.billed = add(breakdown.initial, { usd: roundCents(financed.usd), ves: roundCents(financed.ves) });
+  breakdown.billed = { usd: roundCents(billed.usd), ves: roundCents(billed.ves) };
   return breakdown;
 }
 

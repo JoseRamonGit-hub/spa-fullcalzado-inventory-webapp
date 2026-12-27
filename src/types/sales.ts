@@ -80,7 +80,11 @@ export type SaleLine = SaleProductLine & {
   total_ves: number;
 };
 
-export type SaleLinkedCasheaOrder = Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason">;
+export type SaleLinkedCasheaOrder = Pick<CasheaOrder, "id" | "order_number" | "status" | "void_reason"> & {
+  total_usd?: number | null;
+  discrepancy_usd?: number | null;
+  has_pending_discrepancy?: boolean;
+};
 
 export type SaleLinkedReturn = {
   id: string;

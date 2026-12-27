@@ -19,11 +19,17 @@ const FINANCED_INPUT_FIELDS = new Set<CasheaOrderDraftField>(["totalUsd", "paidT
 type UseCasheaOrderFormOptions = {
   initialDraft?: CasheaOrderDraft;
   resetOnOrderNumberChange?: boolean;
+  saleTotalToleranceCents?: number;
   onSubmit?: () => void | Promise<void>;
 };
 
 export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCasheaOrderFormOptions = {}) {
-  const { initialDraft = EMPTY_CASHEA_ORDER_DRAFT, resetOnOrderNumberChange = true, onSubmit } = options;
+  const {
+    initialDraft = EMPTY_CASHEA_ORDER_DRAFT,
+    resetOnOrderNumberChange = true,
+    saleTotalToleranceCents,
+    onSubmit,
+  } = options;
 
   const form = useAppForm({
     defaultValues: {
@@ -44,6 +50,7 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
   const evaluation = evaluateCasheaOrderDraft(
     replacingOrder ? { ...EMPTY_CASHEA_ORDER_DRAFT, orderNumber: draft.orderNumber } : draft,
     saleTotalUsd,
+    { saleTotalToleranceCents },
   );
 
   function startNewOrder(next: string) {
@@ -63,7 +70,7 @@ export function useCasheaOrderForm(saleTotalUsd: number | null, options: UseCash
     const baseOptions = draftFieldOptions(
       name,
       () => form.state.values,
-      (values) => evaluateCasheaOrderDraft(values, saleTotalUsd).fieldErrors,
+      (values) => evaluateCasheaOrderDraft(values, saleTotalUsd, { saleTotalToleranceCents }).fieldErrors,
     );
     return {
       ...baseOptions,

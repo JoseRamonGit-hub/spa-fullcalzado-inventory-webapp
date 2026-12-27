@@ -10,6 +10,9 @@ export type CasheaDepositAudit = Partial<
 
 export type CasheaOrder = Tables<"cashea_orders"> & {
   receivable_usd?: number;
+  sale_total_usd?: number | null;
+  discrepancy_usd?: number | null;
+  has_pending_discrepancy?: boolean;
   deposit?:
     | (CasheaDepositAudit & {
         orders?: { count: number }[];
@@ -33,6 +36,7 @@ export type CasheaOrderDetail = CasheaOrder & {
 export type CasheaCashCloseOrder = CasheaOrder & {
   paid_today_ves?: number;
   receivable_ves?: number;
+  sale_total_ves?: number | null;
   sale: {
     transactions: Pick<Transaction, "quantity" | "total_usd" | "total_ves">[];
   } | null;
@@ -63,6 +67,41 @@ export type CasheaOrderInput = {
   total_usd: number;
   paid_today_usd: number;
   financed_usd: number;
+};
+
+export type AttachCasheaOrderPayload = {
+  requestId: string;
+  saleId: string;
+  order: CasheaOrderInput;
+};
+
+export type AttachedCasheaOrderReceipt = {
+  id: string;
+  business_id: string;
+  sale_id: string;
+  sale_date: string;
+  exchange_rate: number;
+  order_number: string;
+  invoice_number: string;
+  total_usd: number;
+  paid_today_usd: number;
+  financed_usd: number;
+  coupon_usd: number;
+  initial_coupon_usd: number;
+  receivable_usd: number;
+  service_fee_pct: number;
+  advance_fee_pct: number;
+  iva_pct: number | null;
+  islr_pct: number | null;
+  advance_discount_usd: number;
+  expected_net_usd: number;
+  status: CasheaOrderStatus;
+  created_by: string;
+  created_at: string;
+  attached_at: string;
+  sale_total_usd: number | null;
+  discrepancy_usd: number | null;
+  has_pending_discrepancy: boolean;
 };
 
 export type CasheaOrderVoid = {

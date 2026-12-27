@@ -8,6 +8,7 @@ type CasheaOrderFormCardProps = {
   disabled: boolean;
   showLogo?: boolean;
   editableCoupon?: boolean;
+  mismatchDescription?: string;
 };
 
 export function CasheaOrderFormCard({
@@ -16,6 +17,7 @@ export function CasheaOrderFormCard({
   disabled,
   showLogo,
   editableCoupon = true,
+  mismatchDescription,
 }: CasheaOrderFormCardProps) {
   const { orderTotalUsd } = orderForm.evaluation;
   const { saleTotalUsd } = orderForm;
@@ -35,6 +37,7 @@ export function CasheaOrderFormCard({
             confirmed={orderForm.isOrderTotalConfirmed}
             onConfirmedChange={orderForm.setIsOrderTotalConfirmed}
             disabled={disabled}
+            description={mismatchDescription}
           />
         ) : undefined
       }

@@ -501,4 +501,122 @@ describe("transactionsService", () => {
       },
     });
   });
+
+  it("conserva los importes de Venta y Orden Cashea y expone discrepancia pendiente solo cuando difieren", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          id: "sale:sale-disc",
+          business_id: "business-1",
+          sale_id: "sale-disc",
+          source_kind: "sale",
+          user_id: "user-1",
+          seller_fullname: "Carlos",
+          date: "2026-12-06",
+          time: "14:00:00",
+          created_at: "2026-12-06T18:00:00Z",
+          exchange_rate: 40,
+          line_count: 1,
+          quantity: 1,
+          total_usd: 89,
+          total_ves: 3_560,
+          products_total_usd: 89,
+          products_total_ves: 3_560,
+          surcharge_usd: 0,
+          surcharge_ves: 0,
+          lines: [
+            {
+              id: "line-disc",
+              product_id: "prod-1",
+              product_code: "FC-89",
+              product_description: "Par 89",
+              is_current_product_reference: false,
+              quantity: 1,
+              price_usd: 89,
+              price_ves: 3_560,
+              total_usd: 89,
+              total_ves: 3_560,
+            },
+          ],
+          cashea_order_id: "ord-disc",
+          cashea_order_number: "153-DISC",
+          cashea_order_status: "pending",
+          cashea_order_void_reason: null,
+          cashea_order_total_usd: 90,
+          cashea_order_discrepancy_usd: 1,
+          has_cashea_discrepancy: true,
+          replacement_return_id: null,
+          replacement_return_date: null,
+          origin_return_id: null,
+          origin_return_date: null,
+        },
+        {
+          id: "sale:sale-match",
+          business_id: "business-1",
+          sale_id: "sale-match",
+          source_kind: "sale",
+          user_id: "user-1",
+          seller_fullname: "Carlos",
+          date: "2026-12-06",
+          time: "15:00:00",
+          created_at: "2026-12-06T19:00:00Z",
+          exchange_rate: 40,
+          line_count: 1,
+          quantity: 1,
+          total_usd: 89,
+          total_ves: 3_560,
+          products_total_usd: 89,
+          products_total_ves: 3_560,
+          surcharge_usd: 0,
+          surcharge_ves: 0,
+          lines: [
+            {
+              id: "line-match",
+              product_id: "prod-1",
+              product_code: "FC-89",
+              product_description: "Par 89",
+              is_current_product_reference: false,
+              quantity: 1,
+              price_usd: 89,
+              price_ves: 3_560,
+              total_usd: 89,
+              total_ves: 3_560,
+            },
+          ],
+          cashea_order_id: "ord-match",
+          cashea_order_number: "153-MATCH",
+          cashea_order_status: "pending",
+          cashea_order_void_reason: null,
+          cashea_order_total_usd: 89,
+          cashea_order_discrepancy_usd: 0,
+          has_cashea_discrepancy: false,
+          replacement_return_id: null,
+          replacement_return_date: null,
+          origin_return_id: null,
+          origin_return_date: null,
+        },
+      ]),
+    );
+
+    const sales = await transactionsService.getAll("business-1", { from: "2026-12-06", to: "2026-12-06" });
+    expect(sales[0].total_usd).toBe(89);
+    expect(sales[0].surcharge_usd).toBe(0);
+    expect(sales[0].cashea_order).toEqual({
+      id: "ord-disc",
+      order_number: "153-DISC",
+      status: "pending",
+      void_reason: null,
+      total_usd: 90,
+      discrepancy_usd: 1,
+      has_pending_discrepancy: true,
+    });
+    expect(sales[1].cashea_order).toEqual({
+      id: "ord-match",
+      order_number: "153-MATCH",
+      status: "pending",
+      void_reason: null,
+      total_usd: 89,
+      discrepancy_usd: 0,
+    });
+  });
 });

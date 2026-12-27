@@ -65,6 +65,44 @@ describe("renglones del cuadre", () => {
     expect(getCasheaBreakdown(figures.casheaReceivable, [])).toBeUndefined();
   });
 
+  it("conserva el Total facturado de la venta ($89) sin generar ventas negativas cuando una orden asociada difiere ($90)", () => {
+    const figures: CashCloseFigures = {
+      hasExactOperationCount: true,
+      billedOperations: 1,
+      units: 1,
+      returnsCount: 0,
+      billed: { usd: 89, ves: 3560 },
+      returnsCredit: { usd: 0, ves: 0 },
+      casheaReceivable: { usd: 54, ves: 2160 },
+      casheaVoidedReturn: { usd: 0, ves: 0 },
+      produced: { usd: 35, ves: 1400 },
+    };
+    const attachedOrder = {
+      sale_id: "sale-89",
+      sale_date: "2026-12-06",
+      attached_at: "2026-12-06T16:00:00Z",
+      paid_today_usd: 36,
+      financed_usd: 54,
+      exchange_rate: 40,
+      sale_total_usd: 89,
+      sale_total_ves: 3560,
+      sale: { transactions: [{ quantity: 1, total_usd: 89, total_ves: 3560 }] },
+    };
+
+    const { lines } = buildCashCloseLedger(figures, "2026-12-06", [], [attachedOrder]);
+
+    expect(lines.map(({ id, amount }) => [id, amount])).toEqual([
+      ["sales", { usd: 0, ves: 0 }],
+      ["exchanges", { usd: 0, ves: 0 }],
+      ["returns", { usd: 0, ves: 0 }],
+      ["cashea", { usd: 35, ves: 1400 }],
+    ]);
+    expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
+      { label: "Iniciales cobradas en caja", amount: { usd: 35, ves: 1400 } },
+      { label: "Monto financiado · fuera del total", amount: { usd: 54, ves: 2160 }, reference: true },
+    ]);
+  });
+
   it("incluye el cupón en cuota inicial en el por cobrar Cashea al reconciliar el cierre de caja", () => {
     const receivable = { usd: 57.4, ves: 2296 };
     const order = {

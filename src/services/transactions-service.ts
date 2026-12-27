@@ -44,6 +44,9 @@ const SALE_SELECT = `
   cashea_order_number,
   cashea_order_status,
   cashea_order_void_reason,
+  cashea_order_total_usd,
+  cashea_order_discrepancy_usd,
+  has_cashea_discrepancy,
   replacement_return_id,
   replacement_return_date,
   origin_return_id,
@@ -287,6 +290,9 @@ function toSaleRecord(row: ApiSalesRow): SaleRecord {
           order_number: row.cashea_order_number,
           status: row.cashea_order_status,
           void_reason: row.cashea_order_void_reason,
+          ...(row.cashea_order_total_usd != null ? { total_usd: row.cashea_order_total_usd } : {}),
+          ...(row.cashea_order_discrepancy_usd != null ? { discrepancy_usd: row.cashea_order_discrepancy_usd } : {}),
+          ...(row.has_cashea_discrepancy ? { has_pending_discrepancy: true } : {}),
         }
       : null;
 

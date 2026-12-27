@@ -13,6 +13,7 @@ type CasheaTotalMismatchNoticeProps = {
   onConfirmedChange: (confirmed: boolean) => void;
   disabled?: boolean;
   className?: string;
+  description?: string;
 };
 
 export function CasheaTotalMismatchNotice({
@@ -22,6 +23,7 @@ export function CasheaTotalMismatchNotice({
   onConfirmedChange,
   disabled = false,
   className,
+  description = "Verifícalo en el panel de Cashea antes de confirmar.",
 }: CasheaTotalMismatchNoticeProps) {
   const confirmationId = useId();
   const differenceUsd = roundCents(Math.abs(orderTotalUsd - saleTotalUsd));
@@ -32,8 +34,8 @@ export function CasheaTotalMismatchNotice({
         <TriangleAlert className="text-warning mt-px size-4 shrink-0" aria-hidden="true" />
         <span>
           El total de la orden (<strong>{formatCurrencyUSD(orderTotalUsd)}</strong>) difiere del total de la venta (
-          <strong>{formatCurrencyUSD(saleTotalUsd)}</strong>) por <strong>{formatCurrencyUSD(differenceUsd)}</strong>.
-          Verifícalo en el panel de Cashea antes de confirmar.
+          <strong>{formatCurrencyUSD(saleTotalUsd)}</strong>) por <strong>{formatCurrencyUSD(differenceUsd)}</strong>.{" "}
+          {description}
         </span>
       </p>
       <Field orientation="horizontal" className="w-auto pl-6">

@@ -10,7 +10,7 @@ import { formatCurrencyUSD, formatCurrencyVES, formatDateTime, formatExchangeRat
 import { formatDocumentProductDescription } from "@/utils/document-product";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, IterationCcw } from "lucide-react";
-import { CasheaLogoIcon, CasheaOrderLinkBadge } from "@/features/cashea";
+import { CasheaDiscrepancyBadge, CasheaLogoIcon, CasheaOrderLinkBadge } from "@/features/cashea";
 import { Button } from "@/components/ui/button";
 import type { SaleTableRow } from "./sales-display";
 
@@ -92,6 +92,14 @@ export const columns = columnHelper.columns([
               orderNumber={casheaOrder.order_number}
               status={casheaOrder.status}
               voidReason={casheaOrder.void_reason}
+            />
+          )}
+          {casheaOrder?.has_pending_discrepancy && (
+            <CasheaDiscrepancyBadge
+              saleTotalUsd={row.original.total_usd}
+              orderTotalUsd={casheaOrder.total_usd}
+              discrepancyUsd={casheaOrder.discrepancy_usd}
+              className="px-1.5 py-0 text-[11px]"
             />
           )}
         </span>

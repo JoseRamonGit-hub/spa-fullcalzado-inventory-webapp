@@ -21,6 +21,7 @@ export { getCasheaCashActions, getCasheaCashDelta, type CashActionLabel } from "
 export { CasheaHorizontalLogo, CasheaLogoIcon } from "./shared/cashea-logo-icon";
 export {
   CasheaCouponBadge,
+  CasheaDiscrepancyBadge,
   CasheaInvoiceNumber,
   CasheaOrderLinkBadge,
   CasheaOrderNumber,

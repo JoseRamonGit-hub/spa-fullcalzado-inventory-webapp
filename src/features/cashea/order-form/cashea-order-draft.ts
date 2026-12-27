@@ -154,7 +154,16 @@ export function calculateFinancedUsd(
   });
 }
 
-export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: number | null): CasheaOrderEvaluation {
+type EvaluateCasheaOrderDraftOptions = {
+  saleTotalToleranceCents?: number;
+};
+
+export function evaluateCasheaOrderDraft(
+  draft: CasheaOrderDraft,
+  saleTotalUsd: number | null,
+  options: EvaluateCasheaOrderDraftOptions = {},
+): CasheaOrderEvaluation {
+  const saleTotalToleranceCents = options.saleTotalToleranceCents ?? TOLERANCE_CENTS;
   const fieldErrors: CasheaOrderEvaluation["fieldErrors"] = {};
 
   const orderNumberError = validateText(draft.orderNumber);
@@ -209,7 +218,7 @@ export function evaluateCasheaOrderDraft(draft: CasheaOrderDraft, saleTotalUsd: 
       : null;
 
   const saleTotalMismatch =
-    saleTotalCents !== null && "cents" in total && Math.abs(total.cents - saleTotalCents) > TOLERANCE_CENTS;
+    saleTotalCents !== null && "cents" in total && Math.abs(total.cents - saleTotalCents) > saleTotalToleranceCents;
 
   const isValid = Object.keys(fieldErrors).length === 0 && sumError === null;
   const order =

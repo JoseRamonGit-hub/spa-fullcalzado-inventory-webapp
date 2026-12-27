@@ -8,13 +8,8 @@ import { productKeys } from "@/features/inventory";
 import { movementKeys } from "@/features/movements";
 import { returnKeys } from "@/features/returns";
 import { transactionKeys } from "@/features/transactions";
-import type { CasheaDepositsAcrossBusinessesInput, CasheaOrderInput, CasheaSettingsUpdate } from "@/types";
+import type { CasheaDepositsAcrossBusinessesInput, CasheaSettingsUpdate } from "@/types";
 import { casheaKeys } from "./use-cashea-queries";
-
-type AttachCasheaOrderVariables = {
-  saleId: string;
-  order: CasheaOrderInput;
-};
 
 function invalidateOrderLifecycle(queryClient: QueryClient, businessId: string) {
   queryClient.invalidateQueries({ queryKey: transactionKeys.business(businessId) });
@@ -53,10 +48,7 @@ function invalidateCasheaSettings(queryClient: QueryClient, businessId: string, 
 }
 
 export function useAttachCasheaOrder() {
-  return useBusinessMutation(
-    (businessId, { saleId, order }: AttachCasheaOrderVariables) => casheaService.attachOrder(businessId, saleId, order),
-    invalidateOrderLifecycle,
-  );
+  return useBusinessMutation(casheaService.attachOrder, invalidateOrderLifecycle);
 }
 
 export function useVoidCasheaOrder() {

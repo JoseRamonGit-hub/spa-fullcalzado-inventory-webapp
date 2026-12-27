@@ -54,6 +54,9 @@ const baseApiOrderRow = {
   void_exchange_rate: null,
   report_business_id: null,
   report_business_name: null,
+  sale_total_usd: 89,
+  discrepancy_usd: 0,
+  has_pending_discrepancy: false,
 };
 
 describe("casheaService (contratos api)", () => {
@@ -360,5 +363,79 @@ describe("casheaService (contratos api)", () => {
       p_adjustments: { iva_withheld: 9.5 },
       p_note: "Excepción",
     });
+  });
+
+  it("asocia una orden mediante api.attach_cashea_order con clave de reintento y expone la discrepancia pendiente", async () => {
+    request.mockResolvedValueOnce(
+      Response.json({
+        ...baseApiOrderRow,
+        id: "order-attached-1",
+        total_usd: 90,
+        paid_today_usd: 36,
+        financed_usd: 54,
+        coupon_usd: 0,
+        initial_coupon_usd: 0,
+        receivable_usd: 54,
+        attached_at: "2026-11-25T16:10:00Z",
+        sale_total_usd: 89,
+        discrepancy_usd: 1,
+        has_pending_discrepancy: true,
+      }),
+    );
+
+    const receipt = await casheaService.attachOrder("business-1", {
+      requestId: "req-attach-1",
+      saleId: "sale-1",
+      order: {
+        order_number: "153-DISC",
+        invoice_number: "FAC-153",
+        total_usd: 90,
+        paid_today_usd: 36,
+        financed_usd: 54,
+      },
+    });
+
+    const call = getCall(0);
+    expect(call.url.pathname).toBe("/rest/v1/rpc/attach_cashea_order");
+    expect(call.headers.get("content-profile")).toBe("api");
+    expect(call.body).toEqual({
+      p_business_id: "business-1",
+      p_request_id: "req-attach-1",
+      p_sale_id: "sale-1",
+      p_cashea: {
+        order_number: "153-DISC",
+        invoice_number: "FAC-153",
+        total_usd: 90,
+        paid_today_usd: 36,
+        financed_usd: 54,
+      },
+    });
+    expect(receipt).toMatchObject({
+      id: "order-attached-1",
+      sale_total_usd: 89,
+      total_usd: 90,
+      discrepancy_usd: 1,
+      has_pending_discrepancy: true,
+    });
+
+    request.mockResolvedValueOnce(
+      Response.json(
+        { message: "Solo el Administrador puede asociar una Orden Cashea a una venta de otro día", code: "P0001" },
+        { status: 400 },
+      ),
+    );
+    await expect(
+      casheaService.attachOrder("business-1", {
+        requestId: "req-attach-2",
+        saleId: "sale-past",
+        order: {
+          order_number: "153-PAST",
+          invoice_number: "FAC-154",
+          total_usd: 89,
+          paid_today_usd: 35,
+          financed_usd: 54,
+        },
+      }),
+    ).rejects.toThrow("Solo el Administrador puede asociar una Orden Cashea a una venta de otro día");
   });
 });

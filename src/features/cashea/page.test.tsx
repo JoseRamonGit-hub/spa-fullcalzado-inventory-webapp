@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { casheaService } from "@/services/cashea-service";
 import type { CasheaOrder } from "@/types";
@@ -429,5 +429,66 @@ describe("pie de selección de la tabla Cashea", () => {
 
     expect(screen.queryByLabelText("Órdenes seleccionadas")).not.toBeInTheDocument();
     expect(document.querySelector('[data-slot="data-table-footer"]')).toBeNull();
+  });
+});
+
+describe("discrepancias pendientes entre Venta y Orden Cashea", () => {
+  it("muestra al Administrador ambos importes registrados y la diferencia pendiente sin generar discrepancia en órdenes cuadradas", async () => {
+    const discrepantOrder: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000089",
+      order_number: "153-DISC",
+      invoice_number: "FAC-153",
+      total_usd: 90,
+      paid_today_usd: 36,
+      financed_usd: 54,
+      sale_total_usd: 89,
+      discrepancy_usd: 1,
+      has_pending_discrepancy: true,
+      attached_at: "2026-11-12T15:00:00Z",
+    };
+    const matchedOrder: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000090",
+      order_number: "153-MATCH",
+      invoice_number: "FAC-154",
+      total_usd: 50,
+      paid_today_usd: 20,
+      financed_usd: 30,
+      sale_total_usd: 50,
+      discrepancy_usd: 0,
+      has_pending_discrepancy: false,
+    };
+
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([discrepantOrder, matchedOrder]);
+    vi.mocked(casheaService.getOrder).mockImplementation(async (_businessId, orderId) => {
+      const target = orderId === discrepantOrder.id ? discrepantOrder : matchedOrder;
+      return { ...target, activity: { adjustments: [], depositReversals: [] } };
+    });
+
+    await renderCasheaEntry("/receivables/cashea?status=pending");
+
+    const discRow = await screen.findByRole("row", { name: /153-DISC/ });
+    const matchRow = screen.getByRole("row", { name: /153-MATCH/ });
+    expect(within(discRow).getByText("Discrepancia")).toBeInTheDocument();
+    expect(within(matchRow).queryByText("Discrepancia")).not.toBeInTheDocument();
+
+    fireEvent.click(within(discRow).getByText("FAC-153"));
+    const discSheet = await screen.findByRole("dialog", { name: /153-DISC/ });
+    expect(within(discSheet).getByText("Discrepancia pendiente")).toBeInTheDocument();
+    const comparison = within(discSheet).getByRole("region", { name: "Discrepancia entre documentos" });
+    expect(within(comparison).getByText("Venta registrada")).toBeInTheDocument();
+    expect(within(comparison).getByText("$89.00")).toBeInTheDocument();
+    expect(within(comparison).getByText("Orden Cashea")).toBeInTheDocument();
+    expect(within(comparison).getByText("$90.00")).toBeInTheDocument();
+    expect(within(comparison).getByText("+$1.00")).toBeInTheDocument();
+
+    fireEvent.click(within(discSheet).getByRole("button", { name: "Cerrar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    fireEvent.click(within(matchRow).getByText("FAC-154"));
+    const matchSheet = await screen.findByRole("dialog", { name: /153-MATCH/ });
+    expect(within(matchSheet).queryByRole("region", { name: "Discrepancia entre documentos" })).not.toBeInTheDocument();
+    expect(within(matchSheet).queryByText("Discrepancia pendiente")).not.toBeInTheDocument();
   });
 });
