@@ -14,7 +14,7 @@ import { useBusinessStore } from "@/features/business";
 import { businessesService } from "@/services/businesses-service";
 import { casheaService } from "@/services/cashea-service";
 import { transactionsService } from "@/services/transactions-service";
-import type { Business, CasheaOrder } from "@/types";
+import type { Business, CasheaDepositReceipt, CasheaOrder } from "@/types";
 import { parseCasheaWeeklyReportWorkbook } from "./reconciliation/parse-cashea-weekly-report";
 import * as reportReader from "./reconciliation/read-cashea-weekly-report-file";
 import { ReconcileCasheaReportPage } from "./reconcile-cashea-report-page";
@@ -188,6 +188,27 @@ function expectReportStep(label: string, completed: number) {
   expect(steps.queryAllByText("Completado")).toHaveLength(completed);
 }
 
+function makeDepositReceipt(overrides: Partial<CasheaDepositReceipt> = {}): CasheaDepositReceipt {
+  return {
+    deposit_id: overrides.deposit_id ?? "dep-1",
+    business_id: overrides.business_id ?? fullCalzado.id,
+    deposit_date: overrides.deposit_date ?? "2026-11-29",
+    received_ves: overrides.received_ves ?? 5596.8,
+    applied_rate: overrides.applied_rate ?? null,
+    original_net_usd: overrides.original_net_usd ?? null,
+    expected_net_usd: overrides.expected_net_usd ?? 139.92,
+    implied_rate: overrides.implied_rate ?? 40,
+    difference_usd: overrides.difference_usd ?? null,
+    reference: overrides.reference ?? null,
+    report_business_id: overrides.report_business_id ?? null,
+    report_adjustments: overrides.report_adjustments ?? null,
+    adjustment_note: overrides.adjustment_note ?? null,
+    created_by: overrides.created_by ?? "admin-1",
+    created_at: overrides.created_at ?? "2026-11-29T18:00:00Z",
+    order_ids: overrides.order_ids ?? ["ord-1", "ord-2"],
+  };
+}
+
 beforeEach(() => {
   vi.spyOn(businessesService, "getAccessible").mockResolvedValue([]);
   vi.spyOn(casheaService, "getOrdersForReconciliation").mockResolvedValue([]);
@@ -221,7 +242,7 @@ beforeEach(() => {
       new_initial_coupon_usd: 0,
     },
   });
-  vi.spyOn(casheaService, "registerDeposit").mockResolvedValue("dep-1");
+  vi.spyOn(casheaService, "registerDeposit").mockResolvedValue(makeDepositReceipt());
   vi.spyOn(casheaService, "registerDepositsAcrossBusinesses").mockResolvedValue([]);
   vi.spyOn(transactionsService, "getSaleLines").mockResolvedValue([]);
 });
@@ -232,7 +253,7 @@ afterEach(() => {
 
 function collectedReportOrders(netUsd = 139.92) {
   const deposit = {
-    orders: [{ count: 2 }],
+    orders_count: 2,
     expected_net_usd: netUsd,
     report_business_id: null,
     report_business: null,
@@ -314,9 +335,9 @@ describe("ReconcileCasheaReportPage", () => {
         financed_usd: 100,
       }),
     ]);
-    vi.mocked(casheaService.registerDepositsAcrossBusinesses).mockResolvedValue([
-      { business_id: fullCalzado.id, deposit_id: "dep" },
-    ]);
+    vi.mocked(casheaService.registerDepositsAcrossBusinesses)
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockResolvedValueOnce([makeDepositReceipt({ business_id: fullCalzado.id, deposit_id: "dep" })]);
     const { queryClient } = renderReconcilePage();
     await uploadMockReportFile();
     const checkbox = await screen.findByRole("checkbox", { name: /Retención de IVA/i });
@@ -355,24 +376,28 @@ describe("ReconcileCasheaReportPage", () => {
     expect(screen.getByRole("checkbox", { name: /Retención de IVA/i })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: /Continuar al depósito/ }));
     fireEvent.change(await screen.findByLabelText("Bolívares recibidos"), { target: { value: "5654.40" } });
-    fireEvent.click(screen.getByRole("button", { name: "Registrar depósito" }));
-    await waitFor(() =>
-      expect(casheaService.registerDepositsAcrossBusinesses).toHaveBeenCalledWith(
-        expect.objectContaining({
+    const submitButton = screen.getByRole("button", { name: "Registrar depósito" });
+    fireEvent.click(submitButton);
+    expect(await screen.findByText(/No se pudo registrar el Depósito Cashea/)).toBeInTheDocument();
+    fireEvent.click(submitButton);
+    await waitFor(() => expect(casheaService.registerDepositsAcrossBusinesses).toHaveBeenCalledTimes(2));
+    const [firstAdjustedPayload] = vi.mocked(casheaService.registerDepositsAcrossBusinesses).mock.calls[0];
+    const [secondAdjustedPayload] = vi.mocked(casheaService.registerDepositsAcrossBusinesses).mock.calls[1];
+    expect(secondAdjustedPayload.requestId).toBe(firstAdjustedPayload.requestId);
+    expect(secondAdjustedPayload).toMatchObject({
+      requestId: expect.any(String),
+      adjustments: { iva_withheld: 1.44 },
+      adjustmentNote: "Según el reporte",
+      entries: [
+        {
+          businessId: fullCalzado.id,
+          orderIds: ["ord-1", "ord-2"],
+          receivedVes: 5654.4,
+          originalNetUsd: 139.92,
           adjustments: { iva_withheld: 1.44 },
-          adjustmentNote: "Según el reporte",
-          entries: [
-            {
-              businessId: fullCalzado.id,
-              orderIds: ["ord-1", "ord-2"],
-              receivedVes: 5654.4,
-              originalNetUsd: 139.92,
-              adjustments: { iva_withheld: 1.44 },
-            },
-          ],
-        }),
-      ),
-    );
+        },
+      ],
+    });
   });
 
   it("concilia un reporte completo del negocio activo y registra un Depósito Cashea", async () => {
@@ -390,7 +415,7 @@ describe("ReconcileCasheaReportPage", () => {
         expected_net_usd: 86.88,
       }),
     ]);
-    vi.mocked(casheaService.registerDeposit).mockResolvedValue("dep-1");
+    vi.mocked(casheaService.registerDeposit).mockResolvedValue(makeDepositReceipt({ deposit_id: "dep-1" }));
 
     renderReconcilePage();
     await screen.findByRole("button", { name: "Seleccionar Excel" });
@@ -416,8 +441,10 @@ describe("ReconcileCasheaReportPage", () => {
       expect(casheaService.registerDeposit).toHaveBeenCalledWith(
         fullCalzado.id,
         expect.objectContaining({
+          requestId: expect.any(String),
           orderIds: ["ord-1", "ord-2"],
           receivedVes: 5596.8,
+          expectedOriginalNetUsd: 139.92,
         }),
       );
     });
@@ -482,8 +509,8 @@ describe("ReconcileCasheaReportPage", () => {
       ];
     });
     vi.mocked(casheaService.registerDepositsAcrossBusinesses).mockResolvedValue([
-      { business_id: fullCalzado.id, deposit_id: "dep-full" },
-      { business_id: estilos.id, deposit_id: "dep-estilos" },
+      makeDepositReceipt({ business_id: fullCalzado.id, deposit_id: "dep-full" }),
+      makeDepositReceipt({ business_id: estilos.id, deposit_id: "dep-estilos" }),
     ]);
 
     renderReconcilePage();
@@ -514,10 +541,11 @@ describe("ReconcileCasheaReportPage", () => {
     await waitFor(() => {
       expect(casheaService.registerDepositsAcrossBusinesses).toHaveBeenCalledWith(
         expect.objectContaining({
+          requestId: expect.any(String),
           totalReceivedVes: 5596.8,
           entries: [
-            { businessId: fullCalzado.id, orderIds: ["ord-1"], receivedVes: 2121.6 },
-            { businessId: estilos.id, orderIds: ["ord-2"], receivedVes: 3475.2 },
+            { businessId: fullCalzado.id, orderIds: ["ord-1"], receivedVes: 2121.6, originalNetUsd: 53.04 },
+            { businessId: estilos.id, orderIds: ["ord-2"], receivedVes: 3475.2, originalNetUsd: 86.88 },
           ],
         }),
       );
@@ -656,5 +684,53 @@ describe("ReconcileCasheaReportPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByText("2 órdenes coinciden")).toBeInTheDocument();
+  });
+
+  it("reutiliza la misma clave requestId al reintentar un cobro conciliado y bloquea ajustes con cobertura parcial", async () => {
+    vi.spyOn(reportReader, "readCasheaWeeklyReportFile").mockResolvedValue({
+      ...parsedTwoOrderReport,
+      summary: {
+        ...parsedTwoOrderReport.summary,
+        ivaWithheldUsd: 1.44,
+        totalTechnologicalServicesUsd: 12.24,
+        totalPayableUsd: 141.36,
+      },
+      alerts: { ...parsedTwoOrderReport.alerts, hasIvaWithholding: true, hasAnyAlert: true },
+    });
+    vi.mocked(businessesService.getAccessible).mockResolvedValue([fullCalzado]);
+    vi.mocked(casheaService.getOrdersForReconciliation).mockResolvedValue([
+      makeOrder({ id: "ord-1", order_number: "252095274", total_usd: 100, paid_today_usd: 40, financed_usd: 60 }),
+    ]);
+    vi.mocked(casheaService.registerDeposit)
+      .mockRejectedValueOnce(new Error("Network down"))
+      .mockResolvedValueOnce(makeDepositReceipt({ deposit_id: "dep-retry" }));
+
+    renderReconcilePage();
+    await uploadMockReportFile();
+
+    // Partial coverage (1 of 2 orders): adjustment checkbox is disabled and cannot be applied
+    const checkbox = await screen.findByRole("checkbox", { name: /Retención de IVA/i });
+    expect(checkbox).toBeDisabled();
+    expect(screen.getByText(/debes incluir todas las órdenes del reporte/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisar depósito/i }));
+    fireEvent.change(await screen.findByLabelText("Bolívares recibidos"), { target: { value: "2121.60" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Acepto estas diferencias/i }));
+
+    const submitButton = screen.getByRole("button", { name: "Registrar depósito" });
+    await waitFor(() => expect(submitButton).toBeEnabled());
+
+    fireEvent.click(submitButton);
+    expect(await screen.findByText(/No se pudo registrar el Depósito Cashea/)).toBeInTheDocument();
+
+    // Retry must send the exact same requestId
+    fireEvent.click(submitButton);
+    await waitFor(() => expect(casheaService.registerDeposit).toHaveBeenCalledTimes(2));
+
+    const firstPayload = vi.mocked(casheaService.registerDeposit).mock.calls[0][1];
+    const secondPayload = vi.mocked(casheaService.registerDeposit).mock.calls[1][1];
+    expect(firstPayload.requestId).toBeTruthy();
+    expect(secondPayload.requestId).toBe(firstPayload.requestId);
+    expect(firstPayload.expectedOriginalNetUsd).toBe(53.04);
   });
 });

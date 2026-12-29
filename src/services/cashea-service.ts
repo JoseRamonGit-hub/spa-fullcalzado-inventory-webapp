@@ -4,8 +4,12 @@ import { readAllPages } from "./read-all-pages";
 import {
   toAdjustedCasheaOrderReceipt,
   toAttachedCasheaOrderReceipt,
+  toCasheaDepositReceipt,
+  toCasheaDepositWithOrders,
   toCasheaOrder,
+  toReconciliationCasheaOrder,
   toReportOriginDeposit,
+  toRevertedCasheaDepositReceipt,
   toVoidedCasheaOrderReceipt,
   type ApiCashCloseOrderRow,
   type ApiOrderDetailRow,
@@ -18,8 +22,7 @@ import type {
   CalendarDateRange,
   CasheaCashCloseOrder,
   CasheaCollectionStatus,
-  CasheaDepositAcrossBusinessesResult,
-  CasheaDepositInput,
+  CasheaDepositReceipt,
   CasheaDepositReversal,
   CasheaDepositsAcrossBusinessesInput,
   CasheaDepositWithOrders,
@@ -36,11 +39,12 @@ import type {
   CasheaStatusFilter,
   ProcessCasheaReturnPayload,
   ProcessCasheaReturnResult,
+  RegisterCasheaDepositPayload,
+  RevertedCasheaDepositReceipt,
   VoidedCasheaOrderReceipt,
 } from "@/types";
 import type { Json } from "@/types/supabase";
 
-const REPORT_ORIGIN = "report_business_id, report_business:businesses!cashea_deposits_report_business_id_fkey(name)";
 const API_ORDER_COLUMNS =
   "id, business_id, sale_id, sale_date, exchange_rate, order_number, invoice_number, total_usd, paid_today_usd, financed_usd, coupon_usd, initial_coupon_usd, receivable_usd, service_fee_pct, advance_fee_pct, iva_pct, islr_pct, advance_discount_usd, expected_net_usd, status, deposit_id, collected_at, voided_at, voided_by, void_reason, void_note, created_by, created_at, attached_at, void_exchange_rate, report_business_id, report_business_name, sale_total_usd, discrepancy_usd, has_pending_discrepancy, has_adjustments" as const;
 
@@ -107,63 +111,27 @@ export const casheaService = {
     filter: CasheaReconciliationOrdersFilter,
     signal?: AbortSignal,
   ): Promise<CasheaOrder[]> => {
-    const uniqueOrderNumbers = Array.from(
+    const normalizedOrderNumbers = Array.from(
       new Set(
         filter.orderNumbers.flatMap((value) => {
           const trimmed = value.trim();
           if (!trimmed) return [];
           const stripped = trimmed.replace(/^#+/, "");
-          if (!stripped) return [trimmed];
-          return [stripped, `#${stripped}`];
+          return [stripped || trimmed];
         }),
       ),
     );
-    const orderNumberChunks: string[][] = [];
-    const chunkSize = 100;
-    for (let index = 0; index < uniqueOrderNumbers.length; index += chunkSize) {
-      orderNumberChunks.push(uniqueOrderNumbers.slice(index, index + chunkSize));
-    }
 
-    let pendingPeriodQuery = supabase
-      .from("cashea_orders")
-      .select("*")
-      .eq("business_id", businessId)
-      .eq("status", "pending")
-      .gte("sale_date", filter.from)
-      .lte("sale_date", filter.to)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false });
-    if (signal) pendingPeriodQuery = pendingPeriodQuery.abortSignal(signal);
-
-    const chunkPromises = orderNumberChunks.map(async (chunk) => {
-      let query = supabase
-        .from("cashea_orders")
-        .select(
-          `*, deposit:cashea_deposits!cashea_orders_business_deposit_fkey(
-          ${REPORT_ORIGIN},original_net_usd,expected_net_usd,report_adjustments,
-          orders:cashea_orders!cashea_orders_business_deposit_fkey(count)
-        )`,
-        )
-        .eq("business_id", businessId)
-        .in("order_number", chunk)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false });
-      if (signal) query = query.abortSignal(signal);
-      return readAllPages(query);
+    let query = supabase.schema("api").rpc("get_cashea_orders_for_reconciliation", {
+      p_business_id: businessId,
+      p_from: filter.from,
+      p_to: filter.to,
+      p_order_numbers: normalizedOrderNumbers,
     });
+    if (signal) query = query.abortSignal(signal);
 
-    const [pendingInPeriod, ...matchedByOrderNumber] = await Promise.all([
-      readAllPages(pendingPeriodQuery),
-      ...chunkPromises,
-    ]);
-
-    const ordersById = new Map<string, CasheaOrder>();
-    for (const order of pendingInPeriod) ordersById.set(order.id, order);
-    for (const batch of matchedByOrderNumber) {
-      for (const order of batch) ordersById.set(order.id, order);
-    }
-
-    return Array.from(ordersById.values());
+    const rows = await readAllPages(query);
+    return rows.map(toReconciliationCasheaOrder);
   },
 
   getOrdersForCashClose: async (
@@ -335,69 +303,78 @@ export const casheaService = {
   },
 
   getDeposit: async (businessId: string, depositId: string, signal?: AbortSignal): Promise<CasheaDepositWithOrders> => {
-    let query = supabase
-      .from("cashea_deposits")
-      .select("*, cashea_orders!cashea_orders_business_deposit_fkey(order_number)")
-      .eq("business_id", businessId)
-      .eq("id", depositId);
+    let query = supabase.schema("api").rpc("get_cashea_deposit", {
+      p_business_id: businessId,
+      p_deposit_id: depositId,
+    });
     if (signal) query = query.abortSignal(signal);
 
     const { data, error } = await query.single();
 
     if (error) throw toServiceError(error);
-    return data;
+    return toCasheaDepositWithOrders(data);
   },
 
-  registerDeposit: async (businessId: string, deposit: CasheaDepositInput): Promise<string> => {
-    const { data, error } = await supabase.rpc("register_cashea_deposit", {
-      p_business_id: businessId,
-      p_order_ids: deposit.orderIds,
-      p_received_ves: deposit.receivedVes,
-      p_deposit_date: deposit.depositDate,
-      p_applied_rate: deposit.appliedRate ?? undefined,
-      p_reference: deposit.reference ?? undefined,
-    });
+  registerDeposit: async (businessId: string, deposit: RegisterCasheaDepositPayload): Promise<CasheaDepositReceipt> => {
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("register_cashea_deposit", {
+        p_business_id: businessId,
+        p_request_id: deposit.requestId,
+        p_order_ids: deposit.orderIds,
+        p_received_ves: deposit.receivedVes,
+        p_deposit_date: deposit.depositDate,
+        p_applied_rate: deposit.appliedRate ?? undefined,
+        p_reference: deposit.reference ?? undefined,
+        p_expected_original_net_usd: deposit.expectedOriginalNetUsd,
+      })
+      .single();
 
     if (error) throw toServiceError(error);
-    return data;
+    return toCasheaDepositReceipt(data);
   },
 
   registerDepositsAcrossBusinesses: async (
     payload: CasheaDepositsAcrossBusinessesInput,
-  ): Promise<CasheaDepositAcrossBusinessesResult[]> => {
-    const args = {
+  ): Promise<CasheaDepositReceipt[]> => {
+    const { data, error } = await supabase.schema("api").rpc("register_cashea_deposits", {
       p_report_business_id: payload.reportBusinessId,
+      p_request_id: payload.requestId,
       p_entries: payload.entries.map((entry) => ({
         business_id: entry.businessId,
         order_ids: entry.orderIds,
         received_ves: entry.receivedVes,
-        ...(payload.adjustments && { original_net_usd: entry.originalNetUsd, adjustments: entry.adjustments }),
+        original_net_usd: entry.originalNetUsd,
+        ...(payload.adjustments && { adjustments: entry.adjustments ?? {} }),
       })) as Json,
       p_total_received_ves: payload.totalReceivedVes,
       p_deposit_date: payload.depositDate,
       p_applied_rate: payload.appliedRate ?? undefined,
       p_reference: payload.reference ?? undefined,
-    };
-    const { data, error } = payload.adjustments
-      ? await supabase.rpc("register_adjusted_cashea_deposits", {
-          ...args,
-          p_adjustments: payload.adjustments,
-          p_note: payload.adjustmentNote,
-        })
-      : await supabase.rpc("register_cashea_deposits_across_businesses", args);
-
-    if (error) throw toServiceError(error);
-    return data;
-  },
-
-  revertDeposit: async (businessId: string, { depositId, note }: CasheaDepositReversal): Promise<void> => {
-    const { error } = await supabase.rpc("revert_cashea_deposit", {
-      p_business_id: businessId,
-      p_deposit_id: depositId,
-      p_note: note,
+      p_adjustments: payload.adjustments ?? undefined,
+      p_adjustment_note: payload.adjustmentNote ?? undefined,
     });
 
     if (error) throw toServiceError(error);
+    return (data ?? []).map(toCasheaDepositReceipt);
+  },
+
+  revertDeposit: async (
+    businessId: string,
+    { requestId, depositId, note }: CasheaDepositReversal,
+  ): Promise<RevertedCasheaDepositReceipt> => {
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("revert_cashea_deposit", {
+        p_business_id: businessId,
+        p_request_id: requestId,
+        p_deposit_id: depositId,
+        p_note: note,
+      })
+      .single();
+
+    if (error) throw toServiceError(error);
+    return toRevertedCasheaDepositReceipt(data);
   },
 
   getSettings: async (businessId: string, signal?: AbortSignal): Promise<CasheaSettings> => {

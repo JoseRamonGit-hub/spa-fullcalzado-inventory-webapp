@@ -639,6 +639,33 @@ export type Database = {
           sale_date: string;
         }[];
       };
+      get_cashea_deposit: {
+        Args: { p_business_id: string; p_deposit_id: string };
+        Returns: {
+          adjustment_note: string;
+          applied_rate: number;
+          business_id: string;
+          created_at: string;
+          created_by: string;
+          created_by_fullname: string;
+          deposit_date: string;
+          difference_usd: number;
+          expected_net_usd: number;
+          id: string;
+          implied_rate: number;
+          orders: Json;
+          original_net_usd: number;
+          received_ves: number;
+          reference: string;
+          report_adjustments: Json;
+          report_business_id: string;
+          report_business_name: string;
+          revert_note: string;
+          reverted_at: string;
+          reverted_by: string;
+          reverted_by_fullname: string;
+        }[];
+      };
       get_cashea_order_detail: {
         Args: { p_business_id: string; p_order_id: string };
         Returns: {
@@ -718,6 +745,51 @@ export type Database = {
           sale_lines: Json;
           sale_total_usd: number;
           sale_total_ves: number;
+          service_fee_pct: number;
+          status: Database["public"]["Enums"]["cashea_order_status"];
+          total_usd: number;
+          void_exchange_rate: number;
+          void_note: string;
+          void_reason: Database["public"]["Enums"]["cashea_void_reason"];
+          voided_at: string;
+          voided_by: string;
+        }[];
+      };
+      get_cashea_orders_for_reconciliation: {
+        Args: {
+          p_business_id: string;
+          p_from: string;
+          p_order_numbers?: string[];
+          p_to: string;
+        };
+        Returns: {
+          advance_discount_usd: number;
+          advance_fee_pct: number;
+          attached_at: string;
+          business_id: string;
+          collected_at: string;
+          coupon_usd: number;
+          created_at: string;
+          created_by: string;
+          deposit: Json;
+          deposit_id: string;
+          discrepancy_usd: number;
+          exchange_rate: number;
+          expected_net_usd: number;
+          financed_usd: number;
+          has_adjustments: boolean;
+          has_pending_discrepancy: boolean;
+          id: string;
+          initial_coupon_usd: number;
+          invoice_number: string;
+          islr_pct: number;
+          iva_pct: number;
+          order_number: string;
+          paid_today_usd: number;
+          receivable_usd: number;
+          sale_date: string;
+          sale_id: string;
+          sale_total_usd: number;
           service_fee_pct: number;
           status: Database["public"]["Enums"]["cashea_order_status"];
           total_usd: number;
@@ -903,6 +975,96 @@ export type Database = {
           source: Database["public"]["Enums"]["exchange_modes"];
           updated_at: string;
           updated_by: string;
+        }[];
+      };
+      register_cashea_deposit: {
+        Args: {
+          p_applied_rate?: number;
+          p_business_id: string;
+          p_deposit_date: string;
+          p_expected_original_net_usd: number;
+          p_order_ids: string[];
+          p_received_ves: number;
+          p_reference?: string;
+          p_request_id: string;
+        };
+        Returns: {
+          adjustment_note: string;
+          applied_rate: number;
+          business_id: string;
+          created_at: string;
+          created_by: string;
+          deposit_date: string;
+          deposit_id: string;
+          difference_usd: number;
+          expected_net_usd: number;
+          implied_rate: number;
+          order_ids: string[];
+          original_net_usd: number;
+          received_ves: number;
+          reference: string;
+          report_adjustments: Json;
+          report_business_id: string;
+        }[];
+      };
+      register_cashea_deposits: {
+        Args: {
+          p_adjustment_note?: string;
+          p_adjustments?: Json;
+          p_applied_rate?: number;
+          p_deposit_date: string;
+          p_entries: Json;
+          p_reference?: string;
+          p_report_business_id: string;
+          p_request_id: string;
+          p_total_received_ves: number;
+        };
+        Returns: {
+          adjustment_note: string;
+          applied_rate: number;
+          business_id: string;
+          created_at: string;
+          created_by: string;
+          deposit_date: string;
+          deposit_id: string;
+          difference_usd: number;
+          expected_net_usd: number;
+          implied_rate: number;
+          order_ids: string[];
+          original_net_usd: number;
+          received_ves: number;
+          reference: string;
+          report_adjustments: Json;
+          report_business_id: string;
+        }[];
+      };
+      revert_cashea_deposit: {
+        Args: {
+          p_business_id: string;
+          p_deposit_id: string;
+          p_note: string;
+          p_request_id: string;
+        };
+        Returns: {
+          adjustment_note: string;
+          applied_rate: number;
+          business_id: string;
+          created_at: string;
+          created_by: string;
+          deposit_date: string;
+          deposit_id: string;
+          difference_usd: number;
+          expected_net_usd: number;
+          implied_rate: number;
+          original_net_usd: number;
+          received_ves: number;
+          reference: string;
+          reopened_order_ids: string[];
+          report_adjustments: Json;
+          report_business_id: string;
+          revert_note: string;
+          reverted_at: string;
+          reverted_by: string;
         }[];
       };
       set_product_active: {

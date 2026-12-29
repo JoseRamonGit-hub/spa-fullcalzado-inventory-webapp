@@ -12,6 +12,7 @@ import { CasheaDialogSummary, CasheaOrderInvoice } from "../shared/cashea-dialog
 import { CasheaBadgedLogo } from "../shared/cashea-logo-icon";
 import { CasheaOrderAmountList } from "../shared/cashea-order-amount-list";
 import { CasheaOrderNumber } from "../shared/cashea-order-primitives";
+import { useIdempotentRequestId } from "../shared/use-idempotent-request-id";
 
 type RegisterCasheaDepositDialogProps = {
   isOpen: boolean;
@@ -28,6 +29,7 @@ export function RegisterCasheaDepositDialog({
 }: RegisterCasheaDepositDialogProps) {
   const registerMutation = useRegisterCasheaDeposit();
   const [singleOrder] = orders.length === 1 ? orders : [];
+  const { getRequestId, clearRequestId } = useIdempotentRequestId();
 
   const depositForm = useCasheaDepositForm({
     orders,
@@ -35,7 +37,21 @@ export function RegisterCasheaDepositDialog({
   });
 
   async function registerDeposit(deposit: CasheaDepositInput) {
-    await registerMutation.mutateAsync(deposit);
+    const expectedOriginalNetUsd = depositForm.preview.expectedNetUsd;
+    const requestId = getRequestId([
+      [...deposit.orderIds].sort(),
+      deposit.receivedVes,
+      deposit.depositDate,
+      deposit.appliedRate,
+      deposit.reference,
+      expectedOriginalNetUsd,
+    ]);
+    await registerMutation.mutateAsync({
+      ...deposit,
+      requestId,
+      expectedOriginalNetUsd,
+    });
+    clearRequestId();
     toast.success(singleOrder ? "Orden Cashea cobrada" : `${formatInteger(orders.length)} órdenes Cashea cobradas`);
     onRegistered?.(deposit.orderIds);
     onOpenChange(false);

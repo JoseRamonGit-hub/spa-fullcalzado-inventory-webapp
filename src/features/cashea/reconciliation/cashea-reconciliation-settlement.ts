@@ -125,7 +125,7 @@ export function reconcilePreviousDeposits(
   let paidCents = 0;
   for (const orders of collected.values()) {
     const { deposit, business_id } = orders[0];
-    if (deposit?.orders?.[0]?.count !== orders.length || deposit.expected_net_usd == null) return null;
+    if (deposit?.orders_count !== orders.length || deposit.expected_net_usd == null) return null;
     paidCents += toCents(deposit.expected_net_usd);
     if (!pendingBusinesses.size) continue;
 

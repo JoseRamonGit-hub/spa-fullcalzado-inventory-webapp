@@ -11,6 +11,7 @@ import { useCasheaDeposit } from "../data/use-cashea-queries";
 import { CasheaDialogError, CasheaDialogSummary } from "../shared/cashea-dialog-summary";
 import { CasheaBadgedLogo } from "../shared/cashea-logo-icon";
 import { CasheaOrderNumber } from "../shared/cashea-order-primitives";
+import { useIdempotentRequestId } from "../shared/use-idempotent-request-id";
 
 const REVERT_ERROR_MESSAGE = "No se pudo revertir el Depósito Cashea. Revisa la conexión e intenta de nuevo.";
 
@@ -24,13 +25,19 @@ export function RevertCasheaDepositDialog({ isOpen, onOpenChange, depositId }: R
   const depositQuery = useCasheaDeposit(depositId, isOpen);
   const deposit = depositQuery.data;
   const revertMutation = useRevertCasheaDeposit();
+  const { getRequestId, clearRequestId } = useIdempotentRequestId();
   const form = useAppForm({ defaultValues: { note: "" }, onSubmit: revertDeposit });
   const note = useStore(form.store, (state) => state.values.note.trim());
   const reversal = deposit && note ? { depositId, note } : null;
 
   async function revertDeposit() {
     if (!reversal) return;
-    await revertMutation.mutateAsync(reversal);
+    const requestId = getRequestId([reversal.depositId, reversal.note]);
+    await revertMutation.mutateAsync({
+      ...reversal,
+      requestId,
+    });
+    clearRequestId();
     toast.success("Depósito Cashea revertido");
     onOpenChange(false);
   }

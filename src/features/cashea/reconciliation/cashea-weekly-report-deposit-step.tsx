@@ -16,6 +16,7 @@ import { prorateReceivedVesAcrossBusinesses, type CasheaReconciliationResult } f
 import { CasheaDepositFormFields, CasheaDepositPreviewSummary } from "../deposits/cashea-deposit-preview";
 import { CasheaDialogError, CasheaDialogSummary, CasheaDialogWarning } from "../shared/cashea-dialog-summary";
 import { CasheaBusinessBreakdown, CasheaReportAlly } from "../shared/cashea-order-primitives";
+import { useIdempotentRequestId } from "../shared/use-idempotent-request-id";
 import { CasheaWeeklyReportStep } from "./cashea-weekly-report-step";
 
 type CasheaWeeklyReportDepositStepProps = {
@@ -65,6 +66,7 @@ export function CasheaWeeklyReportDepositStep({
   const includesOtherBusinesses = singleGroup?.business.id !== reportBusiness.id;
   const registerSingleMutation = useRegisterCasheaDeposit(singleGroup?.business.id);
   const registerMultiMutation = useRegisterCasheaDepositsAcrossBusinesses();
+  const { getRequestId, clearRequestId } = useIdempotentRequestId();
   const isSubmitting = registerSingleMutation.isPending || registerMultiMutation.isPending;
 
   const depositForm = useCasheaDepositForm({
@@ -107,29 +109,58 @@ export function CasheaWeeklyReportDepositStep({
 
     try {
       if (singleGroup && !includesOtherBusinesses && !adjusted) {
+        const orderIds = singleGroup.orders.map((order) => order.id);
+        const expectedOriginalNetUsd = singleGroup.totals.expectedNetUsd;
+        const requestId = getRequestId([
+          "single",
+          singleGroup.business.id,
+          [...orderIds].sort(),
+          deposit.receivedVes,
+          deposit.depositDate,
+          deposit.appliedRate,
+          deposit.reference,
+          expectedOriginalNetUsd,
+        ]);
         await registerSingleMutation.mutateAsync({
-          orderIds: singleGroup.orders.map((order) => order.id),
+          requestId,
+          orderIds,
           receivedVes: deposit.receivedVes,
           depositDate: deposit.depositDate,
           appliedRate: deposit.appliedRate,
           reference: deposit.reference,
+          expectedOriginalNetUsd,
         });
       } else {
+        const appliedAdjustments = adjusted ? adjustmentAmounts(reconciliation.appliedAdjustments) : undefined;
+        const entries = reconciliation.businessGroups.map((group) => ({
+          businessId: group.business.id,
+          originalNetUsd: group.totals.expectedNetUsd,
+          ...(adjusted && { adjustments: adjustmentAmounts(group.adjustments) }),
+          orderIds: group.orders.map((order) => order.id),
+          receivedVes: singleGroup ? deposit.receivedVes : (businessAllocations?.get(group.business.id) ?? 0),
+        }));
+        const requestId = getRequestId([
+          "multi",
+          reportBusiness.id,
+          deposit.receivedVes,
+          deposit.depositDate,
+          deposit.appliedRate,
+          deposit.reference,
+          appliedAdjustments ?? null,
+          adjusted ? adjustmentNote || null : null,
+          entries.map((entry) => ({
+            ...entry,
+            orderIds: [...entry.orderIds].sort(),
+          })),
+        ]);
         await registerMultiMutation.mutateAsync({
+          requestId,
           reportBusinessId: reportBusiness.id,
           ...(adjusted && {
-            adjustments: adjustmentAmounts(reconciliation.appliedAdjustments),
+            adjustments: appliedAdjustments,
             adjustmentNote: adjustmentNote || undefined,
           }),
-          entries: reconciliation.businessGroups.map((group) => ({
-            businessId: group.business.id,
-            ...(adjusted && {
-              originalNetUsd: group.totals.expectedNetUsd,
-              adjustments: adjustmentAmounts(group.adjustments),
-            }),
-            orderIds: group.orders.map((order) => order.id),
-            receivedVes: singleGroup ? deposit.receivedVes : (businessAllocations?.get(group.business.id) ?? 0),
-          })),
+          entries,
           totalReceivedVes: deposit.receivedVes,
           depositDate: deposit.depositDate,
           appliedRate: deposit.appliedRate,
@@ -137,6 +168,7 @@ export function CasheaWeeklyReportDepositStep({
         });
       }
 
+      clearRequestId();
       const count = reconciliation.counts.collectible;
       toast.success(
         singleGroup

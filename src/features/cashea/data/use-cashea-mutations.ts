@@ -78,8 +78,13 @@ export function useRegisterCasheaDepositsAcrossBusinesses() {
     mutationFn: (payload: CasheaDepositsAcrossBusinessesInput) =>
       casheaService.registerDepositsAcrossBusinesses(payload),
     onSuccess: (_, variables) => {
+      const collectedBusinesses = new Set<string>();
       for (const entry of variables.entries) {
+        collectedBusinesses.add(entry.businessId);
         invalidateCasheaBusiness(queryClient, entry.businessId);
+      }
+      if (!collectedBusinesses.has(variables.reportBusinessId)) {
+        queryClient.invalidateQueries({ queryKey: casheaKeys.business(variables.reportBusinessId) });
       }
     },
   });

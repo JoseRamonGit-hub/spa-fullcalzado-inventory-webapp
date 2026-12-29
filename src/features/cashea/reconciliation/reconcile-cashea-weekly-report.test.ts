@@ -539,7 +539,7 @@ describe("reconcileCasheaWeeklyReport", () => {
     const report = createSampleReport({ ivaWithheldUsd: 1.44, totalServicesUsd: 12.24, totalPayableUsd: 141.36 });
     const first = createCasheaOrder({ status: "collected", deposit_id: "paid" });
     first.deposit = {
-      orders: [{ count: 1 }],
+      orders_count: 1,
       report_business_id: null,
       report_business: null,
       original_net_usd: 53.04,

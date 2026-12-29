@@ -16,7 +16,7 @@ export type CasheaOrder = Tables<"cashea_orders"> & {
   has_adjustments?: boolean;
   deposit?:
     | (CasheaDepositAudit & {
-        orders?: { count: number }[];
+        orders_count?: number;
         report_business_id: string | null;
         report_business: Pick<Business, "name"> | null;
       })
@@ -168,6 +168,11 @@ export type CasheaDepositInput = {
   reference: string | null;
 };
 
+export type RegisterCasheaDepositPayload = CasheaDepositInput & {
+  requestId: string;
+  expectedOriginalNetUsd: number;
+};
+
 export type CasheaAdjustmentKey =
   | "iva_withheld"
   | "prior_cancellations"
@@ -177,7 +182,7 @@ export type CasheaAdjustmentKey =
 export type CasheaAdjustments = Partial<Record<CasheaAdjustmentKey, number>>;
 
 export type CasheaDepositBusinessEntry = {
-  originalNetUsd?: number;
+  originalNetUsd: number;
   adjustments?: CasheaAdjustments;
   businessId: string;
   orderIds: string[];
@@ -185,6 +190,7 @@ export type CasheaDepositBusinessEntry = {
 };
 
 export type CasheaDepositsAcrossBusinessesInput = {
+  requestId: string;
   adjustments?: CasheaAdjustments;
   adjustmentNote?: string;
   reportBusinessId: string;
@@ -195,9 +201,23 @@ export type CasheaDepositsAcrossBusinessesInput = {
   reference: string | null;
 };
 
-export type CasheaDepositAcrossBusinessesResult = {
-  business_id: string;
+export type CasheaDepositReceipt = {
   deposit_id: string;
+  business_id: string;
+  deposit_date: string;
+  received_ves: number;
+  applied_rate: number | null;
+  original_net_usd: number | null;
+  expected_net_usd: number;
+  implied_rate: number | null;
+  difference_usd: number | null;
+  reference: string | null;
+  report_business_id: string | null;
+  report_adjustments: CasheaDeposit["report_adjustments"];
+  adjustment_note: string | null;
+  created_by: string;
+  created_at: string;
+  order_ids: string[];
 };
 
 export type CasheaReconciliationOrdersFilter = {
@@ -207,12 +227,23 @@ export type CasheaReconciliationOrdersFilter = {
 };
 
 export type CasheaDepositReversal = {
+  requestId: string;
   depositId: string;
   note: string;
 };
 
+export type RevertedCasheaDepositReceipt = Omit<CasheaDepositReceipt, "order_ids"> & {
+  reverted_at: string;
+  reverted_by: string;
+  revert_note: string;
+  reopened_order_ids: string[];
+};
+
 export type CasheaDepositWithOrders = CasheaDeposit & {
   cashea_orders: Pick<CasheaOrder, "order_number">[];
+  report_business_name?: string | null;
+  created_by_fullname?: string | null;
+  reverted_by_fullname?: string | null;
 };
 
 export type CasheaOrderAdjustment = {

@@ -1,5 +1,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { productKeys } from "@/features/inventory";
+import { movementKeys } from "@/features/movements";
+import { transactionKeys } from "@/features/transactions";
 import { casheaService } from "@/services/cashea-service";
 import type { CasheaOrder } from "@/types";
 import { formatCalendarDateString, formatDateTime } from "@/utils/formatters";
@@ -554,5 +557,176 @@ describe("discrepancias pendientes entre Venta y Orden Cashea", () => {
     const matchSheet = await screen.findByRole("dialog", { name: /153-MATCH/ });
     expect(within(matchSheet).queryByRole("region", { name: "Discrepancia entre documentos" })).not.toBeInTheDocument();
     expect(within(matchSheet).queryByText("Discrepancia pendiente")).not.toBeInTheDocument();
+  });
+});
+
+describe("ciclo completo de cobro y reversión de depósito Cashea", () => {
+  it("cobra una orden, invalida módulos dependientes, revierte el depósito y conserva la auditoría en la orden reabierta", async () => {
+    const cycleOrder: CasheaOrder = { ...order, expected_net_usd: 26.52 };
+    const collectedCycleOrder: CasheaOrder = {
+      ...cycleOrder,
+      status: "collected",
+      deposit_id: "dep-cycle",
+      collected_at: "2026-11-20T14:00:00Z",
+    };
+    let phase: "pending" | "collected" | "reverted" = "pending";
+
+    vi.mocked(casheaService.getOrders).mockImplementation(async (_businessId, filter) => {
+      if (filter.status === "pending") return phase === "collected" ? [] : [cycleOrder];
+      if (filter.status === "collected") return phase === "collected" ? [collectedCycleOrder] : [];
+      return [phase === "collected" ? collectedCycleOrder : cycleOrder];
+    });
+    vi.mocked(casheaService.getOrderCounts).mockImplementation(async () =>
+      phase === "collected"
+        ? { pending: 0, collected: 1, voided: 0, all: 1 }
+        : { pending: 1, collected: 0, voided: 0, all: 1 },
+    );
+    vi.mocked(casheaService.getOrder).mockImplementation(async () => {
+      if (phase === "collected") {
+        return {
+          ...collectedCycleOrder,
+          deposit: {
+            original_net_usd: 26.52,
+            expected_net_usd: 26.52,
+            report_adjustments: null,
+            adjustment_note: null,
+            report_business_id: null,
+            report_business: null,
+            operator: { fullname: "Maria Admin" },
+          },
+          activity: { adjustments: [], depositReversals: [] },
+        };
+      }
+      return {
+        ...cycleOrder,
+        activity: {
+          adjustments: [],
+          depositReversals:
+            phase === "reverted"
+              ? [
+                  {
+                    deposit_id: "dep-cycle",
+                    collected_at: "2026-11-20T14:00:00Z",
+                    deposit: {
+                      reverted_at: "2026-11-21T09:00:00Z",
+                      revert_note: "Depósito aplicado a fecha incorrecta",
+                      original_net_usd: 26.52,
+                      expected_net_usd: 26.52,
+                      report_adjustments: null,
+                      adjustment_note: null,
+                      operator: { fullname: "Maria Admin" },
+                    },
+                  },
+                ]
+              : [],
+        },
+      };
+    });
+    const depositFields = {
+      business_id: cycleOrder.business_id,
+      deposit_date: "2026-11-20",
+      received_ves: 1060.8,
+      applied_rate: 40,
+      original_net_usd: null,
+      expected_net_usd: 26.52,
+      implied_rate: 40,
+      difference_usd: 0,
+      reference: "REF-CYCLE",
+      report_business_id: null,
+      report_adjustments: null,
+      adjustment_note: null,
+      created_by: cycleOrder.created_by,
+      created_at: "2026-11-20T14:00:00Z",
+    };
+    vi.mocked(casheaService.getDeposit).mockResolvedValue({
+      ...depositFields,
+      id: "dep-cycle",
+      reverted_at: null,
+      reverted_by: null,
+      revert_note: null,
+      cashea_orders: [{ order_number: cycleOrder.order_number }],
+    });
+    const registerSpy = vi.spyOn(casheaService, "registerDeposit").mockImplementation(async () => {
+      phase = "collected";
+      return { ...depositFields, deposit_id: "dep-cycle", order_ids: [cycleOrder.id] };
+    });
+    const revertSpy = vi.spyOn(casheaService, "revertDeposit").mockImplementation(async () => {
+      phase = "reverted";
+      return {
+        ...depositFields,
+        deposit_id: "dep-cycle",
+        reverted_at: "2026-11-21T09:00:00Z",
+        reverted_by: cycleOrder.created_by,
+        revert_note: "Depósito aplicado a fecha incorrecta",
+        reopened_order_ids: [cycleOrder.id],
+      };
+    });
+
+    const { queryClient } = await renderCasheaEntry("/receivables/cashea?status=pending");
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const pendingRow = await screen.findByRole("row", { name: /6400685/ });
+    fireEvent.click(within(pendingRow).getByRole("button", { name: /Cobrar orden Cashea 6400685/ }));
+
+    const collectDialog = await screen.findByRole("alertdialog", { name: /Cobrar orden Cashea/ });
+    fireEvent.change(within(collectDialog).getByLabelText("Bolívares recibidos"), { target: { value: "1060.80" } });
+    fireEvent.change(within(collectDialog).getByLabelText("Tasa aplicada"), { target: { value: "40" } });
+    fireEvent.click(within(collectDialog).getByRole("button", { name: "Registrar depósito" }));
+
+    await waitFor(() =>
+      expect(registerSpy).toHaveBeenCalledWith(
+        cycleOrder.business_id,
+        expect.objectContaining({
+          requestId: expect.any(String),
+          orderIds: [cycleOrder.id],
+          receivedVes: 1060.8,
+          appliedRate: 40,
+          expectedOriginalNetUsd: 26.52,
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: casheaKeys.business(cycleOrder.business_id) });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: transactionKeys.business(cycleOrder.business_id) });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: productKeys.business(cycleOrder.business_id) });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: movementKeys.business(cycleOrder.business_id) });
+
+    invalidateSpy.mockClear();
+    fireEvent.click(screen.getByRole("radio", { name: /Cobradas/ }));
+    const collectedRow = await screen.findByRole("row", { name: /6400685/ });
+    fireEvent.click(within(collectedRow).getByRole("button", { name: /Revertir depósito de la orden Cashea 6400685/ }));
+
+    const revertDialog = await screen.findByRole("alertdialog", { name: /Revertir depósito Cashea/ });
+    expect(await within(revertDialog).findByText("$26.52")).toBeInTheDocument();
+    fireEvent.change(within(revertDialog).getByLabelText("Nota"), {
+      target: { value: "Depósito aplicado a fecha incorrecta" },
+    });
+    fireEvent.click(within(revertDialog).getByRole("button", { name: "Revertir depósito" }));
+
+    await waitFor(() =>
+      expect(revertSpy).toHaveBeenCalledWith(
+        cycleOrder.business_id,
+        expect.objectContaining({
+          requestId: expect.any(String),
+          depositId: "dep-cycle",
+          note: "Depósito aplicado a fecha incorrecta",
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: casheaKeys.business(cycleOrder.business_id) });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: transactionKeys.business(cycleOrder.business_id) });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: productKeys.business(cycleOrder.business_id) });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: movementKeys.business(cycleOrder.business_id) });
+
+    fireEvent.click(screen.getByRole("radio", { name: /Pendientes/ }));
+    const reopenedRow = await screen.findByRole("row", { name: /6400685/ });
+    fireEvent.click(within(reopenedRow).getByText(cycleOrder.invoice_number));
+
+    const detail = await screen.findByRole("dialog", { name: /6400685/ });
+    expect(await within(detail).findByText("Depósito Cashea revertido")).toBeInTheDocument();
+    expect(within(detail).getByText("Depósito aplicado a fecha incorrecta")).toBeInTheDocument();
+    expect(within(detail).getByText("Cobrada en un Depósito Cashea")).toBeInTheDocument();
+    expect(within(detail).getByText("Esperando Depósito Cashea")).toBeInTheDocument();
   });
 });

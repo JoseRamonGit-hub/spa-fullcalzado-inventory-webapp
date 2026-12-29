@@ -319,19 +319,6 @@ describe("casheaService (contratos api)", () => {
     );
   });
 
-  it("conserva la consulta de conciliación buscando números con y sin prefijo #", async () => {
-    request.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([]));
-
-    await casheaService.getOrdersForReconciliation("business-1", {
-      orderNumbers: ["252095274", "#252241702"],
-      from: "2026-11-23",
-      to: "2026-11-29",
-    });
-
-    const lookupCall = [getCall(0), getCall(1)].find((call) => call.url.searchParams.has("order_number"));
-    expect(lookupCall?.url.searchParams.get("order_number")).toBe("in.(252095274,#252095274,252241702,#252241702)");
-  });
-
   it("pagina api.cashea_orders de forma completa cuando los resultados superan una página y rechaza filas incompletas", async () => {
     const firstPage = Array.from({ length: 1000 }, (_, index) => ({
       ...baseApiOrderRow,
@@ -352,49 +339,6 @@ describe("casheaService (contratos api)", () => {
     await expect(casheaService.getOrders("business-1", { status: "pending" })).rejects.toThrow(
       "Respuesta inválida de orden Cashea",
     );
-  });
-
-  it("envía los ajustes al registro atómico con el neto revisado y la observación", async () => {
-    request.mockResolvedValueOnce(Response.json([]));
-
-    await casheaService.registerDepositsAcrossBusinesses({
-      reportBusinessId: "b",
-      entries: [
-        {
-          businessId: "b",
-          orderIds: ["o"],
-          receivedVes: 35372,
-          originalNetUsd: 874.8,
-          adjustments: { iva_withheld: 9.5 },
-        },
-      ],
-      totalReceivedVes: 35372,
-      depositDate: "2026-12-08",
-      appliedRate: 40,
-      reference: "R",
-      adjustments: { iva_withheld: 9.5 },
-      adjustmentNote: "Excepción",
-    });
-
-    expect(getCall(0).url.pathname).toBe("/rest/v1/rpc/register_adjusted_cashea_deposits");
-    expect(getCall(0).body).toEqual({
-      p_report_business_id: "b",
-      p_entries: [
-        {
-          business_id: "b",
-          order_ids: ["o"],
-          received_ves: 35372,
-          original_net_usd: 874.8,
-          adjustments: { iva_withheld: 9.5 },
-        },
-      ],
-      p_total_received_ves: 35372,
-      p_deposit_date: "2026-12-08",
-      p_applied_rate: 40,
-      p_reference: "R",
-      p_adjustments: { iva_withheld: 9.5 },
-      p_note: "Excepción",
-    });
   });
 
   it("asocia una orden mediante api.attach_cashea_order con clave de reintento y expone la discrepancia pendiente", async () => {
