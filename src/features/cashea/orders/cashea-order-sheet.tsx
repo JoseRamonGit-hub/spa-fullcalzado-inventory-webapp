@@ -260,9 +260,14 @@ function CasheaOrderSheetBody({
 }
 
 function CasheaOrderHistory({ order, activityState }: { order: CasheaOrderDetail; activityState?: ActivityLoadState }) {
-  const events = getCasheaOrderHistoryEvents(order).map(({ date, ...event }) => ({
+  const events = getCasheaOrderHistoryEvents(order).map(({ date, actor, ...event }) => ({
     ...event,
-    metadata: <time dateTime={date}>{formatDateTime(date)}</time>,
+    metadata: (
+      <>
+        <time dateTime={date}>{formatDateTime(date)}</time>
+        {actor && <> · {actor}</>}
+      </>
+    ),
   }));
 
   if (order.status === "pending") {

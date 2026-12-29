@@ -103,6 +103,82 @@ describe("renglones del cuadre", () => {
     ]);
   });
 
+  it("conserva el Total facturado de la venta ($90 con recargo) cuando una orden creada con la venta fue ajustada a $89", () => {
+    const figures: CashCloseFigures = {
+      hasExactOperationCount: true,
+      billedOperations: 1,
+      units: 1,
+      returnsCount: 0,
+      billed: { usd: 90, ves: 3600 },
+      returnsCredit: { usd: 0, ves: 0 },
+      casheaReceivable: { usd: 54, ves: 2160 },
+      casheaVoidedReturn: { usd: 0, ves: 0 },
+      produced: { usd: 36, ves: 1440 },
+    };
+    const adjustedOrder = {
+      sale_id: "sale-90",
+      sale_date: "2026-12-06",
+      attached_at: null,
+      preserves_sale_billed_total: true,
+      total_usd: 89,
+      paid_today_usd: 35,
+      financed_usd: 54,
+      exchange_rate: 40,
+      sale_total_usd: 90,
+      sale_total_ves: 3600,
+      sale: { transactions: [{ quantity: 1, total_usd: 89, total_ves: 3560 }] },
+    };
+
+    const { lines } = buildCashCloseLedger(figures, "2026-12-06", [], [adjustedOrder]);
+
+    expect(lines.map(({ id, amount }) => [id, amount])).toEqual([
+      ["sales", { usd: 0, ves: 0 }],
+      ["exchanges", { usd: 0, ves: 0 }],
+      ["returns", { usd: 0, ves: 0 }],
+      ["cashea", { usd: 36, ves: 1440 }],
+    ]);
+    expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
+      { label: "Iniciales cobradas en caja", amount: { usd: 36, ves: 1440 } },
+      { label: "Monto financiado · fuera del total", amount: { usd: 54, ves: 2160 }, reference: true },
+    ]);
+  });
+
+  it("mantiene la lectura histórica por monto de orden cuando solo hubo un ajuste no monetario", () => {
+    const figures: CashCloseFigures = {
+      hasExactOperationCount: true,
+      billedOperations: 1,
+      units: 1,
+      returnsCount: 0,
+      billed: { usd: 90, ves: 3600 },
+      returnsCredit: { usd: 0, ves: 0 },
+      casheaReceivable: { usd: 54, ves: 2160 },
+      casheaVoidedReturn: { usd: 0, ves: 0 },
+      produced: { usd: 36, ves: 1440 },
+    };
+    const nonMonetaryAdjustedOrder = {
+      sale_id: "sale-legacy-89",
+      sale_date: "2026-12-06",
+      attached_at: null,
+      preserves_sale_billed_total: false,
+      total_usd: 90,
+      paid_today_usd: 36,
+      financed_usd: 54,
+      exchange_rate: 40,
+      sale_total_usd: 89,
+      sale_total_ves: 3560,
+      sale: { transactions: [{ quantity: 1, total_usd: 89, total_ves: 3560 }] },
+    };
+
+    const { lines } = buildCashCloseLedger(figures, "2026-12-06", [], [nonMonetaryAdjustedOrder]);
+
+    expect(lines.map(({ id, amount }) => [id, amount])).toEqual([
+      ["sales", { usd: 0, ves: 0 }],
+      ["exchanges", { usd: 0, ves: 0 }],
+      ["returns", { usd: 0, ves: 0 }],
+      ["cashea", { usd: 36, ves: 1440 }],
+    ]);
+  });
+
   it("incluye el cupón en cuota inicial en el por cobrar Cashea al reconciliar el cierre de caja", () => {
     const receivable = { usd: 57.4, ves: 2296 };
     const order = {

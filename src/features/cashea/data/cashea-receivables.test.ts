@@ -225,24 +225,66 @@ describe("getCasheaOrderHistoryEvents", () => {
     voided_by: null,
   };
 
-  it("ordena del evento más reciente al más antiguo incluyendo asociación y ajustes", () => {
+  it("ordena del evento más reciente al más antiguo y explica autor y valores cambiados en cada ajuste", () => {
     const events = getCasheaOrderHistoryEvents({
       ...baseOrder,
       attached_at: "2026-11-19T18:30:00Z",
       activity: {
         adjustments: [
-          { id: "adj-1", created_at: "2026-11-13T14:00:00Z", note: "Corrección de factura" },
-          { id: "adj-2", created_at: "2026-11-20T10:00:00Z", note: "Corrección de inicial" },
+          {
+            id: "adj-1",
+            created_at: "2026-11-13T14:00:00Z",
+            operator: { fullname: "Maria Admin" },
+            note: "Corrección de factura",
+            previous_order_number: "6400685",
+            new_order_number: "6400685",
+            previous_invoice_number: "1000",
+            new_invoice_number: "1001",
+            previous_total_usd: 50,
+            new_total_usd: 50,
+            previous_paid_today_usd: 20,
+            new_paid_today_usd: 20,
+            previous_financed_usd: 30,
+            new_financed_usd: 30,
+            previous_coupon_usd: 0,
+            new_coupon_usd: 0,
+            previous_initial_coupon_usd: 0,
+            new_initial_coupon_usd: 0,
+          },
+          {
+            id: "adj-2",
+            created_at: "2026-11-20T10:00:00Z",
+            operator: { fullname: "Carlos Admin" },
+            note: "Corrección de inicial",
+            previous_order_number: "6400684",
+            new_order_number: "6400685",
+            previous_invoice_number: "1001",
+            new_invoice_number: "1001",
+            previous_total_usd: 50,
+            new_total_usd: 50,
+            previous_paid_today_usd: 25,
+            new_paid_today_usd: 20,
+            previous_financed_usd: 25,
+            new_financed_usd: 30,
+            previous_coupon_usd: 0,
+            new_coupon_usd: 0,
+            previous_initial_coupon_usd: 0,
+            new_initial_coupon_usd: 0,
+          },
         ],
         depositReversals: [],
       },
     });
 
-    expect(events.map((event) => [event.label, event.note ?? null])).toEqual([
-      ["Orden ajustada", "Corrección de inicial"],
-      ["Orden asociada desde Ventas", null],
-      ["Orden ajustada", "Corrección de factura"],
-      ["Venta registrada", null],
+    expect(events.map((event) => [event.label, event.actor ?? null, event.note ?? null])).toEqual([
+      [
+        "Orden ajustada",
+        "Carlos Admin",
+        "Orden #6400684 → #6400685 · Inicial $25.00 → $20.00 · Monto financiado $25.00 → $30.00\nCorrección de inicial",
+      ],
+      ["Orden asociada desde Ventas", null, null],
+      ["Orden ajustada", "Maria Admin", "Factura 1000 → 1001\nCorrección de factura"],
+      ["Venta registrada", null, null],
     ]);
   });
 
@@ -281,13 +323,14 @@ describe("getCasheaOrderHistoryEvents", () => {
     expect(reverted[1]).toEqual(events[0]);
   });
 
-  it("conserva el cobro y la reversión previa en una orden anulada", () => {
+  it("conserva autor, cobro y reversión previa en una orden anulada", () => {
     const voidedEvents = getCasheaOrderHistoryEvents({
       ...baseOrder,
       status: "voided",
       voided_at: "2026-11-24T14:00:00Z",
       void_reason: "registration_error",
       void_note: "Registro duplicado",
+      void_operator: { fullname: "Maria Admin" },
       activity: {
         adjustments: [],
         depositReversals: [
@@ -300,11 +343,11 @@ describe("getCasheaOrderHistoryEvents", () => {
       },
     });
 
-    expect(voidedEvents.map((event) => [event.label, event.note ?? null])).toEqual([
-      ["Anulada · Error de registro", "Registro duplicado"],
-      ["Depósito Cashea revertido", "Monto equivocado"],
-      ["Cobrada en un Depósito Cashea", null],
-      ["Orden registrada", null],
+    expect(voidedEvents.map((event) => [event.label, event.actor ?? null, event.note ?? null])).toEqual([
+      ["Anulada · Error de registro", "Maria Admin", "Registro duplicado"],
+      ["Depósito Cashea revertido", null, "Monto equivocado"],
+      ["Cobrada en un Depósito Cashea", null, null],
+      ["Orden registrada", null, null],
     ]);
   });
 });

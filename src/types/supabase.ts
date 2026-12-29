@@ -68,6 +68,7 @@ export type Database = {
           discrepancy_usd: number | null;
           exchange_rate: number | null;
           financed_usd: number | null;
+          has_adjustments: boolean | null;
           has_pending_discrepancy: boolean | null;
           id: string | null;
           initial_coupon_usd: number | null;
@@ -109,6 +110,7 @@ export type Database = {
           exchange_rate: number | null;
           expected_net_usd: number | null;
           financed_usd: number | null;
+          has_adjustments: boolean | null;
           has_pending_discrepancy: boolean | null;
           id: string | null;
           initial_coupon_usd: number | null;
@@ -402,6 +404,44 @@ export type Database = {
       };
     };
     Functions: {
+      adjust_cashea_order: {
+        Args: {
+          p_business_id: string;
+          p_cashea: Json;
+          p_note: string;
+          p_order_id: string;
+          p_request_id: string;
+        };
+        Returns: {
+          adjustment: Json;
+          advance_discount_usd: number;
+          advance_fee_pct: number;
+          attached_at: string;
+          business_id: string;
+          coupon_usd: number;
+          created_at: string;
+          created_by: string;
+          discrepancy_usd: number;
+          exchange_rate: number;
+          expected_net_usd: number;
+          financed_usd: number;
+          has_pending_discrepancy: boolean;
+          id: string;
+          initial_coupon_usd: number;
+          invoice_number: string;
+          islr_pct: number;
+          iva_pct: number;
+          order_number: string;
+          paid_today_usd: number;
+          receivable_usd: number;
+          sale_date: string;
+          sale_id: string;
+          sale_total_usd: number;
+          service_fee_pct: number;
+          status: Database["public"]["Enums"]["cashea_order_status"];
+          total_usd: number;
+        }[];
+      };
       adjust_product_stock: {
         Args: {
           p_business_id: string;
@@ -618,6 +658,7 @@ export type Database = {
           exchange_rate: number;
           expected_net_usd: number;
           financed_usd: number;
+          has_adjustments: boolean;
           has_pending_discrepancy: boolean;
           id: string;
           initial_coupon_usd: number;
@@ -635,6 +676,7 @@ export type Database = {
           total_usd: number;
           void_exchange_rate: number;
           void_note: string;
+          void_operator: Json;
           void_reason: Database["public"]["Enums"]["cashea_void_reason"];
           voided_at: string;
           voided_by: string;
@@ -656,6 +698,7 @@ export type Database = {
           exchange_rate: number;
           expected_net_usd: number;
           financed_usd: number;
+          has_adjustments: boolean;
           has_pending_discrepancy: boolean;
           id: string;
           initial_coupon_usd: number;
@@ -665,6 +708,7 @@ export type Database = {
           order_number: string;
           paid_today_usd: number;
           paid_today_ves: number;
+          preserves_sale_billed_total: boolean;
           receivable_usd: number;
           receivable_ves: number;
           report_business_id: string;
@@ -904,6 +948,36 @@ export type Database = {
           is_active: boolean;
           role: Database["public"]["Enums"]["roles"];
           updated_at: string;
+        }[];
+      };
+      void_cashea_order: {
+        Args: {
+          p_business_id: string;
+          p_note: string;
+          p_order_id: string;
+          p_reason: Database["public"]["Enums"]["cashea_void_reason"];
+          p_request_id: string;
+        };
+        Returns: {
+          business_id: string;
+          can_reattach: boolean;
+          coupon_usd: number;
+          financed_usd: number;
+          id: string;
+          initial_coupon_usd: number;
+          invoice_number: string;
+          order_number: string;
+          paid_today_usd: number;
+          receivable_usd: number;
+          sale_date: string;
+          sale_id: string;
+          status: Database["public"]["Enums"]["cashea_order_status"];
+          total_usd: number;
+          void_exchange_rate: number;
+          void_note: string;
+          void_reason: Database["public"]["Enums"]["cashea_void_reason"];
+          voided_at: string;
+          voided_by: string;
         }[];
       };
     };

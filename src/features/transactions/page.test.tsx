@@ -191,7 +191,11 @@ describe("TransactionsPage", () => {
     expect(returnRow).not.toBeNull();
     expect(errorRow).not.toBeNull();
     expect(within(returnRow!).queryByRole("button", { name: "Asociar orden Cashea" })).not.toBeInTheDocument();
+    expect(
+      within(returnRow!).getByRole("link", { name: "Ver orden Cashea 6400701 (Anulada por devolución)" }),
+    ).toBeInTheDocument();
     expect(within(errorRow!).getByRole("button", { name: "Asociar orden Cashea" })).toBeInTheDocument();
+    expect(within(errorRow!).queryByRole("link", { name: /Ver orden Cashea/ })).not.toBeInTheDocument();
   });
 
   it("auto-expande el detalle histórico al filtrar por saleId y distingue datos actuales de referencia", async () => {

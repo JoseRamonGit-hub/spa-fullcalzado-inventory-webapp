@@ -139,6 +139,17 @@ CREATE TYPE "public"."roles" AS ENUM (
 ALTER TYPE "public"."roles" OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "api"."adjust_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean, "adjustment" "jsonb")
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  SELECT * FROM cashea.adjust_order(p_business_id, p_request_id, p_order_id, p_cashea, p_note)
+$$;
+
+
+ALTER FUNCTION "api"."adjust_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") RETURNS TABLE("movement_id" "uuid", "business_id" "uuid", "product_id" "uuid", "user_id" "uuid", "created_at" timestamp with time zone, "stock_before" integer, "stock_after" integer, "quantity" integer, "reason" "text")
     LANGUAGE "sql"
     SET "search_path" TO ''
@@ -268,7 +279,7 @@ $$;
 ALTER FUNCTION "api"."get_cashea_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."get_cashea_order_detail"("p_business_id" "uuid", "p_order_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "deposit" "jsonb", "adjustments" "jsonb", "deposit_reversals" "jsonb", "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean)
+CREATE OR REPLACE FUNCTION "api"."get_cashea_order_detail"("p_business_id" "uuid", "p_order_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "deposit" "jsonb", "adjustments" "jsonb", "deposit_reversals" "jsonb", "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean, "has_adjustments" boolean, "void_operator" "jsonb")
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -279,7 +290,7 @@ $$;
 ALTER FUNCTION "api"."get_cashea_order_detail"("p_business_id" "uuid", "p_order_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "api"."get_cashea_orders_for_cash_close"("p_business_id" "uuid", "p_date" "date", "p_closed_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "paid_today_ves" numeric, "receivable_ves" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "report_business_id" "uuid", "report_business_name" "text", "sale_lines" "jsonb", "sale_total_usd" numeric, "sale_total_ves" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean)
+CREATE OR REPLACE FUNCTION "api"."get_cashea_orders_for_cash_close"("p_business_id" "uuid", "p_date" "date", "p_closed_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "paid_today_ves" numeric, "receivable_ves" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "report_business_id" "uuid", "report_business_name" "text", "sale_lines" "jsonb", "sale_total_usd" numeric, "sale_total_ves" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean, "has_adjustments" boolean, "preserves_sale_billed_total" boolean)
     LANGUAGE "sql" STABLE
     SET "search_path" TO ''
     AS $$
@@ -480,6 +491,396 @@ $_$;
 
 
 ALTER FUNCTION "api"."update_user"("p_user_id" "uuid", "p_fullname" "text", "p_role" "public"."roles", "p_is_active" boolean, "p_business_ids" "uuid"[], "p_default_business_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "api"."void_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "status" "public"."cashea_order_status", "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "void_exchange_rate" numeric, "can_reattach" boolean)
+    LANGUAGE "sql"
+    SET "search_path" TO ''
+    AS $$
+  SELECT * FROM cashea.void_order(p_business_id, p_request_id, p_order_id, p_reason, p_note)
+$$;
+
+
+ALTER FUNCTION "api"."void_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "cashea"."adjust_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean, "adjustment" "jsonb")
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_actor uuid := (SELECT auth.uid());
+  v_order public.cashea_orders%rowtype;
+  v_note text := btrim(p_note);
+  v_order_number text;
+  v_invoice_number text;
+  v_total_usd numeric(12,2);
+  v_paid_today_usd numeric(12,2);
+  v_financed_usd numeric(12,2);
+  v_coupon_usd numeric(12,2);
+  v_initial_coupon_usd numeric(12,2);
+  v_sale_total_usd numeric;
+  v_request_payload jsonb;
+  v_request cashea.order_adjust_requests%rowtype;
+  v_adjustment_id uuid;
+  v_constraint text;
+BEGIN
+  PERFORM private.require_business_permission(
+    p_business_id,
+    'cashea.manage',
+    'Solo un administrador puede ajustar una Orden Cashea'
+  );
+
+  IF p_request_id IS NULL THEN
+    RAISE EXCEPTION 'Falta la clave de confirmación del ajuste.';
+  END IF;
+
+  IF p_order_id IS NULL THEN
+    RAISE EXCEPTION 'La Orden Cashea es requerida para el ajuste.';
+  END IF;
+
+  IF nullif(v_note, '') IS NULL THEN
+    RAISE EXCEPTION 'La nota del ajuste es requerida';
+  END IF;
+
+  IF p_cashea IS NULL OR jsonb_typeof(p_cashea) <> 'object' THEN
+    RAISE EXCEPTION 'Los datos de la Orden Cashea son requeridos';
+  END IF;
+
+  IF p_cashea - ARRAY[
+    'order_number',
+    'invoice_number',
+    'total_usd',
+    'paid_today_usd',
+    'financed_usd',
+    'coupon_usd',
+    'initial_coupon_usd'
+  ] <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'La Orden Cashea contiene campos no admitidos';
+  END IF;
+
+  PERFORM private.validate_cashea_order_input(p_cashea);
+
+  v_order_number := btrim(p_cashea->>'order_number');
+  v_invoice_number := btrim(p_cashea->>'invoice_number');
+  v_total_usd := (p_cashea->>'total_usd')::numeric(12,2);
+  v_paid_today_usd := (p_cashea->>'paid_today_usd')::numeric(12,2);
+  v_financed_usd := (p_cashea->>'financed_usd')::numeric(12,2);
+  v_coupon_usd := COALESCE((p_cashea->>'coupon_usd')::numeric(12,2), 0::numeric(12,2));
+  v_initial_coupon_usd := COALESCE((p_cashea->>'initial_coupon_usd')::numeric(12,2), 0::numeric(12,2));
+
+  v_request_payload := jsonb_build_object(
+    'order_id', p_order_id,
+    'order_number', v_order_number,
+    'invoice_number', v_invoice_number,
+    'total_usd', v_total_usd,
+    'paid_today_usd', v_paid_today_usd,
+    'financed_usd', v_financed_usd,
+    'coupon_usd', v_coupon_usd,
+    'initial_coupon_usd', v_initial_coupon_usd,
+    'note', v_note
+  );
+
+  SELECT *
+  INTO v_order
+  FROM public.cashea_orders o
+  WHERE o.business_id = p_business_id
+    AND o.id = p_order_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Orden Cashea inexistente o perteneciente a otro negocio';
+  END IF;
+
+  INSERT INTO cashea.order_adjust_requests (
+    business_id,
+    user_id,
+    request_id,
+    order_id,
+    request_payload
+  )
+  VALUES (
+    p_business_id,
+    v_actor,
+    p_request_id,
+    p_order_id,
+    v_request_payload
+  )
+  ON CONFLICT ON CONSTRAINT order_adjust_requests_pkey DO NOTHING
+  RETURNING * INTO v_request;
+
+  IF NOT FOUND THEN
+    SELECT r.* INTO STRICT v_request
+    FROM cashea.order_adjust_requests r
+    WHERE r.business_id = p_business_id
+      AND r.user_id = v_actor
+      AND r.request_id = p_request_id;
+
+    IF v_request.request_payload IS DISTINCT FROM v_request_payload THEN
+      RAISE EXCEPTION 'La clave de confirmación ya se usó con otro ajuste de Orden Cashea.';
+    END IF;
+
+    RETURN QUERY SELECT * FROM cashea.adjust_order_receipt(p_business_id, v_request.order_id, v_request.adjustment_id);
+    RETURN;
+  END IF;
+
+  IF v_order.status = 'collected'::public.cashea_order_status THEN
+    RAISE EXCEPTION 'Una Orden Cashea Cobrada no se ajusta: primero revierte su depósito';
+  END IF;
+
+  IF v_order.status = 'voided'::public.cashea_order_status THEN
+    RAISE EXCEPTION 'Una Orden Cashea Anulada no se ajusta';
+  END IF;
+
+  IF v_order.sale_id IS NULL THEN
+    RAISE EXCEPTION 'La orden pertenece a un grupo histórico. Revisa el grupo completo antes de corregirla.';
+  END IF;
+
+  IF (
+    v_order.order_number,
+    v_order.invoice_number,
+    v_order.total_usd,
+    v_order.paid_today_usd,
+    v_order.financed_usd,
+    v_order.coupon_usd,
+    v_order.initial_coupon_usd
+  ) = (
+    v_order_number,
+    v_invoice_number,
+    v_total_usd,
+    v_paid_today_usd,
+    v_financed_usd,
+    v_coupon_usd,
+    v_initial_coupon_usd
+  ) THEN
+    RAISE EXCEPTION 'El ajuste no cambia ningún dato de la Orden Cashea';
+  END IF;
+
+  SELECT
+    COALESCE(s.surcharge_usd, 0) + COALESCE((
+      SELECT sum(t.total_usd)
+      FROM public.transactions t
+      WHERE t.business_id = p_business_id
+        AND t.sale_id = v_order.sale_id
+        AND t.return_id IS NULL
+    ), 0)
+  INTO v_sale_total_usd
+  FROM public.sales s
+  WHERE s.business_id = p_business_id
+    AND s.id = v_order.sale_id;
+
+  PERFORM private.validate_cashea_receivable_cap(v_financed_usd, v_initial_coupon_usd, COALESCE(v_sale_total_usd, 0));
+
+  BEGIN
+    UPDATE public.cashea_orders
+    SET order_number = v_order_number,
+        invoice_number = v_invoice_number,
+        coupon_usd = v_coupon_usd,
+        initial_coupon_usd = v_initial_coupon_usd,
+        total_usd = v_total_usd,
+        paid_today_usd = v_paid_today_usd,
+        financed_usd = v_financed_usd,
+        expected_net_usd = cashea.expected_net(
+          v_total_usd,
+          v_financed_usd,
+          v_order.service_fee_pct,
+          v_order.advance_fee_pct,
+          v_order.iva_pct,
+          v_order.islr_pct,
+          v_initial_coupon_usd
+        )
+    WHERE public.cashea_orders.business_id = p_business_id
+      AND public.cashea_orders.id = p_order_id;
+  EXCEPTION
+    WHEN unique_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+
+      IF v_constraint = 'cashea_orders_business_order_number_active_key' THEN
+        RAISE EXCEPTION 'Ya existe una Orden Cashea con ese número en este negocio';
+      END IF;
+
+      RAISE;
+  END;
+
+  INSERT INTO public.cashea_order_adjustments (
+    business_id,
+    order_id,
+    previous_order_number,
+    new_order_number,
+    previous_invoice_number,
+    new_invoice_number,
+    previous_coupon_usd,
+    new_coupon_usd,
+    previous_initial_coupon_usd,
+    new_initial_coupon_usd,
+    previous_total_usd,
+    new_total_usd,
+    previous_paid_today_usd,
+    new_paid_today_usd,
+    previous_financed_usd,
+    new_financed_usd,
+    note,
+    created_by,
+    created_at
+  )
+  VALUES (
+    p_business_id,
+    p_order_id,
+    v_order.order_number,
+    v_order_number,
+    v_order.invoice_number,
+    v_invoice_number,
+    v_order.coupon_usd,
+    v_coupon_usd,
+    v_order.initial_coupon_usd,
+    v_initial_coupon_usd,
+    v_order.total_usd,
+    v_total_usd,
+    v_order.paid_today_usd,
+    v_paid_today_usd,
+    v_order.financed_usd,
+    v_financed_usd,
+    v_note,
+    v_actor,
+    GREATEST(
+      now(),
+      COALESCE(
+        (
+          SELECT max(a.created_at) + interval '1 microsecond'
+          FROM public.cashea_order_adjustments a
+          WHERE a.business_id = p_business_id
+            AND a.order_id = p_order_id
+        ),
+        now()
+      )
+    )
+  )
+  RETURNING public.cashea_order_adjustments.id INTO v_adjustment_id;
+
+  UPDATE cashea.order_adjust_requests r
+  SET adjustment_id = v_adjustment_id
+  WHERE r.business_id = p_business_id
+    AND r.user_id = v_actor
+    AND r.request_id = p_request_id;
+
+  RETURN QUERY SELECT * FROM cashea.adjust_order_receipt(p_business_id, p_order_id, v_adjustment_id);
+END;
+$$;
+
+
+ALTER FUNCTION "cashea"."adjust_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "cashea"."adjust_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid", "p_adjustment_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean, "adjustment" "jsonb")
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  SELECT
+    o.id,
+    o.business_id,
+    o.sale_id,
+    o.sale_date,
+    o.exchange_rate,
+    o.order_number,
+    o.invoice_number,
+    o.total_usd,
+    o.paid_today_usd,
+    o.financed_usd,
+    o.coupon_usd,
+    o.initial_coupon_usd,
+    o.receivable_usd,
+    o.service_fee_pct,
+    o.advance_fee_pct,
+    o.iva_pct,
+    o.islr_pct,
+    o.advance_discount_usd,
+    o.expected_net_usd,
+    o.status,
+    o.created_by,
+    o.created_at,
+    o.attached_at,
+    o.sale_total_usd,
+    o.discrepancy_usd,
+    o.has_pending_discrepancy,
+    (
+      SELECT cashea.adjustment_audit_json(a, au.fullname::text)
+      FROM public.cashea_order_adjustments a
+      LEFT JOIN public.users au
+        ON au.id = a.created_by
+      WHERE a.business_id = o.business_id
+        AND a.order_id = o.id
+        AND a.id = p_adjustment_id
+    ) AS adjustment
+  FROM cashea.orders o
+  WHERE o.business_id = p_business_id
+    AND o.id = p_order_id;
+$$;
+
+
+ALTER FUNCTION "cashea"."adjust_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid", "p_adjustment_id" "uuid") OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."cashea_order_adjustments" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "business_id" "uuid" NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "previous_order_number" "text" NOT NULL,
+    "new_order_number" "text" NOT NULL,
+    "previous_invoice_number" "text" NOT NULL,
+    "new_invoice_number" "text" NOT NULL,
+    "previous_total_usd" numeric(12,2) NOT NULL,
+    "new_total_usd" numeric(12,2) NOT NULL,
+    "previous_paid_today_usd" numeric(12,2) NOT NULL,
+    "new_paid_today_usd" numeric(12,2) NOT NULL,
+    "previous_financed_usd" numeric(12,2) NOT NULL,
+    "new_financed_usd" numeric(12,2) NOT NULL,
+    "note" "text" NOT NULL,
+    "created_by" "uuid" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "previous_coupon_usd" numeric(12,2),
+    "new_coupon_usd" numeric(12,2),
+    "previous_initial_coupon_usd" numeric(12,2),
+    "new_initial_coupon_usd" numeric(12,2),
+    CONSTRAINT "cashea_order_adjustments_coupon_usd_check" CHECK (((("previous_coupon_usd" IS NULL) OR ("previous_coupon_usd" >= (0)::numeric)) AND (("new_coupon_usd" IS NULL) OR ("new_coupon_usd" >= (0)::numeric)))),
+    CONSTRAINT "cashea_order_adjustments_note_check" CHECK (("btrim"("note") <> ''::"text"))
+);
+
+
+ALTER TABLE "public"."cashea_order_adjustments" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "cashea"."adjustment_audit_json"("a" "public"."cashea_order_adjustments", "p_operator_fullname" "text") RETURNS "jsonb"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO ''
+    AS $$
+  SELECT jsonb_build_object(
+    'id', a.id,
+    'created_at', a.created_at,
+    'created_by', a.created_by,
+    'operator', CASE
+      WHEN p_operator_fullname IS NOT NULL THEN jsonb_build_object('fullname', p_operator_fullname)
+      ELSE NULL
+    END,
+    'note', a.note,
+    'previous_order_number', a.previous_order_number,
+    'new_order_number', a.new_order_number,
+    'previous_invoice_number', a.previous_invoice_number,
+    'new_invoice_number', a.new_invoice_number,
+    'previous_total_usd', a.previous_total_usd,
+    'new_total_usd', a.new_total_usd,
+    'previous_paid_today_usd', a.previous_paid_today_usd,
+    'new_paid_today_usd', a.new_paid_today_usd,
+    'previous_financed_usd', a.previous_financed_usd,
+    'new_financed_usd', a.new_financed_usd,
+    'previous_coupon_usd', a.previous_coupon_usd,
+    'new_coupon_usd', a.new_coupon_usd,
+    'previous_initial_coupon_usd', a.previous_initial_coupon_usd,
+    'new_initial_coupon_usd', a.new_initial_coupon_usd
+  );
+$$;
+
+
+ALTER FUNCTION "cashea"."adjustment_audit_json"("a" "public"."cashea_order_adjustments", "p_operator_fullname" "text") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "cashea"."attach_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean)
@@ -872,7 +1273,7 @@ $$;
 ALTER FUNCTION "cashea"."get_collection_status"("p_business_id" "uuid", "p_from" "date", "p_to" "date") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "cashea"."get_order_detail"("p_business_id" "uuid", "p_order_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "deposit" "jsonb", "adjustments" "jsonb", "deposit_reversals" "jsonb", "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean)
+CREATE OR REPLACE FUNCTION "cashea"."get_order_detail"("p_business_id" "uuid", "p_order_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "deposit" "jsonb", "adjustments" "jsonb", "deposit_reversals" "jsonb", "sale_total_usd" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean, "has_adjustments" boolean, "void_operator" "jsonb")
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -936,14 +1337,12 @@ BEGIN
     COALESCE(
       (
         SELECT jsonb_agg(
-          jsonb_build_object(
-            'id', a.id,
-            'created_at', a.created_at,
-            'note', a.note
-          )
+          cashea.adjustment_audit_json(a, au.fullname::text)
           ORDER BY a.created_at DESC, a.id DESC
         )
         FROM public.cashea_order_adjustments a
+        LEFT JOIN public.users au
+          ON au.id = a.created_by
         WHERE a.business_id = o.business_id
           AND a.order_id = o.id
       ),
@@ -986,13 +1385,20 @@ BEGIN
     ) AS deposit_reversals,
     o.sale_total_usd,
     o.discrepancy_usd,
-    o.has_pending_discrepancy
+    o.has_pending_discrepancy,
+    o.has_adjustments,
+    CASE
+      WHEN vu.id IS NOT NULL THEN jsonb_build_object('fullname', vu.fullname::text)
+      ELSE NULL
+    END AS void_operator
   FROM cashea.orders o
   LEFT JOIN public.cashea_deposits d
     ON d.business_id = o.business_id
     AND d.id = o.deposit_id
   LEFT JOIN public.users du
     ON du.id = d.created_by
+  LEFT JOIN public.users vu
+    ON vu.id = o.voided_by
   WHERE o.business_id = p_business_id
     AND o.id = p_order_id;
 END;
@@ -1002,7 +1408,7 @@ $$;
 ALTER FUNCTION "cashea"."get_order_detail"("p_business_id" "uuid", "p_order_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "cashea"."get_orders_for_cash_close"("p_business_id" "uuid", "p_date" "date", "p_closed_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "paid_today_ves" numeric, "receivable_ves" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "report_business_id" "uuid", "report_business_name" "text", "sale_lines" "jsonb", "sale_total_usd" numeric, "sale_total_ves" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean)
+CREATE OR REPLACE FUNCTION "cashea"."get_orders_for_cash_close"("p_business_id" "uuid", "p_date" "date", "p_closed_at" timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "exchange_rate" numeric, "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "paid_today_ves" numeric, "receivable_ves" numeric, "service_fee_pct" numeric, "advance_fee_pct" numeric, "iva_pct" numeric, "islr_pct" numeric, "advance_discount_usd" numeric, "expected_net_usd" numeric, "status" "public"."cashea_order_status", "deposit_id" "uuid", "collected_at" timestamp with time zone, "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "created_by" "uuid", "created_at" timestamp with time zone, "attached_at" timestamp with time zone, "void_exchange_rate" numeric, "report_business_id" "uuid", "report_business_name" "text", "sale_lines" "jsonb", "sale_total_usd" numeric, "sale_total_ves" numeric, "discrepancy_usd" numeric, "has_pending_discrepancy" boolean, "has_adjustments" boolean, "preserves_sale_billed_total" boolean)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
@@ -1028,22 +1434,22 @@ BEGIN
     o.sale_id,
     o.sale_date,
     o.exchange_rate,
-    o.order_number,
-    o.invoice_number,
-    o.total_usd,
-    o.paid_today_usd,
-    o.financed_usd,
-    o.coupon_usd,
-    o.initial_coupon_usd,
-    o.receivable_usd,
+    eff.order_number,
+    eff.invoice_number,
+    eff.total_usd,
+    eff.paid_today_usd,
+    eff.financed_usd,
+    eff.coupon_usd,
+    eff.initial_coupon_usd,
+    eff.receivable_usd,
     ves.paid_today_ves,
     ves.receivable_ves,
     o.service_fee_pct,
     o.advance_fee_pct,
     o.iva_pct,
     o.islr_pct,
-    o.advance_discount_usd,
-    o.expected_net_usd,
+    eff.advance_discount_usd,
+    eff.expected_net_usd,
     o.status,
     o.deposit_id,
     o.collected_at,
@@ -1082,13 +1488,95 @@ BEGIN
     END AS sale_lines,
     o.sale_total_usd,
     o.sale_total_ves,
-    o.discrepancy_usd,
-    o.has_pending_discrepancy
+    CASE
+      WHEN o.sale_total_usd IS NULL THEN NULL::numeric(12,2)
+      ELSE (eff.total_usd - o.sale_total_usd)::numeric(12,2)
+    END AS discrepancy_usd,
+    (
+      o.sale_id IS NOT NULL
+      AND (
+        o.status <> 'voided'::public.cashea_order_status
+        OR (p_closed_at IS NOT NULL AND o.voided_at > p_closed_at)
+      )
+      AND o.sale_total_usd IS NOT NULL
+      AND eff.total_usd <> o.sale_total_usd
+    ) AS has_pending_discrepancy,
+    EXISTS (
+      SELECT 1
+      FROM public.cashea_order_adjustments a
+      WHERE a.business_id = o.business_id
+        AND a.order_id = o.id
+        AND (p_closed_at IS NULL OR a.created_at <= p_closed_at)
+    ) AS has_adjustments,
+    (
+      o.sale_id IS NOT NULL
+      AND (
+        o.attached_at IS NOT NULL
+        OR EXISTS (
+          SELECT 1
+          FROM public.cashea_order_adjustments a
+          WHERE a.business_id = o.business_id
+            AND a.order_id = o.id
+            AND a.previous_total_usd IS DISTINCT FROM a.new_total_usd
+            AND (p_closed_at IS NULL OR a.created_at <= p_closed_at)
+        )
+      )
+    ) AS preserves_sale_billed_total
   FROM cashea.orders o
+  LEFT JOIN LATERAL (
+    -- Reconstruye el estado de la orden vigente al corte p_closed_at (ADR 0007)
+    SELECT
+      a.previous_order_number,
+      a.previous_invoice_number,
+      a.previous_total_usd,
+      a.previous_paid_today_usd,
+      a.previous_financed_usd,
+      a.previous_coupon_usd,
+      a.previous_initial_coupon_usd
+    FROM public.cashea_order_adjustments a
+    WHERE p_closed_at IS NOT NULL
+      AND a.business_id = o.business_id
+      AND a.order_id = o.id
+      AND a.created_at > p_closed_at
+    ORDER BY a.created_at ASC, a.id ASC
+    LIMIT 1
+  ) post_adj ON p_closed_at IS NOT NULL
+  CROSS JOIN LATERAL (
+    SELECT
+      COALESCE(post_adj.previous_order_number, o.order_number) AS order_number,
+      COALESCE(post_adj.previous_invoice_number, o.invoice_number) AS invoice_number,
+      COALESCE(post_adj.previous_total_usd, o.total_usd) AS total_usd,
+      COALESCE(post_adj.previous_paid_today_usd, o.paid_today_usd) AS paid_today_usd,
+      COALESCE(post_adj.previous_financed_usd, o.financed_usd) AS financed_usd,
+      COALESCE(post_adj.previous_coupon_usd, o.coupon_usd) AS coupon_usd,
+      COALESCE(post_adj.previous_initial_coupon_usd, o.initial_coupon_usd) AS initial_coupon_usd,
+      (
+        COALESCE(post_adj.previous_financed_usd, o.financed_usd)
+        + COALESCE(post_adj.previous_initial_coupon_usd, o.initial_coupon_usd)
+      )::numeric(12,2) AS receivable_usd,
+      CASE
+        WHEN post_adj.previous_financed_usd IS NOT NULL
+          THEN private.cashea_advance_discount(post_adj.previous_financed_usd, o.advance_fee_pct)
+        ELSE o.advance_discount_usd
+      END AS advance_discount_usd,
+      CASE
+        WHEN post_adj.previous_total_usd IS NOT NULL
+          THEN cashea.expected_net(
+            post_adj.previous_total_usd,
+            post_adj.previous_financed_usd,
+            o.service_fee_pct,
+            o.advance_fee_pct,
+            o.iva_pct,
+            o.islr_pct,
+            COALESCE(post_adj.previous_initial_coupon_usd, o.initial_coupon_usd)
+          )
+        ELSE o.expected_net_usd
+      END AS expected_net_usd
+  ) eff
   CROSS JOIN LATERAL cashea.order_ves_breakdown(
-    o.total_usd,
-    o.paid_today_usd,
-    o.receivable_usd,
+    eff.total_usd,
+    eff.paid_today_usd,
+    eff.receivable_usd,
     o.exchange_rate,
     o.sale_total_usd
   ) ves
@@ -1394,6 +1882,172 @@ $$;
 
 
 ALTER FUNCTION "cashea"."update_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "cashea"."void_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "status" "public"."cashea_order_status", "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "void_exchange_rate" numeric, "can_reattach" boolean)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+DECLARE
+  v_actor uuid := (SELECT auth.uid());
+  v_order public.cashea_orders%rowtype;
+  v_note text := btrim(p_note);
+  v_void_exchange_rate numeric(12,4);
+  v_request_payload jsonb;
+  v_request cashea.order_void_requests%rowtype;
+BEGIN
+  PERFORM private.require_business_permission(
+    p_business_id,
+    'cashea.manage',
+    'Solo un administrador puede anular una Orden Cashea'
+  );
+
+  IF p_request_id IS NULL THEN
+    RAISE EXCEPTION 'Falta la clave de confirmación de la anulación.';
+  END IF;
+
+  IF p_order_id IS NULL THEN
+    RAISE EXCEPTION 'La Orden Cashea es requerida para la anulación.';
+  END IF;
+
+  IF p_reason IS NULL THEN
+    RAISE EXCEPTION 'El motivo de la anulación es requerido';
+  END IF;
+
+  IF nullif(v_note, '') IS NULL THEN
+    RAISE EXCEPTION 'La nota de la anulación es requerida';
+  END IF;
+
+  v_request_payload := jsonb_build_object(
+    'order_id', p_order_id,
+    'reason', p_reason::text,
+    'note', v_note
+  );
+
+  SELECT *
+  INTO v_order
+  FROM public.cashea_orders o
+  WHERE o.business_id = p_business_id
+    AND o.id = p_order_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Orden Cashea inexistente o perteneciente a otro negocio';
+  END IF;
+
+  INSERT INTO cashea.order_void_requests (
+    business_id,
+    user_id,
+    request_id,
+    order_id,
+    request_payload
+  )
+  VALUES (
+    p_business_id,
+    v_actor,
+    p_request_id,
+    p_order_id,
+    v_request_payload
+  )
+  ON CONFLICT ON CONSTRAINT order_void_requests_pkey DO NOTHING
+  RETURNING * INTO v_request;
+
+  IF NOT FOUND THEN
+    SELECT r.* INTO STRICT v_request
+    FROM cashea.order_void_requests r
+    WHERE r.business_id = p_business_id
+      AND r.user_id = v_actor
+      AND r.request_id = p_request_id;
+
+    IF v_request.request_payload IS DISTINCT FROM v_request_payload THEN
+      RAISE EXCEPTION 'La clave de confirmación ya se usó con otra anulación de Orden Cashea.';
+    END IF;
+
+    RETURN QUERY SELECT * FROM cashea.void_order_receipt(p_business_id, v_request.order_id);
+    RETURN;
+  END IF;
+
+  IF v_order.status = 'collected'::public.cashea_order_status THEN
+    RAISE EXCEPTION 'Una Orden Cashea Cobrada no se anula: primero revierte su depósito';
+  END IF;
+
+  IF v_order.status = 'voided'::public.cashea_order_status THEN
+    RAISE EXCEPTION 'La Orden Cashea ya está anulada';
+  END IF;
+
+  IF p_reason = 'customer_return'::public.cashea_void_reason THEN
+    SELECT er.rate
+    INTO v_void_exchange_rate
+    FROM private.current_exchange_rate(p_business_id) er;
+
+    v_void_exchange_rate := COALESCE(v_void_exchange_rate, v_order.exchange_rate);
+  ELSE
+    v_void_exchange_rate := NULL;
+  END IF;
+
+  UPDATE public.cashea_orders
+  SET status = 'voided'::public.cashea_order_status,
+      voided_at = now(),
+      voided_by = v_actor,
+      void_reason = p_reason,
+      void_note = v_note,
+      void_exchange_rate = v_void_exchange_rate
+  WHERE public.cashea_orders.business_id = p_business_id
+    AND public.cashea_orders.id = p_order_id;
+
+  RETURN QUERY SELECT * FROM cashea.void_order_receipt(p_business_id, p_order_id);
+END;
+$$;
+
+
+ALTER FUNCTION "cashea"."void_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "cashea"."void_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid") RETURNS TABLE("id" "uuid", "business_id" "uuid", "sale_id" "uuid", "sale_date" "date", "order_number" "text", "invoice_number" "text", "total_usd" numeric, "paid_today_usd" numeric, "financed_usd" numeric, "coupon_usd" numeric, "initial_coupon_usd" numeric, "receivable_usd" numeric, "status" "public"."cashea_order_status", "voided_at" timestamp with time zone, "voided_by" "uuid", "void_reason" "public"."cashea_void_reason", "void_note" "text", "void_exchange_rate" numeric, "can_reattach" boolean)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO ''
+    AS $$
+  SELECT
+    o.id,
+    o.business_id,
+    o.sale_id,
+    o.sale_date,
+    o.order_number,
+    o.invoice_number,
+    o.total_usd,
+    o.paid_today_usd,
+    o.financed_usd,
+    o.coupon_usd,
+    o.initial_coupon_usd,
+    o.receivable_usd,
+    o.status,
+    o.voided_at,
+    o.voided_by,
+    o.void_reason,
+    o.void_note,
+    o.void_exchange_rate,
+    (
+      o.status = 'voided'::public.cashea_order_status
+      AND o.void_reason = 'registration_error'::public.cashea_void_reason
+      AND o.sale_id IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.cashea_orders other
+        WHERE other.business_id = o.business_id
+          AND other.sale_id = o.sale_id
+          AND (
+            other.status <> 'voided'::public.cashea_order_status
+            OR other.void_reason = 'customer_return'::public.cashea_void_reason
+          )
+      )
+    ) AS can_reattach
+  FROM cashea.orders o
+  WHERE o.business_id = p_business_id
+    AND o.id = p_order_id;
+$$;
+
+
+ALTER FUNCTION "cashea"."void_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid") OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "identity"."list_managed_users"() RETURNS TABLE("id" "uuid", "email" "text", "fullname" "text", "role" "public"."roles", "is_active" boolean, "default_business_id" "uuid", "business_ids" "uuid"[], "created_at" timestamp with time zone, "updated_at" timestamp with time zone)
@@ -2516,144 +3170,38 @@ CREATE OR REPLACE FUNCTION "private"."adjust_cashea_order"("p_business_id" "uuid
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-declare
-  v_order public.cashea_orders%rowtype;
-  v_order_number text := btrim(p_order_number);
-  v_invoice_number text := btrim(p_invoice_number);
+DECLARE
   v_coupon_usd numeric;
   v_initial_coupon_usd numeric;
-  v_sale_total_usd numeric;
-  v_constraint text;
-begin
-  perform private.require_business_permission(
-    p_business_id, 'cashea.manage',
+BEGIN
+  PERFORM private.require_business_permission(
+    p_business_id,
+    'cashea.manage',
     'Solo un administrador puede ajustar una Orden Cashea'
   );
 
-  if nullif(btrim(p_note), '') is null then
-    raise exception 'La nota del ajuste es requerida';
-  end if;
+  SELECT o.coupon_usd, o.initial_coupon_usd
+  INTO v_coupon_usd, v_initial_coupon_usd
+  FROM public.cashea_orders o
+  WHERE o.business_id = p_business_id
+    AND o.id = p_order_id;
 
-  select *
-  into v_order
-  from public.cashea_orders o
-  where o.business_id = p_business_id
-    and o.id = p_order_id
-  for update;
-
-  if not found then
-    raise exception 'Orden Cashea inexistente o perteneciente a otro negocio';
-  end if;
-
-  v_coupon_usd := coalesce(p_coupon_usd, v_order.coupon_usd);
-  v_initial_coupon_usd := coalesce(p_initial_coupon_usd, v_order.initial_coupon_usd);
-
-  perform private.validate_cashea_order_values(
-    p_order_number,
-    p_invoice_number,
-    p_total_usd,
-    p_paid_today_usd,
-    p_financed_usd,
-    v_coupon_usd,
-    v_initial_coupon_usd
-  );
-
-  if v_order.status = 'collected' then
-    raise exception 'Una Orden Cashea Cobrada no se ajusta: primero revierte su depósito';
-  end if;
-
-  if v_order.status = 'voided' then
-    raise exception 'Una Orden Cashea Anulada no se ajusta';
-  end if;
-
-  if (v_order.order_number, v_order.invoice_number, v_order.total_usd, v_order.paid_today_usd, v_order.financed_usd)
-    = (v_order_number, v_invoice_number, p_total_usd, p_paid_today_usd, p_financed_usd)
-    and v_order.coupon_usd = v_coupon_usd
-    and v_order.initial_coupon_usd = v_initial_coupon_usd
-  then
-    raise exception 'El ajuste no cambia ningún dato de la Orden Cashea';
-  end if;
-
-  select coalesce(sum(t.total_usd), 0)
-  into v_sale_total_usd
-  from public.transactions t
-  where t.business_id = p_business_id
-    and t.sale_id = v_order.sale_id;
-
-  perform private.validate_cashea_receivable_cap(p_financed_usd, v_initial_coupon_usd, v_sale_total_usd);
-
-  begin
-    update public.cashea_orders
-    set order_number = v_order_number,
-        invoice_number = v_invoice_number,
-        coupon_usd = v_coupon_usd,
-        initial_coupon_usd = v_initial_coupon_usd,
-        total_usd = p_total_usd,
-        paid_today_usd = p_paid_today_usd,
-        financed_usd = p_financed_usd,
-        expected_net_usd = private.cashea_expected_net(
-          p_total_usd,
-          p_financed_usd,
-          v_order.service_fee_pct,
-          v_order.advance_fee_pct,
-          v_order.iva_pct,
-          v_order.islr_pct,
-          v_initial_coupon_usd
-        )
-    where business_id = p_business_id
-      and id = p_order_id;
-  exception
-    when unique_violation then
-      get stacked diagnostics v_constraint = constraint_name;
-
-      if v_constraint = 'cashea_orders_business_order_number_active_key' then
-        raise exception 'Ya existe una Orden Cashea con ese número en este negocio';
-      end if;
-
-      raise;
-  end;
-
-  insert into public.cashea_order_adjustments (
-    business_id,
-    order_id,
-    previous_order_number,
-    new_order_number,
-    previous_invoice_number,
-    new_invoice_number,
-    previous_coupon_usd,
-    new_coupon_usd,
-    previous_initial_coupon_usd,
-    new_initial_coupon_usd,
-    previous_total_usd,
-    new_total_usd,
-    previous_paid_today_usd,
-    new_paid_today_usd,
-    previous_financed_usd,
-    new_financed_usd,
-    note,
-    created_by
-  )
-  values (
+  PERFORM cashea.adjust_order(
     p_business_id,
+    gen_random_uuid(),
     p_order_id,
-    v_order.order_number,
-    v_order_number,
-    v_order.invoice_number,
-    v_invoice_number,
-    v_order.coupon_usd,
-    v_coupon_usd,
-    v_order.initial_coupon_usd,
-    v_initial_coupon_usd,
-    v_order.total_usd,
-    p_total_usd,
-    v_order.paid_today_usd,
-    p_paid_today_usd,
-    v_order.financed_usd,
-    p_financed_usd,
-    btrim(p_note),
-    (select auth.uid())
+    jsonb_build_object(
+      'order_number', p_order_number,
+      'invoice_number', p_invoice_number,
+      'total_usd', p_total_usd,
+      'paid_today_usd', p_paid_today_usd,
+      'financed_usd', p_financed_usd,
+      'coupon_usd', COALESCE(p_coupon_usd, v_coupon_usd, 0),
+      'initial_coupon_usd', COALESCE(p_initial_coupon_usd, v_initial_coupon_usd, 0)
+    ),
+    p_note
   );
-end;
+END;
 $$;
 
 
@@ -3757,16 +4305,16 @@ begin
   with cashea_order_line as (
     select
       cashea_order.sale_id,
-      cashea_order.sale_id is not null and cashea_order.attached_at is not null as is_attached,
-      -- Solo las órdenes creadas con la venta (attached_at is null) conservan el total heredado hasta #162.
-      -- Una orden asociada posteriormente conserva el Total facturado de la Venta sin alterarlo.
+      cashea_order.preserves_sale_billed_total,
+      -- Solo las órdenes creadas con la venta sin ajuste de total conservan el total heredado hasta #162.
+      -- Asociar o ajustar el total de la orden conserva el Total facturado de la Venta sin rectificarla.
       case
-        when cashea_order.sale_id is not null and cashea_order.attached_at is null
+        when cashea_order.sale_id is not null and not cashea_order.preserves_sale_billed_total
           then cashea_order.paid_today_usd
         else 0
       end as legacy_paid_today_usd,
       case
-        when cashea_order.sale_id is not null and cashea_order.attached_at is null
+        when cashea_order.sale_id is not null and not cashea_order.preserves_sale_billed_total
           then sale_ves.paid_today_ves
         else 0
       end as legacy_paid_today_ves,
@@ -3817,7 +4365,7 @@ begin
     from cashea_order_line line
     where line.is_receivable
       and line.sale_id is not null
-      and not line.is_attached
+      and not line.preserves_sale_billed_total
   ),
   operation_summary as (
     select
@@ -3847,10 +4395,14 @@ begin
     select
       coalesce(sum(line.legacy_paid_today_usd) filter (where line.is_receivable), 0)::numeric as legacy_paid_today_usd,
       coalesce(sum(line.legacy_paid_today_ves) filter (where line.is_receivable), 0)::numeric as legacy_paid_today_ves,
-      coalesce(sum(line.receivable_usd) filter (where line.is_receivable and not line.is_attached), 0)::numeric as non_attached_receivable_usd,
-      coalesce(sum(line.receivable_ves) filter (where line.is_receivable and not line.is_attached), 0)::numeric as non_attached_receivable_ves,
-      coalesce(sum(line.receivable_usd) filter (where line.is_receivable and line.is_attached), 0)::numeric as attached_receivable_usd,
-      coalesce(sum(line.receivable_ves) filter (where line.is_receivable and line.is_attached), 0)::numeric as attached_receivable_ves,
+      coalesce(sum(line.receivable_usd) filter (where line.is_receivable and not line.preserves_sale_billed_total), 0)::numeric
+        as legacy_receivable_usd,
+      coalesce(sum(line.receivable_ves) filter (where line.is_receivable and not line.preserves_sale_billed_total), 0)::numeric
+        as legacy_receivable_ves,
+      coalesce(sum(line.receivable_usd) filter (where line.is_receivable and line.preserves_sale_billed_total), 0)::numeric
+        as sale_billed_receivable_usd,
+      coalesce(sum(line.receivable_ves) filter (where line.is_receivable and line.preserves_sale_billed_total), 0)::numeric
+        as sale_billed_receivable_ves,
       coalesce(sum(line.receivable_usd) filter (where line.is_receivable), 0)::numeric as cashea_receivable_usd,
       coalesce(sum(line.receivable_ves) filter (where line.is_receivable), 0)::numeric as cashea_receivable_ves,
       coalesce(sum(line.receivable_usd) filter (where line.is_voided_return), 0)::numeric as cashea_voided_return_usd,
@@ -3864,21 +4416,21 @@ begin
     operation_summary.total_units_sold,
     operation_summary.billed_total_usd
       + cashea_summary.legacy_paid_today_usd
-      + cashea_summary.non_attached_receivable_usd as total_usd,
+      + cashea_summary.legacy_receivable_usd as total_usd,
     operation_summary.billed_total_ves
       + cashea_summary.legacy_paid_today_ves
-      + cashea_summary.non_attached_receivable_ves as total_ves,
+      + cashea_summary.legacy_receivable_ves as total_ves,
     return_summary.total_returns,
     return_summary.total_returns_usd,
     return_summary.total_returns_ves,
     operation_summary.billed_total_usd
       + cashea_summary.legacy_paid_today_usd
-      - cashea_summary.attached_receivable_usd
+      - cashea_summary.sale_billed_receivable_usd
       - return_summary.total_returns_usd
       + cashea_summary.cashea_voided_return_usd as net_usd,
     operation_summary.billed_total_ves
       + cashea_summary.legacy_paid_today_ves
-      - cashea_summary.attached_receivable_ves
+      - cashea_summary.sale_billed_receivable_ves
       - return_summary.total_returns_ves
       + cashea_summary.cashea_voided_return_ves as net_ves,
     cashea_summary.cashea_receivable_usd,
@@ -3971,14 +4523,14 @@ begin
     select
       cashea_order.sale_date as date,
       cashea_order.sale_id,
-      cashea_order.sale_id is not null and cashea_order.attached_at is not null as is_attached,
+      cashea_order.preserves_sale_billed_total,
       case
-        when cashea_order.sale_id is not null and cashea_order.attached_at is null
+        when cashea_order.sale_id is not null and not cashea_order.preserves_sale_billed_total
           then cashea_order.paid_today_usd
         else 0
       end as legacy_paid_today_usd,
       case
-        when cashea_order.sale_id is not null and cashea_order.attached_at is null
+        when cashea_order.sale_id is not null and not cashea_order.preserves_sale_billed_total
           then sale_ves.paid_today_ves
         else 0
       end as legacy_paid_today_ves,
@@ -4002,17 +4554,21 @@ begin
     select distinct line.date, line.sale_id
     from cashea_receivable_lines line
     where line.sale_id is not null
-      and not line.is_attached
+      and not line.preserves_sale_billed_total
   ),
   cashea_receivable_by_day as (
     select
       line.date,
       coalesce(sum(line.legacy_paid_today_usd), 0)::numeric as legacy_paid_today_usd,
       coalesce(sum(line.legacy_paid_today_ves), 0)::numeric as legacy_paid_today_ves,
-      coalesce(sum(line.receivable_usd) filter (where not line.is_attached), 0)::numeric as non_attached_receivable_usd,
-      coalesce(sum(line.receivable_ves) filter (where not line.is_attached), 0)::numeric as non_attached_receivable_ves,
-      coalesce(sum(line.receivable_usd) filter (where line.is_attached), 0)::numeric as attached_receivable_usd,
-      coalesce(sum(line.receivable_ves) filter (where line.is_attached), 0)::numeric as attached_receivable_ves,
+      coalesce(sum(line.receivable_usd) filter (where not line.preserves_sale_billed_total), 0)::numeric
+        as legacy_receivable_usd,
+      coalesce(sum(line.receivable_ves) filter (where not line.preserves_sale_billed_total), 0)::numeric
+        as legacy_receivable_ves,
+      coalesce(sum(line.receivable_usd) filter (where line.preserves_sale_billed_total), 0)::numeric
+        as sale_billed_receivable_usd,
+      coalesce(sum(line.receivable_ves) filter (where line.preserves_sale_billed_total), 0)::numeric
+        as sale_billed_receivable_ves,
       coalesce(sum(line.receivable_usd), 0)::numeric as receivable_usd,
       coalesce(sum(line.receivable_ves), 0)::numeric as receivable_ves
     from cashea_receivable_lines line
@@ -4074,21 +4630,21 @@ begin
     coalesce(ops.total_units_sold, 0)::integer,
     coalesce(ops.billed_total_usd, 0)
       + coalesce(cr.legacy_paid_today_usd, 0)
-      + coalesce(cr.non_attached_receivable_usd, 0) as total_usd,
+      + coalesce(cr.legacy_receivable_usd, 0) as total_usd,
     coalesce(ops.billed_total_ves, 0)
       + coalesce(cr.legacy_paid_today_ves, 0)
-      + coalesce(cr.non_attached_receivable_ves, 0) as total_ves,
+      + coalesce(cr.legacy_receivable_ves, 0) as total_ves,
     coalesce(ret.total_returns, 0)::integer,
     coalesce(ret.total_returns_usd, 0)::numeric,
     coalesce(ret.total_returns_ves, 0)::numeric,
     coalesce(ops.billed_total_usd, 0)
       + coalesce(cr.legacy_paid_today_usd, 0)
-      - coalesce(cr.attached_receivable_usd, 0)
+      - coalesce(cr.sale_billed_receivable_usd, 0)
       - coalesce(ret.total_returns_usd, 0)
       + coalesce(cv.voided_return_usd, 0) as net_usd,
     coalesce(ops.billed_total_ves, 0)
       + coalesce(cr.legacy_paid_today_ves, 0)
-      - coalesce(cr.attached_receivable_ves, 0)
+      - coalesce(cr.sale_billed_receivable_ves, 0)
       - coalesce(ret.total_returns_ves, 0)
       + coalesce(cv.voided_return_ves, 0) as net_ves,
     coalesce(cr.receivable_usd, 0)::numeric,
@@ -5691,63 +6247,9 @@ CREATE OR REPLACE FUNCTION "private"."void_cashea_order"("p_business_id" "uuid",
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO ''
     AS $$
-declare
-  v_status public.cashea_order_status;
-  v_order_exchange_rate numeric(12,4);
-  v_void_exchange_rate numeric(12,4);
-begin
-  perform private.require_business_permission(
-    p_business_id, 'cashea.manage',
-    'Solo un administrador puede anular una Orden Cashea'
-  );
-
-  if p_reason is null then
-    raise exception 'El motivo de la anulación es requerido';
-  end if;
-
-  if nullif(btrim(p_note), '') is null then
-    raise exception 'La nota de la anulación es requerida';
-  end if;
-
-  select o.status, o.exchange_rate
-  into v_status, v_order_exchange_rate
-  from public.cashea_orders o
-  where o.business_id = p_business_id
-    and o.id = p_order_id
-  for update;
-
-  if not found then
-    raise exception 'Orden Cashea inexistente o perteneciente a otro negocio';
-  end if;
-
-  if v_status = 'collected' then
-    raise exception 'Una Orden Cashea Cobrada no se anula: primero revierte su depósito';
-  end if;
-
-  if v_status = 'voided' then
-    raise exception 'La Orden Cashea ya está anulada';
-  end if;
-
-  if p_reason = 'customer_return' then
-    select er.rate
-    into v_void_exchange_rate
-    from private.current_exchange_rate(p_business_id) er;
-
-    v_void_exchange_rate := coalesce(v_void_exchange_rate, v_order_exchange_rate);
-  else
-    v_void_exchange_rate := null;
-  end if;
-
-  update public.cashea_orders
-  set status = 'voided',
-      voided_at = now(),
-      voided_by = (select auth.uid()),
-      void_reason = p_reason,
-      void_note = btrim(p_note),
-      void_exchange_rate = v_void_exchange_rate
-  where business_id = p_business_id
-    and id = p_order_id;
-end;
+BEGIN
+  PERFORM cashea.void_order(p_business_id, gen_random_uuid(), p_order_id, p_reason, p_note);
+END;
 $$;
 
 
@@ -8387,7 +8889,13 @@ CREATE OR REPLACE VIEW "cashea"."orders" WITH ("security_invoker"='true') AS
         CASE
             WHEN (("o"."sale_id" IS NULL) OR ("sale_agg"."products_total_ves" IS NULL)) THEN NULL::numeric(14,2)
             ELSE (("sale_agg"."products_total_ves" + COALESCE("s"."surcharge_ves", (0)::numeric)))::numeric(14,2)
-        END AS "sale_total_ves"
+        END AS "sale_total_ves",
+    (EXISTS ( SELECT 1
+           FROM "public"."cashea_order_adjustments" "a"
+          WHERE (("a"."business_id" = "o"."business_id") AND ("a"."order_id" = "o"."id")))) AS "has_adjustments",
+    (("o"."sale_id" IS NOT NULL) AND (("o"."attached_at" IS NOT NULL) OR (EXISTS ( SELECT 1
+           FROM "public"."cashea_order_adjustments" "a"
+          WHERE (("a"."business_id" = "o"."business_id") AND ("a"."order_id" = "o"."id") AND ("a"."previous_total_usd" IS DISTINCT FROM "a"."new_total_usd")))))) AS "preserves_sale_billed_total"
    FROM (((("public"."cashea_orders" "o"
      LEFT JOIN "public"."cashea_deposits" "d" ON ((("d"."business_id" = "o"."business_id") AND ("d"."id" = "o"."deposit_id"))))
      LEFT JOIN "public"."businesses" "rb" ON (("rb"."id" = "d"."report_business_id")))
@@ -8424,7 +8932,9 @@ CREATE OR REPLACE VIEW "cashea"."commercial_orders" WITH ("security_invoker"='tr
     "created_at",
     "sale_total_usd",
     "discrepancy_usd",
-    "has_pending_discrepancy"
+    "has_pending_discrepancy",
+    "has_adjustments",
+    "preserves_sale_billed_total"
    FROM "cashea"."orders" "o"
   WHERE (("status" <> 'voided'::"public"."cashea_order_status") OR ("void_reason" = 'customer_return'::"public"."cashea_void_reason"));
 
@@ -8455,7 +8965,8 @@ CREATE OR REPLACE VIEW "api"."cashea_commercial_orders" WITH ("security_invoker"
     "created_at",
     "sale_total_usd",
     "discrepancy_usd",
-    "has_pending_discrepancy"
+    "has_pending_discrepancy",
+    "has_adjustments"
    FROM "cashea"."commercial_orders";
 
 
@@ -8497,7 +9008,8 @@ CREATE OR REPLACE VIEW "api"."cashea_orders" WITH ("security_invoker"='true') AS
     "report_business_name",
     "sale_total_usd",
     "discrepancy_usd",
-    "has_pending_discrepancy"
+    "has_pending_discrepancy",
+    "has_adjustments"
    FROM "cashea"."orders";
 
 
@@ -8937,6 +9449,20 @@ CREATE OR REPLACE VIEW "api"."sales" WITH ("security_invoker"='true') AS
 ALTER VIEW "api"."sales" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "cashea"."order_adjust_requests" (
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "adjustment_id" "uuid",
+    "request_payload" "jsonb" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "cashea"."order_adjust_requests" OWNER TO "postgres";
+
+
 CREATE TABLE IF NOT EXISTS "cashea"."order_attach_requests" (
     "business_id" "uuid" NOT NULL,
     "user_id" "uuid" NOT NULL,
@@ -8949,6 +9475,19 @@ CREATE TABLE IF NOT EXISTS "cashea"."order_attach_requests" (
 
 
 ALTER TABLE "cashea"."order_attach_requests" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "cashea"."order_void_requests" (
+    "business_id" "uuid" NOT NULL,
+    "user_id" "uuid" NOT NULL,
+    "request_id" "uuid" NOT NULL,
+    "order_id" "uuid" NOT NULL,
+    "request_payload" "jsonb" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "cashea"."order_void_requests" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "inventory"."entry_lines" (
@@ -9036,35 +9575,6 @@ ALTER TABLE "public"."cash_close_previous_versions" ALTER COLUMN "id" ADD GENERA
 
 
 
-CREATE TABLE IF NOT EXISTS "public"."cashea_order_adjustments" (
-    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
-    "business_id" "uuid" NOT NULL,
-    "order_id" "uuid" NOT NULL,
-    "previous_order_number" "text" NOT NULL,
-    "new_order_number" "text" NOT NULL,
-    "previous_invoice_number" "text" NOT NULL,
-    "new_invoice_number" "text" NOT NULL,
-    "previous_total_usd" numeric(12,2) NOT NULL,
-    "new_total_usd" numeric(12,2) NOT NULL,
-    "previous_paid_today_usd" numeric(12,2) NOT NULL,
-    "new_paid_today_usd" numeric(12,2) NOT NULL,
-    "previous_financed_usd" numeric(12,2) NOT NULL,
-    "new_financed_usd" numeric(12,2) NOT NULL,
-    "note" "text" NOT NULL,
-    "created_by" "uuid" NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "previous_coupon_usd" numeric(12,2),
-    "new_coupon_usd" numeric(12,2),
-    "previous_initial_coupon_usd" numeric(12,2),
-    "new_initial_coupon_usd" numeric(12,2),
-    CONSTRAINT "cashea_order_adjustments_coupon_usd_check" CHECK (((("previous_coupon_usd" IS NULL) OR ("previous_coupon_usd" >= (0)::numeric)) AND (("new_coupon_usd" IS NULL) OR ("new_coupon_usd" >= (0)::numeric)))),
-    CONSTRAINT "cashea_order_adjustments_note_check" CHECK (("btrim"("note") <> ''::"text"))
-);
-
-
-ALTER TABLE "public"."cashea_order_adjustments" OWNER TO "postgres";
-
-
 CREATE TABLE IF NOT EXISTS "public"."cashea_order_deposit_reversals" (
     "business_id" "uuid" NOT NULL,
     "order_id" "uuid" NOT NULL,
@@ -9127,8 +9637,18 @@ CREATE TABLE IF NOT EXISTS "sales"."sale_requests" (
 ALTER TABLE "sales"."sale_requests" OWNER TO "postgres";
 
 
+ALTER TABLE ONLY "cashea"."order_adjust_requests"
+    ADD CONSTRAINT "order_adjust_requests_pkey" PRIMARY KEY ("business_id", "user_id", "request_id");
+
+
+
 ALTER TABLE ONLY "cashea"."order_attach_requests"
     ADD CONSTRAINT "order_attach_requests_pkey" PRIMARY KEY ("business_id", "user_id", "request_id");
+
+
+
+ALTER TABLE ONLY "cashea"."order_void_requests"
+    ADD CONSTRAINT "order_void_requests_pkey" PRIMARY KEY ("business_id", "user_id", "request_id");
 
 
 
@@ -9568,6 +10088,21 @@ CREATE OR REPLACE TRIGGER "remember_cashea_order_deposit" AFTER UPDATE ON "publi
 
 
 
+ALTER TABLE ONLY "cashea"."order_adjust_requests"
+    ADD CONSTRAINT "order_adjust_requests_adjustment_fkey" FOREIGN KEY ("adjustment_id") REFERENCES "public"."cashea_order_adjustments"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "cashea"."order_adjust_requests"
+    ADD CONSTRAINT "order_adjust_requests_business_order_fkey" FOREIGN KEY ("business_id", "order_id") REFERENCES "public"."cashea_orders"("business_id", "id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "cashea"."order_adjust_requests"
+    ADD CONSTRAINT "order_adjust_requests_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY "cashea"."order_attach_requests"
     ADD CONSTRAINT "order_attach_requests_business_order_fkey" FOREIGN KEY ("business_id", "order_id") REFERENCES "public"."cashea_orders"("business_id", "id") ON DELETE CASCADE;
 
@@ -9580,6 +10115,16 @@ ALTER TABLE ONLY "cashea"."order_attach_requests"
 
 ALTER TABLE ONLY "cashea"."order_attach_requests"
     ADD CONSTRAINT "order_attach_requests_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "cashea"."order_void_requests"
+    ADD CONSTRAINT "order_void_requests_business_order_fkey" FOREIGN KEY ("business_id", "order_id") REFERENCES "public"."cashea_orders"("business_id", "id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "cashea"."order_void_requests"
+    ADD CONSTRAINT "order_void_requests_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE CASCADE;
 
 
 
@@ -9873,7 +10418,13 @@ ALTER TABLE ONLY "sales"."sale_requests"
 
 
 
+ALTER TABLE "cashea"."order_adjust_requests" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "cashea"."order_attach_requests" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "cashea"."order_void_requests" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "inventory"."entries" ENABLE ROW LEVEL SECURITY;
@@ -10070,6 +10621,12 @@ GRANT USAGE ON SCHEMA "sales" TO "service_role";
 
 
 
+REVOKE ALL ON FUNCTION "api"."adjust_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."adjust_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "api"."adjust_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "api"."adjust_product_stock"("p_business_id" "uuid", "p_request_id" "uuid", "p_product_id" "uuid", "p_expected_stock" integer, "p_new_stock" integer, "p_reason" "text") TO "service_role";
@@ -10220,6 +10777,33 @@ GRANT ALL ON FUNCTION "api"."update_user"("p_user_id" "uuid", "p_fullname" "text
 
 
 
+REVOKE ALL ON FUNCTION "api"."void_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "api"."void_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "api"."void_cashea_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "cashea"."adjust_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "cashea"."adjust_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "cashea"."adjust_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_cashea" "jsonb", "p_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "cashea"."adjust_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid", "p_adjustment_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "cashea"."adjust_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid", "p_adjustment_id" "uuid") TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."cashea_order_adjustments" TO "authenticated";
+GRANT ALL ON TABLE "public"."cashea_order_adjustments" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "cashea"."adjustment_audit_json"("a" "public"."cashea_order_adjustments", "p_operator_fullname" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "cashea"."adjustment_audit_json"("a" "public"."cashea_order_adjustments", "p_operator_fullname" "text") TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "cashea"."attach_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "cashea"."attach_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "cashea"."attach_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_sale_id" "uuid", "p_cashea" "jsonb") TO "service_role";
@@ -10287,6 +10871,17 @@ GRANT ALL ON FUNCTION "cashea"."pending_rate_groups"("p_business_id" "uuid", "p_
 REVOKE ALL ON FUNCTION "cashea"."update_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) FROM PUBLIC;
 GRANT ALL ON FUNCTION "cashea"."update_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "authenticated";
 GRANT ALL ON FUNCTION "cashea"."update_settings"("p_business_id" "uuid", "p_service_fee_pct" numeric, "p_advance_fee_pct" numeric, "p_apply_to_pending" boolean, "p_iva_pct" numeric, "p_islr_pct" numeric) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "cashea"."void_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "cashea"."void_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "cashea"."void_order"("p_business_id" "uuid", "p_request_id" "uuid", "p_order_id" "uuid", "p_reason" "public"."cashea_void_reason", "p_note" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "cashea"."void_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "cashea"."void_order_receipt"("p_business_id" "uuid", "p_order_id" "uuid") TO "service_role";
 
 
 
@@ -11072,7 +11667,15 @@ GRANT SELECT ON TABLE "api"."sales" TO "authenticated";
 
 
 
+GRANT ALL ON TABLE "cashea"."order_adjust_requests" TO "service_role";
+
+
+
 GRANT ALL ON TABLE "cashea"."order_attach_requests" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "cashea"."order_void_requests" TO "service_role";
 
 
 
@@ -11094,11 +11697,6 @@ GRANT UPDATE("updated_at") ON TABLE "public"."app_settings" TO "authenticated";
 
 
 GRANT SELECT ON TABLE "public"."cash_close_previous_versions" TO "authenticated";
-
-
-
-GRANT SELECT ON TABLE "public"."cashea_order_adjustments" TO "authenticated";
-GRANT ALL ON TABLE "public"."cashea_order_adjustments" TO "service_role";
 
 
 

@@ -192,7 +192,35 @@ beforeEach(() => {
   vi.spyOn(businessesService, "getAccessible").mockResolvedValue([]);
   vi.spyOn(casheaService, "getOrdersForReconciliation").mockResolvedValue([]);
   vi.spyOn(casheaService, "getSaleTotalUsd").mockResolvedValue(0);
-  vi.spyOn(casheaService, "adjustOrder").mockResolvedValue(undefined);
+  vi.spyOn(casheaService, "adjustOrder").mockResolvedValue({
+    ...makeOrder({}),
+    sale_id: "sale-1",
+    receivable_usd: 60,
+    sale_total_usd: 100,
+    discrepancy_usd: 0,
+    has_pending_discrepancy: false,
+    adjustment: {
+      id: "adj-1",
+      created_at: "2026-11-26T10:00:00Z",
+      created_by: "user-1",
+      operator: { fullname: "Admin" },
+      note: "Ajuste",
+      previous_order_number: "252095274",
+      new_order_number: "252095274",
+      previous_invoice_number: "1001",
+      new_invoice_number: "1001",
+      previous_total_usd: 100,
+      new_total_usd: 100,
+      previous_paid_today_usd: 40,
+      new_paid_today_usd: 40,
+      previous_financed_usd: 60,
+      new_financed_usd: 60,
+      previous_coupon_usd: 0,
+      new_coupon_usd: 0,
+      previous_initial_coupon_usd: 0,
+      new_initial_coupon_usd: 0,
+    },
+  });
   vi.spyOn(casheaService, "registerDeposit").mockResolvedValue("dep-1");
   vi.spyOn(casheaService, "registerDepositsAcrossBusinesses").mockResolvedValue([]);
   vi.spyOn(transactionsService, "getSaleLines").mockResolvedValue([]);

@@ -35,6 +35,18 @@ export function toCasheaOrderDraft(order: CasheaOrderInput): CasheaOrderDraft {
   };
 }
 
+export function getCasheaOrderSignatureParts(order: CasheaOrderInput) {
+  return [
+    order.order_number,
+    order.invoice_number,
+    order.total_usd,
+    order.paid_today_usd,
+    order.financed_usd,
+    order.coupon_usd ?? 0,
+    order.initial_coupon_usd ?? 0,
+  ] as const;
+}
+
 export function isSameCasheaOrder(order: CasheaOrderInput, other: CasheaOrderInput) {
   return (
     (order.coupon_usd ?? 0) === (other.coupon_usd ?? 0) &&

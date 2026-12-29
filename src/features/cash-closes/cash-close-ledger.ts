@@ -38,6 +38,7 @@ type LedgerReturn = Pick<Return, "type" | "credit_usd" | "credit_ves"> & {
 type ExchangeBreakdown = { count: number; units: number; delivered: Money; credit: Money };
 type LedgerCasheaOrder = Pick<CasheaOrder, "sale_id" | "paid_today_usd" | "financed_usd" | "exchange_rate"> & {
   attached_at?: string | null;
+  preserves_sale_billed_total?: boolean;
   total_usd?: number;
   initial_coupon_usd?: number;
   paid_today_ves?: number;
@@ -164,7 +165,7 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     financed.usd += orderReceivableUsd;
     financed.ves += receivableVes;
 
-    if (order.attached_at != null) {
+    if (order.preserves_sale_billed_total ?? order.attached_at != null) {
       const saleBilledUsd = roundCents(order.sale_total_usd ?? linesUsd);
       const saleBilledVes = roundCents(order.sale_total_ves ?? linesVes);
       billed.usd += saleBilledUsd;

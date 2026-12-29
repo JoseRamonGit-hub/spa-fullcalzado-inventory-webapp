@@ -3,6 +3,7 @@ import type {
   CasheaAdjustmentKey,
   CasheaDepositAudit,
   CasheaOrder,
+  CasheaOrderAdjustmentAudit,
   CasheaOrderDetail,
   CasheaReceivableSummary,
 } from "@/types";
@@ -272,8 +273,55 @@ type CasheaOrderHistoryEvent = {
   id: string;
   label: string;
   date: string;
+  actor?: string | null;
   note?: string | null;
 };
+
+export function formatCasheaOrderNumber(value: string): string {
+  return `#${value.replace(/^#+/, "")}`;
+}
+
+function formatCasheaAdjustmentChanges(adjustment: CasheaOrderAdjustmentAudit): string[] {
+  const changes: string[] = [];
+
+  if (adjustment.previous_order_number !== adjustment.new_order_number) {
+    changes.push(
+      `Orden ${formatCasheaOrderNumber(adjustment.previous_order_number)} → ${formatCasheaOrderNumber(adjustment.new_order_number)}`,
+    );
+  }
+  if (adjustment.previous_invoice_number !== adjustment.new_invoice_number) {
+    changes.push(`Factura ${adjustment.previous_invoice_number} → ${adjustment.new_invoice_number}`);
+  }
+  if (adjustment.previous_total_usd !== adjustment.new_total_usd) {
+    changes.push(
+      `Total ${formatCurrencyUSD(adjustment.previous_total_usd)} → ${formatCurrencyUSD(adjustment.new_total_usd)}`,
+    );
+  }
+  if (adjustment.previous_paid_today_usd !== adjustment.new_paid_today_usd) {
+    changes.push(
+      `Inicial ${formatCurrencyUSD(adjustment.previous_paid_today_usd)} → ${formatCurrencyUSD(adjustment.new_paid_today_usd)}`,
+    );
+  }
+  if (adjustment.previous_financed_usd !== adjustment.new_financed_usd) {
+    changes.push(
+      `Monto financiado ${formatCurrencyUSD(adjustment.previous_financed_usd)} → ${formatCurrencyUSD(adjustment.new_financed_usd)}`,
+    );
+  }
+  const prevCoupon = adjustment.previous_coupon_usd ?? 0;
+  const nextCoupon = adjustment.new_coupon_usd ?? 0;
+  if (prevCoupon !== nextCoupon) {
+    changes.push(`Cupón ${formatCurrencyUSD(prevCoupon)} → ${formatCurrencyUSD(nextCoupon)}`);
+  }
+  const prevInitialCoupon = adjustment.previous_initial_coupon_usd ?? 0;
+  const nextInitialCoupon = adjustment.new_initial_coupon_usd ?? 0;
+  if (prevInitialCoupon !== nextInitialCoupon) {
+    changes.push(
+      `Cupón de cuota inicial ${formatCurrencyUSD(prevInitialCoupon)} → ${formatCurrencyUSD(nextInitialCoupon)}`,
+    );
+  }
+
+  return changes;
+}
 
 function collectionEvent(
   depositId: string,
@@ -320,6 +368,7 @@ export function getCasheaOrderHistoryEvents(order: CasheaOrderDetail): CasheaOrd
       id: "voided",
       label: reason ? `Anulada · ${reason}` : "Anulada",
       date: order.voided_at,
+      actor: order.void_operator?.fullname ?? null,
       note: order.void_note,
     });
   }
@@ -340,8 +389,16 @@ export function getCasheaOrderHistoryEvents(order: CasheaOrderDetail): CasheaOrd
     events.push(collectionEvent(deposit_id, collected_at, deposit));
   }
 
-  for (const { id, created_at, note } of order.activity?.adjustments ?? []) {
-    events.push({ id: `adjustment-${id}`, label: "Orden ajustada", date: created_at, note });
+  for (const adjustment of order.activity?.adjustments ?? []) {
+    const changes = formatCasheaAdjustmentChanges(adjustment);
+    const note = changes.length > 0 ? `${changes.join(" · ")}\n${adjustment.note}` : adjustment.note;
+    events.push({
+      id: `adjustment-${adjustment.id}`,
+      label: "Orden ajustada",
+      date: adjustment.created_at,
+      actor: adjustment.operator?.fullname ?? null,
+      note,
+    });
   }
 
   if (order.sale_id === null) {

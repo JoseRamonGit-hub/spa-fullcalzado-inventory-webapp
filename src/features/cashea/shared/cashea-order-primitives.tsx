@@ -8,7 +8,7 @@ import type { Business, CasheaOrder, CasheaOrderStatus, CasheaVoidReason } from 
 import { formatCurrencyUSD, formatInteger, formatCurrencyVES } from "@/utils/formatters";
 import type { ReconciledBusinessGroup } from "../reconciliation/reconcile-cashea-weekly-report";
 import { casheaOrderStatusBadgeVariants, casheaOrderStatusLabels } from "../data/cashea-constants";
-import { formatSignedDiscrepancyUsd } from "../data/cashea-receivables";
+import { formatCasheaOrderNumber, formatSignedDiscrepancyUsd } from "../data/cashea-receivables";
 import { CasheaLogoIcon } from "./cashea-logo-icon";
 
 export function CasheaReportAlly({ name }: { name: string }) {
@@ -40,7 +40,7 @@ export function CasheaOrderNumber({
   deposit?: CasheaOrder["deposit"];
   registeredElsewhere?: string;
 }) {
-  const number = <span className="product-code text-[length:inherit]">#{value.replace(/^#+/, "")}</span>;
+  const number = <span className="product-code text-[length:inherit]">{formatCasheaOrderNumber(value)}</span>;
   const businessNote = deposit?.report_business_id
     ? `Cobrada con el reporte de ${deposit.report_business?.name ?? "otro negocio"}`
     : registeredElsewhere && `Registrada en ${registeredElsewhere}`;

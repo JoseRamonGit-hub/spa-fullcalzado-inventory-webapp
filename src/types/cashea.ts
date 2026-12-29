@@ -13,6 +13,7 @@ export type CasheaOrder = Tables<"cashea_orders"> & {
   sale_total_usd?: number | null;
   discrepancy_usd?: number | null;
   has_pending_discrepancy?: boolean;
+  has_adjustments?: boolean;
   deposit?:
     | (CasheaDepositAudit & {
         orders?: { count: number }[];
@@ -24,9 +25,34 @@ export type CasheaOrder = Tables<"cashea_orders"> & {
 
 export type CasheaDeposit = Tables<"cashea_deposits">;
 
+export type CasheaOrderAdjustmentAudit = Pick<
+  Tables<"cashea_order_adjustments">,
+  | "id"
+  | "created_at"
+  | "note"
+  | "previous_order_number"
+  | "new_order_number"
+  | "previous_invoice_number"
+  | "new_invoice_number"
+  | "previous_total_usd"
+  | "new_total_usd"
+  | "previous_paid_today_usd"
+  | "new_paid_today_usd"
+  | "previous_financed_usd"
+  | "new_financed_usd"
+  | "previous_coupon_usd"
+  | "new_coupon_usd"
+  | "previous_initial_coupon_usd"
+  | "new_initial_coupon_usd"
+> & {
+  created_by?: string | null;
+  operator?: Pick<Tables<"users">, "fullname"> | null;
+};
+
 export type CasheaOrderDetail = CasheaOrder & {
+  void_operator?: Pick<Tables<"users">, "fullname"> | null;
   activity?: {
-    adjustments: Pick<Tables<"cashea_order_adjustments">, "id" | "created_at" | "note">[];
+    adjustments: CasheaOrderAdjustmentAudit[];
     depositReversals: (Pick<Tables<"cashea_order_deposit_reversals">, "deposit_id" | "collected_at"> & {
       deposit: (CasheaDepositAudit & Pick<CasheaDeposit, "reverted_at" | "revert_note">) | null;
     })[];
@@ -37,6 +63,7 @@ export type CasheaCashCloseOrder = CasheaOrder & {
   paid_today_ves?: number;
   receivable_ves?: number;
   sale_total_ves?: number | null;
+  preserves_sale_billed_total?: boolean;
   sale: {
     transactions: Pick<Transaction, "quantity" | "total_usd" | "total_ves">[];
   } | null;
@@ -105,9 +132,32 @@ export type AttachedCasheaOrderReceipt = {
 };
 
 export type CasheaOrderVoid = {
+  requestId: string;
   orderId: string;
   reason: CasheaVoidReason;
   note: string;
+};
+
+export type VoidedCasheaOrderReceipt = {
+  id: string;
+  business_id: string;
+  sale_id: string | null;
+  sale_date: string;
+  order_number: string;
+  invoice_number: string;
+  total_usd: number;
+  paid_today_usd: number;
+  financed_usd: number;
+  coupon_usd: number;
+  initial_coupon_usd: number;
+  receivable_usd: number;
+  status: CasheaOrderStatus;
+  voided_at: string;
+  voided_by: string;
+  void_reason: CasheaVoidReason;
+  void_note: string;
+  void_exchange_rate: number | null;
+  can_reattach: boolean;
 };
 
 export type CasheaDepositInput = {
@@ -166,9 +216,15 @@ export type CasheaDepositWithOrders = CasheaDeposit & {
 };
 
 export type CasheaOrderAdjustment = {
+  requestId: string;
   orderId: string;
   order: CasheaOrderInput;
   note: string;
+};
+
+export type AdjustedCasheaOrderReceipt = Omit<AttachedCasheaOrderReceipt, "attached_at"> & {
+  attached_at: string | null;
+  adjustment: CasheaOrderAdjustmentAudit;
 };
 
 export type CasheaReturnMode = "full_refund" | "replace_cash" | "replace_cashea";

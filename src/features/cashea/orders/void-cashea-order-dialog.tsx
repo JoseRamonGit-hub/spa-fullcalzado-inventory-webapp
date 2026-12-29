@@ -17,6 +17,7 @@ import { useVoidCasheaOrder } from "../data/use-cashea-mutations";
 import { CasheaDialogWarning, CasheaOrderSummary } from "../shared/cashea-dialog-summary";
 import { CasheaBadgedLogo } from "../shared/cashea-logo-icon";
 import { CasheaOrderNumber } from "../shared/cashea-order-primitives";
+import { useIdempotentRequestId } from "../shared/use-idempotent-request-id";
 
 const VOID_ERROR_MESSAGE = "No se pudo anular la Orden Cashea. Revisa la conexión e intenta de nuevo.";
 
@@ -47,6 +48,7 @@ export function VoidCasheaOrderDialog({
   onVoided,
 }: VoidCasheaOrderDialogProps) {
   const voidMutation = useVoidCasheaOrder();
+  const { getRequestId, clearRequestId } = useIdempotentRequestId();
   const [isRescue, setIsRescue] = useState(false);
   const form = useAppForm({
     defaultValues: VOID_FORM_DEFAULTS,
@@ -58,8 +60,16 @@ export function VoidCasheaOrderDialog({
 
   async function voidOrder() {
     if (!orderVoid) return;
-    await voidMutation.mutateAsync(orderVoid);
-    toast.success("Orden Cashea anulada");
+    const receipt = await voidMutation.mutateAsync({
+      ...orderVoid,
+      requestId: getRequestId([orderVoid.orderId, orderVoid.reason, orderVoid.note]),
+    });
+    clearRequestId();
+    toast.success(
+      receipt.can_reattach
+        ? "Orden Cashea anulada por error de registro. Puedes reasociar otra orden desde Ventas."
+        : "Orden Cashea anulada",
+    );
     onVoided?.(order.id);
     onOpenChange(false);
   }
@@ -112,6 +122,13 @@ export function VoidCasheaOrderDialog({
             <field.RadioGroupField label="Motivo" options={reasonOptions} disabled={voidMutation.isPending} compact />
           )}
         </form.AppField>
+
+        {reason === "registration_error" && (
+          <p className="bg-muted/50 text-muted-foreground rounded-md border px-3 py-2 text-xs leading-snug">
+            Retira la asociación de Cashea sin registrar una devolución ni modificar la Venta. Luego podrás asociar otra
+            Orden Cashea desde Ventas.
+          </p>
+        )}
 
         {reason === "customer_return" && (
           <div className="flex flex-col gap-2">

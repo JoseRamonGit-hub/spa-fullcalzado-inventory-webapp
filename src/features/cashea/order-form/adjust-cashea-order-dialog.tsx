@@ -6,7 +6,7 @@ import { getBusinessRuleErrorMessage } from "@/lib/errors";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend } from "@/utils/formatters";
 import type { PendingIndividualOrder } from "../shared/cashea-order-actions";
 import { requiredFieldOptions } from "@/utils/form-validators";
-import { isSameCasheaOrder, toCasheaOrderDraft } from "./cashea-order-draft";
+import { getCasheaOrderSignatureParts, isSameCasheaOrder, toCasheaOrderDraft } from "./cashea-order-draft";
 import { useAdjustCasheaOrder } from "../data/use-cashea-mutations";
 import { useConfirmableCasheaOrderForm } from "./use-cashea-order-form";
 import { useCasheaSaleTotal } from "../data/use-cashea-queries";
@@ -16,8 +16,10 @@ import { CasheaBadgedLogo } from "../shared/cashea-logo-icon";
 import { CasheaOrderFormCard } from "./cashea-order-form-card";
 import { CasheaOrderNumber } from "../shared/cashea-order-primitives";
 import { CasheaOrderProducts } from "../shared/cashea-order-products";
+import { useIdempotentRequestId } from "../shared/use-idempotent-request-id";
 
 const ADJUST_ERROR_MESSAGE = "No se pudo ajustar la Orden Cashea. Revisa la conexión e intenta de nuevo.";
+const ADJUST_MISMATCH_DESCRIPTION = "Ajustar la Orden Cashea no modifica la Venta ni agrega o recalcula un recargo.";
 
 type AdjustCasheaOrderDialogProps = {
   isOpen: boolean;
@@ -39,9 +41,11 @@ export function AdjustCasheaOrderDialog({
   const orderForm = useConfirmableCasheaOrderForm(saleTotalUsd, {
     initialDraft: toCasheaOrderDraft(order),
     resetOnOrderNumberChange: false,
+    saleTotalToleranceCents: 0,
     onSubmit: adjustOrder,
   });
   const adjustMutation = useAdjustCasheaOrder(businessId);
+  const { getRequestId, clearRequestId } = useIdempotentRequestId();
   const isPastSaleDate = Boolean(order.sale_date && order.sale_date < formatDateForBackend(new Date()));
 
   const adjustedOrder = orderForm.confirmedOrder;
@@ -56,8 +60,16 @@ export function AdjustCasheaOrderDialog({
 
   async function adjustOrder() {
     if (!adjustment) return;
-    await adjustMutation.mutateAsync(adjustment);
-    toast.success("Orden Cashea ajustada");
+    const receipt = await adjustMutation.mutateAsync({
+      ...adjustment,
+      requestId: getRequestId([adjustment.orderId, ...getCasheaOrderSignatureParts(adjustment.order), adjustment.note]),
+    });
+    clearRequestId();
+    toast.success(
+      receipt.has_pending_discrepancy
+        ? "Orden Cashea ajustada con discrepancia pendiente de revisión"
+        : "Orden Cashea ajustada",
+    );
     onOpenChange(false);
   }
 
@@ -130,7 +142,13 @@ export function AdjustCasheaOrderDialog({
           </span>
         </div>
       )}
-      <CasheaOrderFormCard showLogo={false} editableCoupon orderForm={orderForm} disabled={adjustMutation.isPending} />
+      <CasheaOrderFormCard
+        showLogo={false}
+        editableCoupon
+        orderForm={orderForm}
+        disabled={adjustMutation.isPending}
+        mismatchDescription={ADJUST_MISMATCH_DESCRIPTION}
+      />
 
       <orderForm.form.AppField name="note" {...requiredFieldOptions("Escribe una nota para el ajuste")}>
         {(field) => (

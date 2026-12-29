@@ -236,6 +236,70 @@ describe("actividad de la orden Cashea", () => {
     expect(within(detail).getByText(formatDateTime(importedAt))).toBeInTheDocument();
     expect(within(detail).queryByText("Venta registrada")).not.toBeInTheDocument();
   });
+
+  it("muestra en el historial de la orden autor, momento, valores previos/nuevos de ajustes y autor de anulación", async () => {
+    const voidedOrder: CasheaOrder = {
+      ...order,
+      id: "10000000-0000-4000-8000-000000000088",
+      order_number: "6400888",
+      invoice_number: "1888",
+      status: "voided",
+      voided_at: "2026-11-15T16:30:00Z",
+      voided_by: "admin-1",
+      void_reason: "registration_error",
+      void_note: "Asociada a la venta equivocada",
+      has_adjustments: true,
+    };
+    vi.mocked(casheaService.getOrders).mockResolvedValueOnce([voidedOrder]);
+    vi.mocked(casheaService.getOrder).mockResolvedValueOnce({
+      ...voidedOrder,
+      void_operator: { fullname: "Maria Admin" },
+      activity: {
+        adjustments: [
+          {
+            id: "adj-88",
+            created_at: "2026-11-13T15:00:00Z",
+            created_by: "admin-1",
+            operator: { fullname: "Carlos Admin" },
+            note: "Corrección de transcripción",
+            previous_order_number: "6400880",
+            new_order_number: "6400888",
+            previous_invoice_number: "1880",
+            new_invoice_number: "1888",
+            previous_total_usd: 50,
+            new_total_usd: 50,
+            previous_paid_today_usd: 25,
+            new_paid_today_usd: 20,
+            previous_financed_usd: 25,
+            new_financed_usd: 30,
+            previous_coupon_usd: 0,
+            new_coupon_usd: 0,
+            previous_initial_coupon_usd: 0,
+            new_initial_coupon_usd: 0,
+          },
+        ],
+        depositReversals: [],
+      },
+    });
+
+    await renderCasheaEntry("/receivables/cashea?status=voided&from=2026-11-01&to=2026-11-30");
+
+    const row = await screen.findByRole("row", { name: /6400888/ });
+    fireEvent.click(within(row).getByText("1888"));
+    const detail = await screen.findByRole("dialog", { name: /6400888/ });
+
+    expect(await within(detail).findByText(/Maria Admin/)).toBeInTheDocument();
+    expect(within(detail).getByText("Anulada · Error de registro")).toBeInTheDocument();
+    expect(within(detail).getByText("Asociada a la venta equivocada")).toBeInTheDocument();
+    expect(within(detail).getByText("Orden ajustada")).toBeInTheDocument();
+    expect(within(detail).getByText(/Carlos Admin/)).toBeInTheDocument();
+    expect(
+      within(detail).getByText(
+        /Orden #6400880 → #6400888 · Factura 1880 → 1888 · Inicial \$25\.00 → \$20\.00 · Monto financiado \$25\.00 → \$30\.00/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(detail).getByText(/Corrección de transcripción/)).toBeInTheDocument();
+  });
 });
 
 describe("orden de la tabla Cashea", () => {

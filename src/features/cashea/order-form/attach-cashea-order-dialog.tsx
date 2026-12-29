@@ -1,33 +1,21 @@
-import { useRef } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { ModalConfirmDialog } from "@/components/modals/shared/modal-ui";
 import { getBusinessRuleErrorMessage } from "@/lib/errors";
-import type { CasheaOrderInput, SaleProductLine } from "@/types";
+import type { SaleProductLine } from "@/types";
 import { formatCalendarDateString, formatCurrencyUSD, formatDateForBackend } from "@/utils/formatters";
 import { useAttachCasheaOrder } from "../data/use-cashea-mutations";
+import { getCasheaOrderSignatureParts } from "./cashea-order-draft";
 import { useConfirmableCasheaOrderForm } from "./use-cashea-order-form";
 import { CasheaDialogWarning } from "../shared/cashea-dialog-summary";
 import { CasheaBadgedLogo } from "../shared/cashea-logo-icon";
 import { CasheaOrderFormCard } from "./cashea-order-form-card";
 import { CasheaOrderProducts } from "../shared/cashea-order-products";
+import { useIdempotentRequestId } from "../shared/use-idempotent-request-id";
 
 const ATTACH_ERROR_MESSAGE = "No se pudo asociar la Orden Cashea. Revisa la conexión e intenta de nuevo.";
 const ATTACH_MISMATCH_DESCRIPTION =
   "Se conservarán ambos importes y la discrepancia quedará pendiente de revisión administrativa sin alterar el Total facturado.";
-
-function getAttachRequestSignature(saleId: string, order: CasheaOrderInput) {
-  return JSON.stringify([
-    saleId,
-    order.order_number,
-    order.invoice_number,
-    order.total_usd,
-    order.paid_today_usd,
-    order.financed_usd,
-    order.coupon_usd ?? 0,
-    order.initial_coupon_usd ?? 0,
-  ]);
-}
 
 type AttachableCasheaSale = {
   id: string;
@@ -52,20 +40,16 @@ export function AttachCasheaOrderDialog({ isOpen, onOpenChange, sale }: AttachCa
   });
   const order = orderForm.confirmedOrder;
   const attachMutation = useAttachCasheaOrder();
-  const pendingRequestRef = useRef<{ signature: string; requestId: string } | null>(null);
+  const { getRequestId, clearRequestId } = useIdempotentRequestId();
 
   async function attachOrder() {
     if (!order) return;
-    const signature = getAttachRequestSignature(saleId, order);
-    if (pendingRequestRef.current?.signature !== signature) {
-      pendingRequestRef.current = { signature, requestId: crypto.randomUUID() };
-    }
     const receipt = await attachMutation.mutateAsync({
-      requestId: pendingRequestRef.current.requestId,
+      requestId: getRequestId([saleId, ...getCasheaOrderSignatureParts(order)]),
       saleId,
       order,
     });
-    pendingRequestRef.current = null;
+    clearRequestId();
     toast.success(
       receipt.has_pending_discrepancy
         ? "Orden Cashea asociada con discrepancia pendiente de revisión"

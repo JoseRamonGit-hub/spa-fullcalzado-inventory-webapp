@@ -2,15 +2,17 @@ import { supabase } from "@/lib/supabase";
 import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./read-all-pages";
 import {
+  toAdjustedCasheaOrderReceipt,
   toAttachedCasheaOrderReceipt,
   toCasheaOrder,
   toReportOriginDeposit,
+  toVoidedCasheaOrderReceipt,
   type ApiCashCloseOrderRow,
   type ApiOrderDetailRow,
 } from "./cashea-api-mappers";
 import { normalizeCalendarDateRange } from "@/utils/formatters";
-import { fromCents, toCents } from "@/utils/money";
 import type {
+  AdjustedCasheaOrderReceipt,
   AttachCasheaOrderPayload,
   AttachedCasheaOrderReceipt,
   CalendarDateRange,
@@ -34,12 +36,13 @@ import type {
   CasheaStatusFilter,
   ProcessCasheaReturnPayload,
   ProcessCasheaReturnResult,
+  VoidedCasheaOrderReceipt,
 } from "@/types";
 import type { Json } from "@/types/supabase";
 
 const REPORT_ORIGIN = "report_business_id, report_business:businesses!cashea_deposits_report_business_id_fkey(name)";
 const API_ORDER_COLUMNS =
-  "id, business_id, sale_id, sale_date, exchange_rate, order_number, invoice_number, total_usd, paid_today_usd, financed_usd, coupon_usd, initial_coupon_usd, receivable_usd, service_fee_pct, advance_fee_pct, iva_pct, islr_pct, advance_discount_usd, expected_net_usd, status, deposit_id, collected_at, voided_at, voided_by, void_reason, void_note, created_by, created_at, attached_at, void_exchange_rate, report_business_id, report_business_name, sale_total_usd, discrepancy_usd, has_pending_discrepancy" as const;
+  "id, business_id, sale_id, sale_date, exchange_rate, order_number, invoice_number, total_usd, paid_today_usd, financed_usd, coupon_usd, initial_coupon_usd, receivable_usd, service_fee_pct, advance_fee_pct, iva_pct, islr_pct, advance_discount_usd, expected_net_usd, status, deposit_id, collected_at, voided_at, voided_by, void_reason, void_note, created_by, created_at, attached_at, void_exchange_rate, report_business_id, report_business_name, sale_total_usd, discrepancy_usd, has_pending_discrepancy, has_adjustments" as const;
 
 type FilterableOrdersQuery<TQuery> = {
   eq: (column: "business_id" | "status", value: string) => TQuery;
@@ -243,14 +246,16 @@ export const casheaService = {
   getSaleTotalUsd: async (businessId: string, saleId: string, signal?: AbortSignal): Promise<number> => {
     let query = supabase
       .schema("api")
-      .from("sale_lines")
+      .from("sales")
       .select("total_usd")
       .eq("business_id", businessId)
       .eq("sale_id", saleId);
     if (signal) query = query.abortSignal(signal);
 
-    const data = await readAllPages(query.order("id"));
-    return fromCents(data.reduce((totalCents, line) => totalCents + toCents(line.total_usd ?? 0), 0));
+    const { data, error } = await query.maybeSingle();
+    if (error) throw toServiceError(error);
+    if (data?.total_usd == null) throw new Error("No se encontró el total de la venta");
+    return data.total_usd;
   },
 
   attachOrder: async (
@@ -271,32 +276,42 @@ export const casheaService = {
     return toAttachedCasheaOrderReceipt(data);
   },
 
-  voidOrder: async (businessId: string, { orderId, reason, note }: CasheaOrderVoid): Promise<void> => {
-    const { error } = await supabase.rpc("void_cashea_order", {
-      p_business_id: businessId,
-      p_order_id: orderId,
-      p_reason: reason,
-      p_note: note,
-    });
+  voidOrder: async (
+    businessId: string,
+    { requestId, orderId, reason, note }: CasheaOrderVoid,
+  ): Promise<VoidedCasheaOrderReceipt> => {
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("void_cashea_order", {
+        p_business_id: businessId,
+        p_request_id: requestId,
+        p_order_id: orderId,
+        p_reason: reason,
+        p_note: note,
+      })
+      .single();
 
     if (error) throw toServiceError(error);
+    return toVoidedCasheaOrderReceipt(data);
   },
 
-  adjustOrder: async (businessId: string, { orderId, order, note }: CasheaOrderAdjustment): Promise<void> => {
-    const { error } = await supabase.rpc("adjust_cashea_order", {
-      p_business_id: businessId,
-      p_order_id: orderId,
-      p_order_number: order.order_number,
-      p_invoice_number: order.invoice_number,
-      p_coupon_usd: order.coupon_usd ?? 0,
-      p_initial_coupon_usd: order.initial_coupon_usd ?? 0,
-      p_total_usd: order.total_usd,
-      p_paid_today_usd: order.paid_today_usd,
-      p_financed_usd: order.financed_usd,
-      p_note: note,
-    });
+  adjustOrder: async (
+    businessId: string,
+    { requestId, orderId, order, note }: CasheaOrderAdjustment,
+  ): Promise<AdjustedCasheaOrderReceipt> => {
+    const { data, error } = await supabase
+      .schema("api")
+      .rpc("adjust_cashea_order", {
+        p_business_id: businessId,
+        p_request_id: requestId,
+        p_order_id: orderId,
+        p_cashea: order,
+        p_note: note,
+      })
+      .single();
 
     if (error) throw toServiceError(error);
+    return toAdjustedCasheaOrderReceipt(data);
   },
 
   processReturn: async (

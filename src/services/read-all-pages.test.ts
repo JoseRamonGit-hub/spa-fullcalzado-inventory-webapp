@@ -147,11 +147,3 @@ it("pagina api.sales y api.sale_lines con perfil api y desempate determinista", 
   expect(linesUrl.pathname).toBe("/rest/v1/sale_lines");
   expect(linesUrl.searchParams.get("order")).toBe("line_number.asc.nullslast,created_at.asc,id.asc");
 });
-
-it("suma todas las páginas desde api.sale_lines al calcular el total para asociar a Cashea", async () => {
-  expect(await casheaService.getSaleTotalUsd("estilos", "venta")).toBe(rows.length);
-  const [input, init] = request.mock.lastCall!;
-  const url = new URL(String(input));
-  expect(new Headers(init?.headers).get("Accept-Profile")).toBe("api");
-  expect(url.pathname).toBe("/rest/v1/sale_lines");
-});
