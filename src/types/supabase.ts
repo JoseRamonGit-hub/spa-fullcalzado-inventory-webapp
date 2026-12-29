@@ -458,6 +458,33 @@ export type Database = {
           user_id: string;
         }[];
       };
+      confirm_cashea_sale: {
+        Args: {
+          p_business_id: string;
+          p_cashea: Json;
+          p_exchange_rate: number;
+          p_lines: Json;
+          p_request_id: string;
+          p_surcharge_usd?: number;
+        };
+        Returns: {
+          business_id: string;
+          cashea_order: Json;
+          created_at: string;
+          date: string;
+          exchange_rate: number;
+          lines: Json;
+          products_total_usd: number;
+          products_total_ves: number;
+          sale_id: string;
+          surcharge_usd: number;
+          surcharge_ves: number;
+          time: string;
+          total_usd: number;
+          total_ves: number;
+          user_id: string;
+        }[];
+      };
       confirm_exchange: {
         Args: {
           p_business_id: string;
@@ -631,7 +658,9 @@ export type Database = {
           iva_pct: number;
           order_number: string;
           paid_today_usd: number;
+          paid_today_ves: number;
           receivable_usd: number;
+          receivable_ves: number;
           report_business_id: string;
           report_business_name: string;
           sale_date: string;

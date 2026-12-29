@@ -8,6 +8,8 @@ export type ApiOrderDetailRow = Omit<CasheaOrder, "deposit"> & {
   deposit_reversals: NonNullable<CasheaOrderDetail["activity"]>["depositReversals"];
 };
 export type ApiCashCloseOrderRow = Omit<CasheaOrder, "deposit"> & {
+  paid_today_ves?: number;
+  receivable_ves?: number;
   report_business_id: string | null;
   report_business_name: string | null;
   sale_lines: NonNullable<CasheaCashCloseOrder["sale"]>["transactions"] | null;

@@ -6,7 +6,7 @@ import { useAuthStore } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
 import type { PendingSaleLine } from "../types";
 import type { ReactNode } from "react";
-import type { CasheaOrderInput, ConfirmedSaleReceipt, User } from "@/types";
+import type { CasheaOrderInput, ConfirmedCasheaSaleReceipt, ConfirmedSaleReceipt, User } from "@/types";
 import { toast } from "sonner";
 import { ServiceError } from "@/lib/errors";
 import { transactionsService } from "@/services/transactions-service";
@@ -71,6 +71,29 @@ function makeReceipt(): ConfirmedSaleReceipt {
   };
 }
 
+function makeCasheaReceipt(): ConfirmedCasheaSaleReceipt {
+  return {
+    ...makeReceipt(),
+    cashea_order: {
+      id: "order-1",
+      order_number: "6400685",
+      invoice_number: "551-000738",
+      status: "pending",
+      total_usd: 120,
+      paid_today_usd: 60,
+      paid_today_ves: 2400,
+      financed_usd: 60,
+      coupon_usd: 0,
+      initial_coupon_usd: 0,
+      receivable_usd: 60,
+      receivable_ves: 2400,
+      expected_net_usd: 52.8,
+      exchange_rate: 40,
+      is_squared: true,
+    },
+  };
+}
+
 function createWrapper() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -86,12 +109,12 @@ describe("useSubmitSale", () => {
   const currentExchangeRate = 40;
 
   let mockConfirmSale: ReturnType<typeof vi.spyOn>;
-  let mockCreateSale: ReturnType<typeof vi.spyOn>;
+  let mockConfirmCasheaSale: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockConfirmSale = vi.spyOn(transactionsService, "confirmSale").mockResolvedValue(makeReceipt());
-    mockCreateSale = vi.spyOn(transactionsService, "createSale").mockResolvedValue(undefined);
+    mockConfirmCasheaSale = vi.spyOn(transactionsService, "confirmCasheaSale").mockResolvedValue(makeCasheaReceipt());
     useAuthStore.setState({ user: { ...mockUser, permissions: ["operations.use"], businessIds: [BUSINESS_ID] } });
     useBusinessStore.setState({ activeBusinessId: BUSINESS_ID });
   });
@@ -102,18 +125,18 @@ describe("useSubmitSale", () => {
     surchargeUsd = 0,
   ) {
     return renderHook(
-      ({ lines, surcharge }: { lines: PendingSaleLine[]; surcharge: number }) =>
+      ({ lines, surcharge, order }: { lines: PendingSaleLine[]; surcharge: number; order: CasheaOrderInput | null }) =>
         useSubmitSale({
           pendingSaleLines: lines,
           currentExchangeRate,
           surchargeUsd: surcharge,
-          casheaOrder,
+          casheaOrder: order,
           clearPendingSaleLines,
           onSuccess,
         }),
       {
         wrapper: createWrapper(),
-        initialProps: { lines: pendingSaleLines, surcharge: surchargeUsd },
+        initialProps: { lines: pendingSaleLines, surcharge: surchargeUsd, order: casheaOrder },
       },
     );
   }
@@ -124,7 +147,7 @@ describe("useSubmitSale", () => {
     await act(() => result.current.submitSale());
 
     expect(mockConfirmSale).not.toHaveBeenCalled();
-    expect(mockCreateSale).not.toHaveBeenCalled();
+    expect(mockConfirmCasheaSale).not.toHaveBeenCalled();
     expect(clearPendingSaleLines).not.toHaveBeenCalled();
   });
 
@@ -169,7 +192,7 @@ describe("useSubmitSale", () => {
       surchargeUsd: 1,
     });
     expect(payload.requestId).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(mockCreateSale).not.toHaveBeenCalled();
+    expect(mockConfirmCasheaSale).not.toHaveBeenCalled();
     expect(clearPendingSaleLines).toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalled();
   });
@@ -192,7 +215,7 @@ describe("useSubmitSale", () => {
     expect(clearPendingSaleLines).toHaveBeenCalledTimes(1);
 
     mockConfirmSale.mockResolvedValueOnce(makeReceipt());
-    rerender({ lines: initialLines, surcharge: 2 });
+    rerender({ lines: initialLines, surcharge: 2, order: null });
     await act(() => result.current.submitSale());
     const nextRequestId = mockConfirmSale.mock.calls[2][1].requestId;
     expect(nextRequestId).not.toBe(firstRequestId);
@@ -207,26 +230,47 @@ describe("useSubmitSale", () => {
     expect(freshSaleRequestId).not.toBe(failedRequestId);
   });
 
-  it("envía la Orden Cashea junto con los Renglones en una Venta Cashea", async () => {
+  it("confirma una Venta Cashea mediante api.confirm_cashea_sale reutilizando requestId al reintentar y generando uno nuevo si cambia la orden", async () => {
+    const networkFailure = new Error("Failed to fetch");
+    mockConfirmCasheaSale.mockRejectedValueOnce(networkFailure).mockResolvedValueOnce(makeCasheaReceipt());
+
     const casheaOrder: CasheaOrderInput = {
       order_number: "6400685",
       invoice_number: "551-000738",
-      total_usd: 120,
-      paid_today_usd: 60,
+      total_usd: 121,
+      paid_today_usd: 61,
       financed_usd: 60,
     };
-    const { result } = renderSubmitSale([makeSaleLine()], casheaOrder);
+    const initialLines = [makeSaleLine()];
+    const { result, rerender } = renderSubmitSale(initialLines, casheaOrder, 1);
+
+    await act(() => result.current.submitSale().catch(() => {}));
+    expect(clearPendingSaleLines).not.toHaveBeenCalled();
+
+    const [firstBusinessId, firstPayload] = mockConfirmCasheaSale.mock.calls[0];
+    expect(firstBusinessId).toBe(BUSINESS_ID);
+    expect(firstPayload).toMatchObject({
+      lines: [{ product_id: "prod-1", quantity: 2, price_usd: 60 }],
+      exchangeRate: 40,
+      surchargeUsd: 1,
+      cashea: casheaOrder,
+    });
+    expect(firstPayload.requestId).toMatch(/^[0-9a-f-]{36}$/i);
 
     await act(() => result.current.submitSale());
-
-    expect(mockCreateSale).toHaveBeenCalledWith(BUSINESS_ID, {
-      p_items: [{ product_id: "prod-1", quantity: 2, price_usd: 60, price_ves: 2400 }],
-      p_exchange_rate: 40,
-      p_cashea: casheaOrder,
-    });
+    expect(mockConfirmCasheaSale.mock.calls[1][1].requestId).toBe(firstPayload.requestId);
     expect(mockConfirmSale).not.toHaveBeenCalled();
-    expect(clearPendingSaleLines).toHaveBeenCalled();
-    expect(onSuccess).toHaveBeenCalled();
+    expect(clearPendingSaleLines).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+
+    mockConfirmCasheaSale.mockResolvedValueOnce(makeCasheaReceipt());
+    rerender({
+      lines: initialLines,
+      surcharge: 1,
+      order: { ...casheaOrder, order_number: "6400686" },
+    });
+    await act(() => result.current.submitSale());
+    expect(mockConfirmCasheaSale.mock.calls[2][1].requestId).not.toBe(firstPayload.requestId);
   });
 
   it("muestra el mensaje de regla de negocio y conserva los renglones cuando la venta falla", async () => {

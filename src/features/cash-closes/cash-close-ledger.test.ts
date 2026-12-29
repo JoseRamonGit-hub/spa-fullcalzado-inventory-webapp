@@ -84,6 +84,44 @@ describe("renglones del cuadre", () => {
     });
   });
 
+  it("reconcilia el residuo de conversión de 3 pares de $16.40 a 91.2345 Bs/USD (Inicial 1.795,49 Bs. y Por cobrar 2.693,25 Bs.)", () => {
+    const figures: CashCloseFigures = {
+      hasExactOperationCount: true,
+      billedOperations: 1,
+      units: 3,
+      returnsCount: 0,
+      billed: { usd: 49.2, ves: 4488.74 },
+      returnsCredit: { usd: 0, ves: 0 },
+      casheaReceivable: { usd: 29.52, ves: 2693.25 },
+      casheaVoidedReturn: { usd: 0, ves: 0 },
+      produced: { usd: 19.68, ves: 1795.49 },
+    };
+    const order = {
+      sale_id: "sale-precision",
+      sale_date: "2026-12-27",
+      total_usd: 49.2,
+      paid_today_usd: 19.68,
+      financed_usd: 29.52,
+      paid_today_ves: 1795.49,
+      receivable_ves: 2693.25,
+      exchange_rate: 91.2345,
+      sale: {
+        transactions: [
+          { quantity: 1, total_usd: 16.4, total_ves: 1496.25 },
+          { quantity: 1, total_usd: 16.4, total_ves: 1496.25 },
+          { quantity: 1, total_usd: 16.4, total_ves: 1496.24 },
+        ],
+      },
+    };
+    const { lines, hasCasheaBreakdown } = buildCashCloseLedger(figures, "2026-12-27", [], [order]);
+    expect(hasCasheaBreakdown).toBe(true);
+    expect(lines.find(({ id }) => id === "cashea")?.details).toMatchObject([
+      { label: "Iniciales cobradas en caja", amount: { usd: 19.68, ves: 1795.49 } },
+      { label: "Monto financiado · fuera del total", amount: { usd: 29.52, ves: 2693.25 }, reference: true },
+    ]);
+    expect(lines.reduce((sum, line) => sum + line.amount.ves, 0)).toBe(1795.49);
+  });
+
   it.each([30, 20, 10])("separa un reemplazo de $%i de las ventas y devoluciones sin cambio", (replacement) => {
     const figures: CashCloseFigures = {
       hasExactOperationCount: true,

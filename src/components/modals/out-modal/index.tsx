@@ -27,7 +27,6 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
   const [isCasheaPayment, setIsCasheaPayment] = useState(false);
   const [rawSurchargeUsd, setRawSurchargeUsd] = useState<number | null>(null);
 
-  const effectiveSurchargeInput = isCasheaPayment ? 0 : rawSurchargeUsd;
   const {
     pendingSaleLines,
     addPendingSaleLine,
@@ -39,7 +38,7 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
     surchargeVes,
     totalAmountUsd,
     totalAmountVes,
-  } = usePendingSaleLines(exchangeRate.isReady ? exchangeRate.value : undefined, effectiveSurchargeInput);
+  } = usePendingSaleLines(exchangeRate.isReady ? exchangeRate.value : undefined, rawSurchargeUsd);
 
   const casheaOrderForm = useCasheaOrderForm(pendingSaleLines.length ? totalAmountUsd : null);
   const casheaOrder = isCasheaPayment ? casheaOrderForm.evaluation.order : null;
@@ -123,11 +122,11 @@ export function OutModal({ isOpen, onOpenChange }: OutModalProps) {
             <SalesSummaryBlock
               exchangeRate={exchangeRate}
               productsTotalUsd={productsTotalUsd}
-              surchargeUsd={isCasheaPayment ? null : rawSurchargeUsd}
+              surchargeUsd={rawSurchargeUsd}
               onSurchargeUsdChange={setRawSurchargeUsd}
               totalAmountUsd={totalAmountUsd}
               totalAmountVes={totalAmountVes}
-              surchargeDisabled={isSubmissionPending || isCasheaPayment}
+              surchargeDisabled={isSubmissionPending}
             />
           </div>
 

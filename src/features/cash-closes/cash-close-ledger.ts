@@ -10,7 +10,7 @@ import type {
   Transaction,
 } from "@/types";
 import { shiftCalendarDate } from "@/utils/formatters";
-import { convertUsdToVes, roundCents } from "@/utils/money";
+import { calculateCasheaVesBreakdown, convertUsdToVes, roundCents, sumAmounts } from "@/utils/money";
 
 export type Money = { usd: number; ves: number };
 
@@ -37,7 +37,10 @@ type LedgerReturn = Pick<Return, "type" | "credit_usd" | "credit_ves"> & {
 
 type ExchangeBreakdown = { count: number; units: number; delivered: Money; credit: Money };
 type LedgerCasheaOrder = Pick<CasheaOrder, "sale_id" | "paid_today_usd" | "financed_usd" | "exchange_rate"> & {
+  total_usd?: number;
   initial_coupon_usd?: number;
+  paid_today_ves?: number;
+  receivable_ves?: number;
   sale: { transactions: LedgerReturn["transactions"] } | null;
 };
 
@@ -126,10 +129,29 @@ export function getCasheaBreakdown(receivable: Money, orders?: LedgerCasheaOrder
     breakdown.count++;
     const initialUsd = roundCents(order.paid_today_usd);
     const orderReceivableUsd = getCasheaReceivableUsd(order);
+    let initialVes: number;
+    let receivableVes: number;
+    if (order.paid_today_ves != null && order.receivable_ves != null) {
+      initialVes = order.paid_today_ves;
+      receivableVes = order.receivable_ves;
+    } else if (order.total_usd != null) {
+      const vesBreakdown = calculateCasheaVesBreakdown({
+        totalUsd: order.total_usd,
+        paidTodayUsd: initialUsd,
+        receivableUsd: orderReceivableUsd,
+        exchangeRate: order.exchange_rate,
+        saleTotalUsd: sumAmounts(items.map((item) => item.total_usd ?? 0)),
+      });
+      initialVes = vesBreakdown.paidTodayVes;
+      receivableVes = vesBreakdown.receivableVes;
+    } else {
+      initialVes = convertUsdToVes(initialUsd, order.exchange_rate);
+      receivableVes = convertUsdToVes(orderReceivableUsd, order.exchange_rate);
+    }
     breakdown.initial.usd += initialUsd;
-    breakdown.initial.ves += convertUsdToVes(initialUsd, order.exchange_rate);
+    breakdown.initial.ves += initialVes;
     financed.usd += orderReceivableUsd;
-    financed.ves += convertUsdToVes(orderReceivableUsd, order.exchange_rate);
+    financed.ves += receivableVes;
     for (const item of items) {
       breakdown.units += item.quantity;
     }

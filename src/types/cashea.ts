@@ -31,6 +31,8 @@ export type CasheaOrderDetail = CasheaOrder & {
 };
 
 export type CasheaCashCloseOrder = CasheaOrder & {
+  paid_today_ves?: number;
+  receivable_ves?: number;
   sale: {
     transactions: Pick<Transaction, "quantity" | "total_usd" | "total_ves">[];
   } | null;

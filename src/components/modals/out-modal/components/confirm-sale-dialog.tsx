@@ -10,10 +10,12 @@ import {
   CasheaLogoIcon,
   CasheaOrderNumber,
   CasheaTotalMismatchNotice,
+  getCasheaReceivableUsd,
 } from "@/features/cashea";
 import { cn } from "@/lib/utils";
 import type { CasheaOrderInput } from "@/types";
-import { formatCurrencyUSD } from "@/utils/formatters";
+import { formatCurrencyUSD, formatCurrencyVES } from "@/utils/formatters";
+import { calculateCasheaVesBreakdown } from "@/utils/money";
 import type { PendingSaleLine } from "../types";
 
 type ConfirmSaleDialogProps = {
@@ -59,6 +61,17 @@ export function ConfirmSaleDialog({
   const hasOrderTotalMismatch = casheaOrder !== null && casheaSaleTotalMismatch;
   const isOrderTotalPending = hasOrderTotalMismatch && !isOrderTotalConfirmed;
   const initialCouponUsd = casheaOrder?.initial_coupon_usd ?? 0;
+  const casheaReceivableUsd = casheaOrder ? getCasheaReceivableUsd(casheaOrder) : 0;
+  const casheaVes =
+    casheaOrder && exchangeRate.isReady
+      ? calculateCasheaVesBreakdown({
+          totalUsd: casheaOrder.total_usd,
+          paidTodayUsd: casheaOrder.paid_today_usd,
+          receivableUsd: casheaReceivableUsd,
+          exchangeRate: exchangeRate.value,
+          saleTotalUsd: totalAmountUsd,
+        })
+      : null;
   const surchargeDetails =
     surchargeUsd > 0
       ? [
@@ -129,10 +142,26 @@ export function ConfirmSaleDialog({
           </header>
 
           <dl>
-            <CasheaAmountRow emphasized label="Inicial" value={formatCurrencyUSD(casheaOrder.paid_today_usd)} />
-            <CasheaAmountRow label="Monto financiado" value={formatCurrencyUSD(casheaOrder.financed_usd)} />
+            <CasheaAmountRow
+              emphasized
+              label="Inicial"
+              value={formatCurrencyUSD(casheaOrder.paid_today_usd)}
+              secondaryValue={casheaVes ? formatCurrencyVES(casheaVes.paidTodayVes) : null}
+            />
+            <CasheaAmountRow
+              label="Monto financiado"
+              value={formatCurrencyUSD(casheaOrder.financed_usd)}
+              secondaryValue={initialCouponUsd === 0 && casheaVes ? formatCurrencyVES(casheaVes.receivableVes) : null}
+            />
             {initialCouponUsd > 0 && (
-              <CasheaAmountRow label="Cupón de cuota inicial" value={formatCurrencyUSD(initialCouponUsd)} />
+              <>
+                <CasheaAmountRow label="Cupón de cuota inicial" value={formatCurrencyUSD(initialCouponUsd)} />
+                <CasheaAmountRow
+                  label="Cuenta por cobrar Cashea"
+                  value={formatCurrencyUSD(casheaReceivableUsd)}
+                  secondaryValue={casheaVes ? formatCurrencyVES(casheaVes.receivableVes) : null}
+                />
+              </>
             )}
             <CasheaAmountRow
               label="Total de la orden"
@@ -142,6 +171,7 @@ export function ConfirmSaleDialog({
                 ) : null
               }
               value={formatCurrencyUSD(casheaOrder.total_usd)}
+              secondaryValue={casheaVes?.isSquared ? formatCurrencyVES(totalAmountVes) : null}
               className={cn(hasOrderTotalMismatch && "[&_dd]:text-warning-foreground dark:[&_dd]:text-warning")}
             />
           </dl>
@@ -166,11 +196,19 @@ type CasheaAmountRowProps = {
   label: string;
   badge?: ReactNode;
   value: string;
+  secondaryValue?: string | null;
   emphasized?: boolean;
   className?: string;
 };
 
-function CasheaAmountRow({ label, badge, value, emphasized = false, className }: CasheaAmountRowProps) {
+function CasheaAmountRow({
+  label,
+  badge,
+  value,
+  secondaryValue = null,
+  emphasized = false,
+  className,
+}: CasheaAmountRowProps) {
   return (
     <div
       className={cn(
@@ -190,11 +228,12 @@ function CasheaAmountRow({ label, badge, value, emphasized = false, className }:
       </dt>
       <dd
         className={cn(
-          "data-value text-foreground shrink-0 whitespace-nowrap",
+          "data-value text-foreground flex shrink-0 items-baseline justify-end gap-2 whitespace-nowrap",
           emphasized ? "font-semibold" : "font-normal",
         )}
       >
-        {value}
+        <span>{value}</span>
+        {secondaryValue && <span className="text-muted-foreground font-normal">{secondaryValue}</span>}
       </dd>
     </div>
   );

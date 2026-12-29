@@ -4,10 +4,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuthStore } from "@/features/auth";
 import { businessKeys, useBusinessStore } from "@/features/business";
+import { cashCloseKeys } from "@/features/cash-closes";
+import { casheaKeys } from "@/features/cashea";
+import { dashboardKeys } from "@/features/dashboard";
+import { productKeys } from "@/features/inventory";
+import { movementKeys } from "@/features/movements";
+import { returnKeys } from "@/features/returns";
+import { transactionKeys } from "@/features/transactions";
+import { ServiceError } from "@/lib/errors";
 import { exchangeRatesService } from "@/services/exchange-rates-service";
 import { productsService } from "@/services/products-service";
 import { transactionsService } from "@/services/transactions-service";
-import type { ConfirmedSaleReceipt } from "@/types";
+import type { ConfirmedCasheaSaleReceipt, ConfirmedSaleReceipt } from "@/types";
 import { OutModal } from "./index";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -78,7 +86,7 @@ function renderOutModal(onOpenChange = vi.fn()) {
     </QueryClientProvider>,
   );
 
-  return { getCurrentRate, onOpenChange };
+  return { client, getCurrentRate, onOpenChange };
 }
 
 async function addSaleLine(code: string, optionPattern: RegExp, quantity: string) {
@@ -230,5 +238,251 @@ describe("OutModal preview and confirmation", () => {
       ],
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("registra una Venta Cashea por ingreso manual (3 x $16.40 a 91.2345), previsualiza Inicial y Por cobrar, reintenta tras fallo con el mismo requestId e invalida los 8 módulos", async () => {
+    const casheaReceipt: ConfirmedCasheaSaleReceipt = {
+      sale_id: "sale-cashea-4920",
+      business_id: BUSINESS_ID,
+      user_id: "operator",
+      date: "2026-12-27",
+      time: "11:00:00",
+      created_at: "2026-12-27T15:00:00Z",
+      exchange_rate: 91.2345,
+      products_total_usd: 49.2,
+      products_total_ves: 4488.74,
+      surcharge_usd: 0,
+      surcharge_ves: 0,
+      total_usd: 49.2,
+      total_ves: 4488.74,
+      lines: [
+        {
+          id: "tx-c1",
+          line_number: 1,
+          product_id: "prod-1640",
+          product_code: "PREC-1640",
+          product_description: "Calzado precisión",
+          quantity: 3,
+          price_usd: 16.4,
+          price_ves: 1496.25,
+          total_usd: 49.2,
+          total_ves: 4488.74,
+        },
+      ],
+      cashea_order: {
+        id: "ord-4920",
+        order_number: "6401520",
+        invoice_number: "551-001520",
+        status: "pending",
+        total_usd: 49.2,
+        paid_today_usd: 19.68,
+        paid_today_ves: 1795.49,
+        financed_usd: 29.52,
+        coupon_usd: 0,
+        initial_coupon_usd: 0,
+        receivable_usd: 29.52,
+        receivable_ves: 2693.25,
+        expected_net_usd: 26.07,
+        exchange_rate: 91.2345,
+        is_squared: true,
+      },
+    };
+
+    const confirmCasheaSale = vi
+      .spyOn(transactionsService, "confirmCasheaSale")
+      .mockRejectedValueOnce(new ServiceError("Ya existe una Orden Cashea con ese número en este negocio", "P0001"))
+      .mockResolvedValueOnce(casheaReceipt);
+
+    const { client, onOpenChange } = renderOutModal();
+    const watchedKeys = [
+      productKeys.lists(BUSINESS_ID),
+      productKeys.history(BUSINESS_ID, "prod-1640", null),
+      movementKeys.business(BUSINESS_ID),
+      transactionKeys.business(BUSINESS_ID),
+      returnKeys.business(BUSINESS_ID),
+      casheaKeys.business(BUSINESS_ID),
+      cashCloseKeys.summaries(BUSINESS_ID),
+      cashCloseKeys.unclosed(BUSINESS_ID),
+      dashboardKeys.business(BUSINESS_ID),
+    ];
+    for (const key of watchedKeys) {
+      client.setQueryData(key, ["cached"]);
+    }
+
+    await screen.findByText("91,2345 Bs.");
+    await addSaleLine("PREC-1640", /Calzado precisión/, "3");
+
+    fireEvent.click(screen.getByRole("switch", { name: "Pago con Cashea" }));
+
+    fireEvent.change(screen.getByLabelText("N° de orden"), { target: { value: "6401520" } });
+    fireEvent.change(screen.getByLabelText("N° de factura"), { target: { value: "551-001520" } });
+    fireEvent.change(screen.getByLabelText("Total de la orden"), { target: { value: "49.20" } });
+    fireEvent.change(screen.getByLabelText("Inicial"), { target: { value: "19.68" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Registrar venta/ }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Confirmar venta Cashea")).toBeVisible();
+    expect(within(dialog).getAllByText("$49.20").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getAllByText("4.488,74 Bs.").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getByText("$19.68")).toBeVisible();
+    expect(within(dialog).getByText("1.795,49 Bs.")).toBeVisible();
+    expect(within(dialog).getByText("$29.52")).toBeVisible();
+    expect(within(dialog).getByText("2.693,25 Bs.")).toBeVisible();
+
+    const confirmButton = within(dialog).getByRole("button", { name: "Registrar venta" });
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(confirmCasheaSale).toHaveBeenCalledTimes(1));
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(confirmCasheaSale).toHaveBeenCalledTimes(2));
+
+    const [firstBiz, firstPayload] = confirmCasheaSale.mock.calls[0];
+    const [secondBiz, secondPayload] = confirmCasheaSale.mock.calls[1];
+    expect(firstBiz).toBe(BUSINESS_ID);
+    expect(secondBiz).toBe(BUSINESS_ID);
+    expect(secondPayload.requestId).toBe(firstPayload.requestId);
+    expect(firstPayload).toMatchObject({
+      exchangeRate: 91.2345,
+      surchargeUsd: 0,
+      lines: [{ product_id: "prod-1640", quantity: 3, price_usd: 16.4 }],
+      cashea: {
+        order_number: "6401520",
+        invoice_number: "551-001520",
+        total_usd: 49.2,
+        paid_today_usd: 19.68,
+        financed_usd: 29.52,
+      },
+    });
+
+    for (const key of watchedKeys) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("pega el resumen de Cashea con cupón y recargo comercial ($89 + $1 = $90) y confirma sin discrepancia", async () => {
+    const clipboardText = [
+      "Detalle de orden #6401590",
+      "En Progreso",
+      "Plan de pago de $80.00",
+      "Pagada",
+      "$32.00",
+      "Datos de la venta",
+      "Factura",
+      "551-001590",
+      "Beneficio aplicado",
+      "-$10.00",
+      "Descuento aplicado",
+      "Datos de comprador",
+    ].join("\n");
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue(clipboardText) },
+    });
+
+    const confirmCasheaSale = vi.spyOn(transactionsService, "confirmCasheaSale").mockResolvedValueOnce({
+      sale_id: "sale-cashea-90",
+      business_id: BUSINESS_ID,
+      user_id: "operator",
+      date: "2026-12-27",
+      time: "11:15:00",
+      created_at: "2026-12-27T15:15:00Z",
+      exchange_rate: 91.2345,
+      products_total_usd: 89,
+      products_total_ves: 8119.88,
+      surcharge_usd: 1,
+      surcharge_ves: 91.23,
+      total_usd: 90,
+      total_ves: 8211.11,
+      lines: [
+        {
+          id: "tx-s1",
+          line_number: 1,
+          product_id: "prod-50",
+          product_code: "BOTA-50",
+          product_description: "Bota cuero",
+          quantity: 1,
+          price_usd: 50,
+          price_ves: 4561.73,
+          total_usd: 50,
+          total_ves: 4561.73,
+        },
+        {
+          id: "tx-s2",
+          line_number: 2,
+          product_id: "prod-39",
+          product_code: "SAND-39",
+          product_description: "Sandalia clásica",
+          quantity: 1,
+          price_usd: 39,
+          price_ves: 3558.15,
+          total_usd: 39,
+          total_ves: 3558.15,
+        },
+      ],
+      cashea_order: {
+        id: "ord-90",
+        order_number: "6401590",
+        invoice_number: "551-001590",
+        status: "pending",
+        total_usd: 90,
+        paid_today_usd: 32,
+        paid_today_ves: 2919.5,
+        financed_usd: 54,
+        coupon_usd: 10,
+        initial_coupon_usd: 4,
+        receivable_usd: 58,
+        receivable_ves: 5291.61,
+        expected_net_usd: 51.67,
+        exchange_rate: 91.2345,
+        is_squared: true,
+      },
+    });
+
+    try {
+      const { onOpenChange } = renderOutModal();
+      await screen.findByText("91,2345 Bs.");
+
+      await addSaleLine("BOTA-50", /Bota cuero/, "1");
+      await addSaleLine("SAND-39", /Sandalia clásica/, "1");
+      fireEvent.change(screen.getByLabelText("Recargo USD"), { target: { value: "1" } });
+
+      fireEvent.click(screen.getByRole("switch", { name: "Pago con Cashea" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pegar resumen" }));
+
+      await waitFor(() => expect(screen.getByLabelText("N° de orden")).toHaveValue("6401590"));
+
+      fireEvent.click(screen.getByRole("button", { name: /Registrar venta/ }));
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(within(dialog).getByText("Subtotal productos")).toBeVisible();
+      expect(within(dialog).getByText("Recargo comercial")).toBeVisible();
+      expect(within(dialog).getByText("Cupón de cuota inicial")).toBeVisible();
+      expect(within(dialog).getByText("Cuenta por cobrar Cashea")).toBeVisible();
+      expect(within(dialog).getByText("2.919,50 Bs.")).toBeVisible();
+      expect(within(dialog).getByText("5.291,61 Bs.")).toBeVisible();
+      expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Registrar venta" }));
+      await waitFor(() => expect(confirmCasheaSale).toHaveBeenCalledTimes(1));
+      expect(confirmCasheaSale.mock.calls[0][1]).toMatchObject({
+        surchargeUsd: 1,
+        cashea: {
+          order_number: "6401590",
+          invoice_number: "551-001590",
+          total_usd: 90,
+          paid_today_usd: 32,
+          financed_usd: 54,
+          coupon_usd: 10,
+          initial_coupon_usd: 4,
+        },
+      });
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    } finally {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: originalClipboard });
+    }
   });
 });

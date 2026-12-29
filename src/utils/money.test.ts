@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allocateVesAmounts,
+  calculateCasheaVesBreakdown,
   calculateImpliedRate,
   convertUsdToVes,
   convertVesToUsd,
@@ -65,5 +66,65 @@ describe("money exact arithmetic and half-away-from-zero rounding", () => {
     expect(hasAtMostDecimals(91.23456, 4)).toBe(false);
     expect(hasAtMostDecimals(10.0000001, 2)).toBe(false);
     expect(hasAtMostDecimals(Number.NaN, 2)).toBe(false);
+  });
+
+  it("preserva la Inicial y asigna el residuo de conversión a la Cuenta por cobrar solo en ventas Cashea cuadradas", () => {
+    expect(
+      calculateCasheaVesBreakdown({
+        totalUsd: 49.2,
+        paidTodayUsd: 19.68,
+        receivableUsd: 29.52,
+        exchangeRate: 91.2345,
+        saleTotalUsd: 49.2,
+      }),
+    ).toEqual({
+      paidTodayVes: 1795.49,
+      receivableVes: 2693.25,
+      isSquared: true,
+    });
+
+    expect(
+      calculateCasheaVesBreakdown({
+        totalUsd: 90,
+        paidTodayUsd: 36,
+        receivableUsd: 54,
+        exchangeRate: 91.2345,
+        saleTotalUsd: 90,
+      }),
+    ).toEqual({
+      paidTodayVes: 3284.44,
+      receivableVes: 4926.67,
+      isSquared: true,
+    });
+
+    // Discrepancia comercial en USD ($89 venta vs $90 orden): nunca absorber como redondeo
+    expect(
+      calculateCasheaVesBreakdown({
+        totalUsd: 90,
+        paidTodayUsd: 36,
+        receivableUsd: 54,
+        exchangeRate: 91.2345,
+        saleTotalUsd: 89,
+      }),
+    ).toEqual({
+      paidTodayVes: 3284.44,
+      receivableVes: 4926.66,
+      isSquared: false,
+    });
+
+    // Discrepancia interna de $0.01 en USD ($19.68 + $29.51 = $49.19 != $49.20): nunca absorber como redondeo
+    expect(
+      calculateCasheaVesBreakdown({
+        totalUsd: 49.2,
+        paidTodayUsd: 19.68,
+        receivableUsd: 29.51,
+        exchangeRate: 91.2345,
+        saleTotalUsd: 49.2,
+      }),
+    ).toEqual({
+      paidTodayVes: 1795.49,
+      receivableVes: 2692.33,
+      isSquared: false,
+    });
   });
 });

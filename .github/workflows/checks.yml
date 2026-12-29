@@ -51,7 +51,7 @@ jobs:
             echo "application=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if grep -Eq '^(supabase/(migrations/|tests/|functions/|schema\.sql$|seed\.sql$|config\.toml$)|src/types/supabase\.ts$|scripts/(generate-db-types|check-identity-api|check-user-management-api|check-exchange-rates-api|check-inventory-entry-api|check-stock-adjustment-api|check-sales-api|check-ordinary-sale-api|check-returns-api|check-cashea-orders-api)\.mjs$|package(-lock)?\.json$|\.github/workflows/checks\.yml$)' <<< "$changed_files"; then
+          if grep -Eq '^(supabase/(migrations/|tests/|functions/|schema\.sql$|seed\.sql$|config\.toml$)|src/types/supabase\.ts$|scripts/(generate-db-types|check-identity-api|check-user-management-api|check-exchange-rates-api|check-inventory-entry-api|check-stock-adjustment-api|check-sales-api|check-ordinary-sale-api|check-cashea-sale-api|check-returns-api|check-cashea-orders-api)\.mjs$|package(-lock)?\.json$|\.github/workflows/checks\.yml$)' <<< "$changed_files"; then
             echo "database=true" >> "$GITHUB_OUTPUT"
           else
             echo "database=false" >> "$GITHUB_OUTPUT"
@@ -105,6 +105,7 @@ jobs:
       - run: node scripts/check-stock-adjustment-api.mjs
       - run: node scripts/check-sales-api.mjs
       - run: node scripts/check-ordinary-sale-api.mjs
+      - run: node scripts/check-cashea-sale-api.mjs
       - run: node scripts/check-returns-api.mjs
       - run: node scripts/check-cashea-orders-api.mjs
 

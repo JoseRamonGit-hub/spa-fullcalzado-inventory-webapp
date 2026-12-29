@@ -151,3 +151,38 @@ export function hasAtMostDecimals(value: number, maxDecimals: number): boolean {
   if (shift >= 0) return true;
   return digits % 10n ** BigInt(-shift) === 0n;
 }
+
+export type CasheaVesBreakdown = {
+  paidTodayVes: number;
+  receivableVes: number;
+  isSquared: boolean;
+};
+
+export function calculateCasheaVesBreakdown({
+  totalUsd,
+  paidTodayUsd,
+  receivableUsd,
+  exchangeRate,
+  saleTotalUsd,
+}: {
+  totalUsd: number;
+  paidTodayUsd: number;
+  receivableUsd: number;
+  exchangeRate: number;
+  saleTotalUsd?: number | null;
+}): CasheaVesBreakdown {
+  const totalCents = toCents(totalUsd);
+  const paidTodayCents = toCents(paidTodayUsd);
+  const receivableCents = toCents(receivableUsd);
+  const saleTotalCents = saleTotalUsd == null ? null : toCents(saleTotalUsd);
+
+  const paidTodayVes = convertUsdToVes(paidTodayUsd, exchangeRate);
+  const isSquared =
+    saleTotalCents !== null && totalCents === saleTotalCents && paidTodayCents + receivableCents === saleTotalCents;
+
+  const receivableVes = isSquared
+    ? fromCents(toCents(convertUsdToVes(totalUsd, exchangeRate)) - toCents(paidTodayVes))
+    : convertUsdToVes(receivableUsd, exchangeRate);
+
+  return { paidTodayVes, receivableVes, isSquared };
+}

@@ -400,4 +400,105 @@ describe("transactionsService", () => {
     expect(receipt.lines).toHaveLength(2);
     expect(receipt.lines[0].product_code).toBe("BOTA-50");
   });
+
+  it("confirma una Venta Cashea atómica mediante api.confirm_cashea_sale y adapta el comprobante con desglose en Bs.", async () => {
+    request.mockResolvedValueOnce(
+      Response.json([
+        {
+          sale_id: "sale-cashea-152",
+          business_id: "business-1",
+          user_id: "user-1",
+          date: "2026-12-27",
+          time: "11:30:00",
+          created_at: "2026-12-27T15:30:00Z",
+          exchange_rate: 91.2345,
+          products_total_usd: 49.2,
+          products_total_ves: 4488.74,
+          surcharge_usd: 0,
+          surcharge_ves: 0,
+          total_usd: 49.2,
+          total_ves: 4488.74,
+          lines: [
+            {
+              id: "tx-1",
+              line_number: 1,
+              product_id: "prod-1",
+              product_code: "PREC-1640",
+              product_description: "Calzado precisión",
+              quantity: 3,
+              price_usd: 16.4,
+              price_ves: 1496.25,
+              total_usd: 49.2,
+              total_ves: 4488.74,
+            },
+          ],
+          cashea_order: {
+            id: "ord-152",
+            order_number: "6400999",
+            invoice_number: "551-000999",
+            status: "pending",
+            total_usd: 49.2,
+            paid_today_usd: 19.68,
+            paid_today_ves: 1795.49,
+            financed_usd: 29.52,
+            coupon_usd: 0,
+            initial_coupon_usd: 0,
+            receivable_usd: 29.52,
+            receivable_ves: 2693.25,
+            expected_net_usd: 26.07,
+            exchange_rate: 91.2345,
+            is_squared: true,
+          },
+        },
+      ]),
+    );
+
+    const receipt = await transactionsService.confirmCasheaSale("business-1", {
+      requestId: "req-152",
+      lines: [{ product_id: "prod-1", quantity: 3, price_usd: 16.4 }],
+      exchangeRate: 91.2345,
+      surchargeUsd: 0,
+      cashea: {
+        order_number: "6400999",
+        invoice_number: "551-000999",
+        total_usd: 49.2,
+        paid_today_usd: 19.68,
+        financed_usd: 29.52,
+      },
+    });
+
+    const [input, init] = request.mock.calls[0];
+    const url = new URL(String(input));
+    expect(url.pathname).toBe("/rest/v1/rpc/confirm_cashea_sale");
+    expect(new Headers(init?.headers).get("Content-Profile")).toBe("api");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      p_business_id: "business-1",
+      p_request_id: "req-152",
+      p_lines: [{ product_id: "prod-1", quantity: 3, price_usd: 16.4 }],
+      p_exchange_rate: 91.2345,
+      p_cashea: {
+        order_number: "6400999",
+        invoice_number: "551-000999",
+        total_usd: 49.2,
+        paid_today_usd: 19.68,
+        financed_usd: 29.52,
+      },
+      p_surcharge_usd: 0,
+    });
+
+    expect(receipt).toMatchObject({
+      sale_id: "sale-cashea-152",
+      total_usd: 49.2,
+      total_ves: 4488.74,
+      cashea_order: {
+        id: "ord-152",
+        order_number: "6400999",
+        paid_today_usd: 19.68,
+        paid_today_ves: 1795.49,
+        receivable_usd: 29.52,
+        receivable_ves: 2693.25,
+        is_squared: true,
+      },
+    });
+  });
 });

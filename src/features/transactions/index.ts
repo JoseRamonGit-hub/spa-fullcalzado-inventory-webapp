@@ -1,4 +1,4 @@
-export { useConfirmSale, useCreateSale } from "./hooks/use-transaction-mutations";
+export { useConfirmCasheaSale, useConfirmSale } from "./hooks/use-transaction-mutations";
 export {
   salesSummaryQueryOptions,
   transactionKeys,

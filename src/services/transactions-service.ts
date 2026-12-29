@@ -3,11 +3,13 @@ import { toServiceError } from "@/lib/errors";
 import { readAllPages } from "./read-all-pages";
 import type {
   CalendarDateRange,
+  ConfirmCasheaSalePayload,
   ConfirmSalePayload,
+  ConfirmedCasheaOrderReceipt,
+  ConfirmedCasheaSaleReceipt,
   ConfirmedSaleReceipt,
   ConfirmedSaleReceiptLine,
   DocumentProduct,
-  ProcessSalePayload,
   SaleLine,
   SaleLinkedCasheaOrder,
   SaleLinkedReturn,
@@ -60,6 +62,7 @@ const SALE_LINE_SELECT = `
 
 type ApiSalesRow = Database["api"]["Views"]["sales"]["Row"];
 type ApiConfirmSaleRow = Database["api"]["Functions"]["confirm_sale"]["Returns"][number];
+type ApiConfirmCasheaSaleRow = Database["api"]["Functions"]["confirm_cashea_sale"]["Returns"][number];
 type ApiSaleLineRow = Pick<
   Database["api"]["Views"]["sale_lines"]["Row"],
   | "id"
@@ -177,6 +180,58 @@ function toConfirmedSaleReceipt(row: ApiConfirmSaleRow): ConfirmedSaleReceipt {
     total_usd: row.total_usd,
     total_ves: row.total_ves,
     lines: row.lines.map(toConfirmedSaleReceiptLine),
+  };
+}
+
+function toConfirmedCasheaOrderReceipt(value: Json): ConfirmedCasheaOrderReceipt {
+  const errorMessage = "Respuesta inválida de la orden Cashea confirmada";
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(errorMessage);
+  }
+  const order = value as Record<string, unknown>;
+  if (
+    typeof order.id !== "string" ||
+    typeof order.order_number !== "string" ||
+    typeof order.invoice_number !== "string" ||
+    (order.status !== "pending" && order.status !== "collected" && order.status !== "voided") ||
+    !isFiniteNumber(order.total_usd) ||
+    !isFiniteNumber(order.paid_today_usd) ||
+    !isFiniteNumber(order.paid_today_ves) ||
+    !isFiniteNumber(order.financed_usd) ||
+    !isFiniteNumber(order.coupon_usd) ||
+    !isFiniteNumber(order.initial_coupon_usd) ||
+    !isFiniteNumber(order.receivable_usd) ||
+    !isFiniteNumber(order.receivable_ves) ||
+    !isFiniteNumber(order.expected_net_usd) ||
+    !isFiniteNumber(order.exchange_rate) ||
+    typeof order.is_squared !== "boolean"
+  ) {
+    throw new Error(errorMessage);
+  }
+
+  return {
+    id: order.id,
+    order_number: order.order_number,
+    invoice_number: order.invoice_number,
+    status: order.status,
+    total_usd: order.total_usd,
+    paid_today_usd: order.paid_today_usd,
+    paid_today_ves: order.paid_today_ves,
+    financed_usd: order.financed_usd,
+    coupon_usd: order.coupon_usd,
+    initial_coupon_usd: order.initial_coupon_usd,
+    receivable_usd: order.receivable_usd,
+    receivable_ves: order.receivable_ves,
+    expected_net_usd: order.expected_net_usd,
+    exchange_rate: order.exchange_rate,
+    is_squared: order.is_squared,
+  };
+}
+
+function toConfirmedCasheaSaleReceipt(row: ApiConfirmCasheaSaleRow): ConfirmedCasheaSaleReceipt {
+  return {
+    ...toConfirmedSaleReceipt(row),
+    cashea_order: toConfirmedCasheaOrderReceipt(row.cashea_order),
   };
 }
 
@@ -350,18 +405,25 @@ export const transactionsService = {
     return toConfirmedSaleReceipt(receipt);
   },
 
-  /** Registra la Venta Cashea heredada junto con su Orden Cashea mientras se migra el flujo Cashea. */
-  createSale: async (businessId: string, payload: ProcessSalePayload): Promise<void> => {
-    const saleArgs = {
+  /** Confirma una Venta Cashea atómica e idempotente junto con su Orden mediante api.confirm_cashea_sale. */
+  confirmCasheaSale: async (
+    businessId: string,
+    payload: ConfirmCasheaSalePayload,
+  ): Promise<ConfirmedCasheaSaleReceipt> => {
+    const { data, error } = await supabase.schema("api").rpc("confirm_cashea_sale", {
       p_business_id: businessId,
-      p_items: payload.p_items as Json,
-      p_exchange_rate: payload.p_exchange_rate,
-    };
-
-    const { error } = payload.p_cashea
-      ? await supabase.rpc("create_cashea_sale", { ...saleArgs, p_cashea: payload.p_cashea })
-      : await supabase.rpc("create_sale", saleArgs);
+      p_request_id: payload.requestId,
+      p_lines: payload.lines as Json,
+      p_exchange_rate: payload.exchangeRate,
+      p_cashea: payload.cashea as Json,
+      p_surcharge_usd: payload.surchargeUsd ?? 0,
+    });
 
     if (error) throw toServiceError(error);
+
+    const receipt = data?.[0];
+    if (!receipt) throw new Error("No se recibió el comprobante de la venta Cashea");
+
+    return toConfirmedCasheaSaleReceipt(receipt);
   },
 };

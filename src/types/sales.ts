@@ -1,4 +1,4 @@
-import type { CasheaOrder, CasheaOrderInput } from "./cashea";
+import type { CasheaOrder, CasheaOrderInput, CasheaOrderStatus } from "./cashea";
 import type { User } from "./core";
 import type { Product } from "./inventory";
 import type { Tables, TablesInsert, TablesUpdate } from "./supabase";
@@ -298,12 +298,6 @@ export type ProcessReturnPayload = {
 
 export type LinkedSaleReturnSummary = Pick<Return, "id" | "type" | "date" | "credit_usd">;
 
-export type ProcessSalePayload = {
-  p_items: PricedProductLineInput[];
-  p_exchange_rate: number;
-  p_cashea?: CasheaOrderInput;
-};
-
 export type ConfirmSaleLineInput = {
   product_id: string;
   quantity: number;
@@ -315,6 +309,10 @@ export type ConfirmSalePayload = {
   lines: ConfirmSaleLineInput[];
   exchangeRate: number;
   surchargeUsd?: number;
+};
+
+export type ConfirmCasheaSalePayload = ConfirmSalePayload & {
+  cashea: CasheaOrderInput;
 };
 
 export type ConfirmedSaleReceiptLine = {
@@ -345,4 +343,26 @@ export type ConfirmedSaleReceipt = {
   total_usd: number;
   total_ves: number;
   lines: ConfirmedSaleReceiptLine[];
+};
+
+export type ConfirmedCasheaOrderReceipt = {
+  id: string;
+  order_number: string;
+  invoice_number: string;
+  status: CasheaOrderStatus;
+  total_usd: number;
+  paid_today_usd: number;
+  paid_today_ves: number;
+  financed_usd: number;
+  coupon_usd: number;
+  initial_coupon_usd: number;
+  receivable_usd: number;
+  receivable_ves: number;
+  expected_net_usd: number;
+  exchange_rate: number;
+  is_squared: boolean;
+};
+
+export type ConfirmedCasheaSaleReceipt = ConfirmedSaleReceipt & {
+  cashea_order: ConfirmedCasheaOrderReceipt;
 };

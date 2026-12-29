@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { toast } from "sonner";
 import { useAuthStore, useCan } from "@/features/auth";
 import { useBusinessStore } from "@/features/business";
-import { useConfirmSale, useCreateSale } from "@/features/transactions";
+import { useConfirmCasheaSale, useConfirmSale } from "@/features/transactions";
 import type { PendingSaleLine } from "../types";
 import type { CasheaOrderInput } from "@/types";
 import { getSaleSubmissionErrorMessage } from "@/components/modals/shared/submission-messages";
@@ -21,11 +21,25 @@ type PendingSaleRequest = {
   draftLinesKey: string;
   exchangeRate: number;
   surchargeUsd: number;
+  casheaOrderKey: string | null;
   requestId: string;
 };
 
 function buildSaleDraftLinesKey(pendingSaleLines: readonly PendingSaleLine[]): string {
   return JSON.stringify(pendingSaleLines.map((line) => [line.tempId, line.productId, line.quantity, line.priceUsd]));
+}
+
+function buildCasheaOrderKey(casheaOrder: CasheaOrderInput | null): string | null {
+  if (!casheaOrder) return null;
+  return JSON.stringify([
+    casheaOrder.order_number,
+    casheaOrder.invoice_number,
+    casheaOrder.total_usd,
+    casheaOrder.paid_today_usd,
+    casheaOrder.financed_usd,
+    casheaOrder.coupon_usd ?? 0,
+    casheaOrder.initial_coupon_usd ?? 0,
+  ]);
 }
 
 export function useSubmitSale({
@@ -40,10 +54,10 @@ export function useSubmitSale({
   const canConfirm = useCan("operations.use");
   const businessId = useBusinessStore((state) => state.activeBusinessId);
   const confirmSaleMutation = useConfirmSale();
-  const createSaleMutation = useCreateSale();
+  const confirmCasheaSaleMutation = useConfirmCasheaSale();
   const pendingSaleRequest = useRef<PendingSaleRequest | null>(null);
 
-  const isSubmissionPending = confirmSaleMutation.isPending || createSaleMutation.isPending;
+  const isSubmissionPending = confirmSaleMutation.isPending || confirmCasheaSaleMutation.isPending;
 
   const resetPendingSaleRequest = () => {
     pendingSaleRequest.current = null;
@@ -63,56 +77,54 @@ export function useSubmitSale({
     const lineLabel = lineCount === 1 ? "1 producto" : `${lineCount} productos`;
     const saleLabel = casheaOrder ? "Venta Cashea" : "venta";
 
-    let salePromise: Promise<unknown>;
-
-    if (casheaOrder) {
-      salePromise = createSaleMutation.mutateAsync(
-        {
-          p_items: pendingSaleLines.map((saleLine) => ({
-            product_id: saleLine.productId,
-            quantity: saleLine.quantity,
-            price_usd: saleLine.priceUsd,
-            price_ves: saleLine.priceVes,
-          })),
-          p_exchange_rate: currentExchangeRate,
-          p_cashea: casheaOrder,
-        },
-        { onSuccess: handleSubmissionSuccess },
-      );
-    } else {
-      const draftLinesKey = buildSaleDraftLinesKey(pendingSaleLines);
-      let activeRequest = pendingSaleRequest.current;
-      if (
-        !activeRequest ||
-        activeRequest.businessId !== businessId ||
-        activeRequest.draftLinesKey !== draftLinesKey ||
-        activeRequest.exchangeRate !== currentExchangeRate ||
-        activeRequest.surchargeUsd !== surchargeUsd
-      ) {
-        activeRequest = {
-          businessId,
-          draftLinesKey,
-          exchangeRate: currentExchangeRate,
-          surchargeUsd,
-          requestId: crypto.randomUUID(),
-        };
-        pendingSaleRequest.current = activeRequest;
-      }
-
-      salePromise = confirmSaleMutation.mutateAsync(
-        {
-          requestId: activeRequest.requestId,
-          lines: pendingSaleLines.map((saleLine) => ({
-            product_id: saleLine.productId,
-            quantity: saleLine.quantity,
-            price_usd: saleLine.priceUsd,
-          })),
-          exchangeRate: currentExchangeRate,
-          surchargeUsd,
-        },
-        { onSuccess: handleSubmissionSuccess },
-      );
+    const draftLinesKey = buildSaleDraftLinesKey(pendingSaleLines);
+    const casheaOrderKey = buildCasheaOrderKey(casheaOrder);
+    let activeRequest = pendingSaleRequest.current;
+    if (
+      !activeRequest ||
+      activeRequest.businessId !== businessId ||
+      activeRequest.draftLinesKey !== draftLinesKey ||
+      activeRequest.exchangeRate !== currentExchangeRate ||
+      activeRequest.surchargeUsd !== surchargeUsd ||
+      activeRequest.casheaOrderKey !== casheaOrderKey
+    ) {
+      activeRequest = {
+        businessId,
+        draftLinesKey,
+        exchangeRate: currentExchangeRate,
+        surchargeUsd,
+        casheaOrderKey,
+        requestId: crypto.randomUUID(),
+      };
+      pendingSaleRequest.current = activeRequest;
     }
+
+    const saleLines = pendingSaleLines.map((saleLine) => ({
+      product_id: saleLine.productId,
+      quantity: saleLine.quantity,
+      price_usd: saleLine.priceUsd,
+    }));
+
+    const salePromise = casheaOrder
+      ? confirmCasheaSaleMutation.mutateAsync(
+          {
+            requestId: activeRequest.requestId,
+            lines: saleLines,
+            exchangeRate: currentExchangeRate,
+            surchargeUsd,
+            cashea: casheaOrder,
+          },
+          { onSuccess: handleSubmissionSuccess },
+        )
+      : confirmSaleMutation.mutateAsync(
+          {
+            requestId: activeRequest.requestId,
+            lines: saleLines,
+            exchangeRate: currentExchangeRate,
+            surchargeUsd,
+          },
+          { onSuccess: handleSubmissionSuccess },
+        );
 
     toast.promise(salePromise, {
       loading: `Registrando ${saleLabel} con ${lineLabel}...`,

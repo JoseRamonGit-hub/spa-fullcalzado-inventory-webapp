@@ -167,6 +167,141 @@ describe("ConfirmSaleDialog", () => {
 
       expect(screen.getByRole("button", { name: "Registrar venta" })).toBeEnabled();
     });
+
+    it("previsualiza 3 pares de $16.40 a 91.2345 Bs/USD preservando Inicial en 1.795,49 Bs. y asignando 2.693,25 Bs. al Monto financiado", () => {
+      render(
+        <ConfirmSaleDialog
+          isOpen
+          onOpenChange={vi.fn()}
+          pendingSaleLines={[
+            {
+              tempId: "p-1",
+              productId: "prod-1640",
+              code: "PREC-1640",
+              description: "Calzado precisión",
+              quantity: 3,
+              priceUsd: 16.4,
+              priceVes: 1496.25,
+              totalUsd: 49.2,
+              totalVes: 4488.74,
+              availableStock: 10,
+            },
+          ]}
+          exchangeRate={{ ...exchangeRate, value: 91.2345, displayValue: "91,2345 Bs." }}
+          productsTotalUsd={49.2}
+          productsTotalVes={4488.74}
+          totalAmountUsd={49.2}
+          totalAmountVes={4488.74}
+          casheaOrder={{
+            order_number: "6400999",
+            invoice_number: "551-000999",
+            total_usd: 49.2,
+            paid_today_usd: 19.68,
+            financed_usd: 29.52,
+          }}
+          casheaSaleTotalMismatch={false}
+          isSubmissionPending={false}
+          onConfirmSubmit={vi.fn()}
+        />,
+        { wrapper: createWrapper() },
+      );
+
+      expect(within(getAmountRow("Inicial")).getByText("$19.68")).toBeInTheDocument();
+      expect(within(getAmountRow("Inicial")).getByText("1.795,49 Bs.")).toBeInTheDocument();
+      expect(within(getAmountRow("Monto financiado")).getByText("$29.52")).toBeInTheDocument();
+      expect(within(getAmountRow("Monto financiado")).getByText("2.693,25 Bs.")).toBeInTheDocument();
+      expect(within(getAmountRow("Total de la orden")).getByText("4.488,74 Bs.")).toBeInTheDocument();
+    });
+
+    it("muestra recargo comercial una sola vez y nunca absorbe una discrepancia comercial en USD como redondeo", () => {
+      const { unmount } = render(
+        <ConfirmSaleDialog
+          isOpen
+          onOpenChange={vi.fn()}
+          pendingSaleLines={[
+            {
+              tempId: "line-89",
+              productId: "prod-89",
+              code: "BOTA-89",
+              description: "Bota cuero",
+              quantity: 1,
+              priceUsd: 89,
+              priceVes: 8119.87,
+              totalUsd: 89,
+              totalVes: 8119.88,
+              availableStock: 5,
+            },
+          ]}
+          exchangeRate={{ ...exchangeRate, value: 91.2345, displayValue: "91,2345 Bs." }}
+          productsTotalUsd={89}
+          productsTotalVes={8119.88}
+          surchargeUsd={1}
+          surchargeVes={91.23}
+          totalAmountUsd={90}
+          totalAmountVes={8211.11}
+          casheaOrder={{
+            order_number: "6401001",
+            invoice_number: "551-001001",
+            total_usd: 90,
+            paid_today_usd: 36,
+            financed_usd: 54,
+          }}
+          casheaSaleTotalMismatch={false}
+          isSubmissionPending={false}
+          onConfirmSubmit={vi.fn()}
+        />,
+        { wrapper: createWrapper() },
+      );
+
+      expect(within(getAmountRow("Inicial")).getByText("3.284,44 Bs.")).toBeInTheDocument();
+      expect(within(getAmountRow("Monto financiado")).getByText("4.926,67 Bs.")).toBeInTheDocument();
+      expect(within(getAmountRow("Total de la orden")).getByText("8.211,11 Bs.")).toBeInTheDocument();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      unmount();
+
+      render(
+        <ConfirmSaleDialog
+          isOpen
+          onOpenChange={vi.fn()}
+          pendingSaleLines={[
+            {
+              tempId: "line-89",
+              productId: "prod-89",
+              code: "BOTA-89",
+              description: "Bota cuero",
+              quantity: 1,
+              priceUsd: 89,
+              priceVes: 8119.87,
+              totalUsd: 89,
+              totalVes: 8119.87,
+              availableStock: 5,
+            },
+          ]}
+          exchangeRate={{ ...exchangeRate, value: 91.2345, displayValue: "91,2345 Bs." }}
+          productsTotalUsd={89}
+          productsTotalVes={8119.87}
+          surchargeUsd={0}
+          surchargeVes={0}
+          totalAmountUsd={89}
+          totalAmountVes={8119.87}
+          casheaOrder={{
+            order_number: "6401002",
+            invoice_number: "551-001002",
+            total_usd: 90,
+            paid_today_usd: 36,
+            financed_usd: 54,
+          }}
+          casheaSaleTotalMismatch
+          isSubmissionPending={false}
+          onConfirmSubmit={vi.fn()}
+        />,
+        { wrapper: createWrapper() },
+      );
+
+      expect(within(getAmountRow("Inicial")).getByText("3.284,44 Bs.")).toBeInTheDocument();
+      expect(within(getAmountRow("Monto financiado")).getByText("4.926,66 Bs.")).toBeInTheDocument();
+      expect(within(getAmountRow("Total de la orden")).queryByText("8.119,87 Bs.")).not.toBeInTheDocument();
+    });
   });
 
   describe("Venta ordinaria con recargo comercial", () => {

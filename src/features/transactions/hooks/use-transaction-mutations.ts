@@ -24,6 +24,6 @@ export function useConfirmSale() {
   return useBusinessMutation(transactionsService.confirmSale, invalidateSaleBusinessQueries);
 }
 
-export function useCreateSale() {
-  return useBusinessMutation(transactionsService.createSale, invalidateSaleBusinessQueries);
+export function useConfirmCasheaSale() {
+  return useBusinessMutation(transactionsService.confirmCasheaSale, invalidateSaleBusinessQueries);
 }
